@@ -3,37 +3,51 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Galería de Archivos</title>
+  <title>Mis archivos</title>
   <link rel="stylesheet" href="./reset.css">
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-  <header class="fg-header">
-    <div class="sh-container fg-header-inner">
-      <div>
-        <h1 id="site-title">Galería de Archivos</h1>
-        <p id="site-description" class="fg-subtitle"></p>
+  <header class="fg-topbar">
+    <div class="fg-topbar-left">
+      <h1 id="site-title">Mis archivos</h1>
+      <p id="site-description" class="fg-subtitle"></p>
+    </div>
+    <div class="fg-topbar-right">
+      <input id="search-input" type="search" class="fg-search" placeholder="Buscar..." aria-label="Buscar archivos por nombre">
+      <div class="fg-view-toggle" role="group" aria-label="Cambiar modo de vista">
+        <button id="view-grid" type="button" class="fg-view-btn active" aria-pressed="true" title="Vista en grilla">▦</button>
+        <button id="view-list" type="button" class="fg-view-btn" aria-pressed="false" title="Vista en lista">☰</button>
       </div>
-      <div class="fg-header-actions">
-        <span id="file-counter" class="fg-badge" aria-live="polite">0 archivos</span>
-        <button id="theme-toggle" class="sh-theme-btn" type="button" aria-label="Cambiar tema">🌙 Oscuro</button>
-      </div>
+      <button id="theme-toggle" class="sh-theme-btn" type="button" aria-label="Cambiar tema">🌙 Oscuro</button>
     </div>
   </header>
 
-  <main class="sh-container fg-main">
-    <section class="fg-toolbar" aria-label="Controles de búsqueda y vista">
-      <div class="fg-search-wrap">
-        <input id="search-input" type="search" class="fg-search" placeholder="Buscar por nombre..." aria-label="Buscar archivos por nombre">
+  <main class="fg-explorer">
+    <aside class="fg-sidebar" aria-label="Categorías">
+      <div class="fg-sidebar-head">
+        <span>CATEGORÍAS</span>
+        <span id="file-counter" class="fg-counter" aria-live="polite">0</span>
       </div>
-      <div id="type-filters" class="fg-filters" role="group" aria-label="Filtrar por tipo de archivo"></div>
-      <div class="fg-view-toggle" role="group" aria-label="Cambiar modo de vista">
-        <button id="view-grid" type="button" class="fg-view-btn active" aria-pressed="true" aria-label="Vista en grilla">▦ Grilla</button>
-        <button id="view-list" type="button" class="fg-view-btn" aria-pressed="false" aria-label="Vista en lista">☰ Lista</button>
-      </div>
+      <nav id="type-filters" class="fg-filters" role="group" aria-label="Filtrar por tipo de archivo"></nav>
+    </aside>
+
+    <section class="fg-center">
+      <div id="items-container" class="fg-grid" aria-live="polite"></div>
     </section>
 
-    <section id="items-container" class="fg-grid" aria-live="polite"></section>
+    <aside class="fg-inspector" id="fg-inspector" aria-label="Vista previa del archivo seleccionado">
+      <div class="fg-inspector-head">
+        <h2 id="inspector-title">Seleccioná un archivo</h2>
+        <button id="inspector-expand" type="button" class="fg-expand-btn" hidden title="Abrir en pantalla completa">⤢ Grande</button>
+      </div>
+      <div id="inspector-body" class="fg-inspector-body">
+        <div class="fg-inspector-empty">Elegí un archivo del centro para ver su vista previa o leerlo acá.</div>
+      </div>
+      <div id="inspector-footer" class="fg-inspector-footer" hidden>
+        <a id="inspector-download" href="#" download class="aero-btn aero-btn-green fg-dl-big">Descargar</a>
+      </div>
+    </aside>
   </main>
 
   <div id="preview-modal" class="fg-modal" role="dialog" aria-modal="true" aria-labelledby="preview-title" hidden>
@@ -42,8 +56,8 @@
       <header class="fg-modal-header">
         <h2 id="preview-title" class="fg-modal-title">Vista previa</h2>
         <div class="fg-modal-actions">
-          <a id="preview-download" href="#" download class="fg-btn fg-btn-primary">Descargar</a>
-          <button id="preview-close" type="button" class="fg-btn" aria-label="Cerrar vista previa">✕</button>
+          <a id="preview-download" href="#" download class="aero-btn aero-btn-green">Descargar</a>
+          <button id="preview-close" type="button" class="aero-btn" aria-label="Cerrar vista previa">✕</button>
         </div>
       </header>
       <div id="preview-body" class="fg-modal-body"></div>

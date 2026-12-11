@@ -3,35 +3,53 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Novedades</title>
+  <title>Bitácora</title>
   <link rel="stylesheet" href="reset.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="site-header">
-    <div>
-      <h1 id="site-title">Novedades</h1>
-      <p id="site-description" class="subtitle"></p>
+  <header class="cl-banner">
+    <div class="sh-container cl-banner-inner">
+      <div>
+        <h1 id="site-title">Bitácora</h1>
+        <p id="site-description" class="cl-banner-sub">Novedades y cambios, de lo más nuevo a lo más viejo</p>
+      </div>
+      <button id="theme-toggle" class="sh-theme-btn" type="button">🌙 Oscuro</button>
     </div>
-    <button id="theme-toggle" class="btn" type="button">🌙 Oscuro</button>
   </header>
 
-  <section class="filters">
-    <input id="search-box" type="search" placeholder="Buscar entradas..." aria-label="Buscar entradas">
-    <div id="tag-bar" class="tag-bar" aria-label="Filtrar por etiqueta"></div>
-  </section>
+  <div class="sh-container cl-layout">
+    <div class="cl-main-col">
+      <main id="feed" class="feed"></main>
 
-  <main id="feed" class="feed"></main>
+      <article id="detail-view" class="detail-view" hidden>
+        <button id="btn-back" class="aero-btn" type="button">‹ Volver al listado</button>
+        <div id="detail-meta" class="entry-meta"></div>
+        <div id="detail-body" class="entry-body"></div>
+        <nav class="entry-nav">
+          <button id="btn-prev-entry" class="aero-btn" type="button">‹ Anterior</button>
+          <button id="btn-next-entry" class="aero-btn aero-btn-blue" type="button">Siguiente ›</button>
+        </nav>
+      </article>
+    </div>
 
-  <article id="detail-view" class="detail-view" hidden>
-    <button id="btn-back" class="btn" type="button">← Volver al listado</button>
-    <div id="detail-meta" class="entry-meta"></div>
-    <div id="detail-body" class="entry-body"></div>
-    <nav class="entry-nav">
-      <button id="btn-prev-entry" class="btn" type="button">← Anterior</button>
-      <button id="btn-next-entry" class="btn" type="button">Siguiente →</button>
-    </nav>
-  </article>
+    <aside class="cl-sidebar">
+      <div class="cl-side-card">
+        <h2>Buscar</h2>
+        <input id="search-box" type="search" class="cl-search" placeholder="palabra clave..." aria-label="Buscar entradas">
+      </div>
+
+      <div class="cl-side-card" id="cat-card">
+        <h2>Categorías</h2>
+        <div id="tag-bar" class="tag-bar" aria-label="Filtrar por etiqueta"></div>
+      </div>
+
+      <button id="btn-subscribe" class="cl-subscribe" type="button">
+        <span class="cl-rss-tile" aria-hidden="true"></span>
+        <span id="subscribe-label">Suscribirse</span>
+      </button>
+    </aside>
+  </div>
 
   <script src="utils.js"></script>
   <script src="app.js"></script>

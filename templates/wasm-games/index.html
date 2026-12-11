@@ -3,23 +3,19 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Juegos WebAssembly</title>
+  <title>Mi Arcade</title>
   <link rel="stylesheet" href="./reset.css">
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
   <header class="wg-header">
     <div class="sh-container wg-header-inner">
-      <div class="wg-brand">
-        <span class="wg-logo" aria-hidden="true">🎮</span>
-        <div>
-          <h1 id="site-title">Juegos WebAssembly</h1>
-          <p id="site-description" class="wg-subtitle"></p>
-        </div>
+      <div>
+        <h1 id="site-title">Mi Arcade</h1>
+        <p id="site-description" class="wg-subtitle"></p>
       </div>
       <div class="wg-header-actions">
-        <span id="game-counter" class="wg-badge" aria-live="polite">0 juegos</span>
-        <button id="theme-toggle" class="sh-theme-btn" type="button" aria-label="Cambiar tema">☀️ Claro</button>
+        <span id="game-counter" class="wg-count" aria-live="polite">0 juegos · se juegan en el navegador</span>
       </div>
     </div>
   </header>
@@ -29,14 +25,15 @@
       <div class="wg-player-bar">
         <h2 id="player-title" class="wg-player-title">Jugando</h2>
         <div class="wg-player-actions">
-          <a id="player-open-tab" href="#" target="_blank" rel="noopener" class="wg-btn">Abrir directo ↗</a>
-          <button id="player-fullscreen" type="button" class="wg-btn" aria-label="Pantalla completa">⛶ Pantalla completa</button>
-          <button id="player-close" type="button" class="wg-btn wg-btn-danger" aria-label="Cerrar juego">✕ Cerrar</button>
+          <a id="player-open-tab" href="#" target="_blank" rel="noopener" class="aero-btn">Abrir directo ↗</a>
+          <button id="player-fullscreen" type="button" class="aero-btn aero-btn-blue" aria-label="Pantalla completa">⛶ Pantalla completa</button>
+          <button id="player-close" type="button" class="aero-btn" aria-label="Cerrar juego">✕ Cerrar</button>
         </div>
       </div>
       <div id="player-stage" class="wg-player-stage"></div>
     </section>
 
+    <section id="featured-game" class="wg-featured" hidden aria-label="Juego destacado"></section>
     <section id="games-grid" class="wg-grid" aria-label="Catálogo de juegos"></section>
   </main>
 

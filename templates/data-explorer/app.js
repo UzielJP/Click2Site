@@ -2,7 +2,7 @@
   'use strict';
   var utils = window.Prompt2siteUtils;
   var PAGE_SIZE = 100;
-  var PALETTE = ['#0f766e', '#2563eb', '#d97706', '#dc2626', '#7c3aed', '#059669', '#db2777', '#0284c7'];
+  var PALETTE = ['#2b8ced', '#4ac628', '#f5881f', '#1c6ac9', '#67a9f5', '#38a169', '#dd6b20', '#0284c7'];
 
   var datasets = [];
   var columns = [];
@@ -16,8 +16,10 @@
   var searchEl = document.getElementById('search-input');
   var filterColEl = document.getElementById('filter-col');
   var filterValEl = document.getElementById('filter-val');
+  var exportBtn = document.getElementById('btn-export');
   var counterEl = document.getElementById('row-counter');
   var statsEl = document.getElementById('stats-grid');
+  var chartTitleEl = document.getElementById('chart-title');
   var chartTypeEl = document.getElementById('chart-type');
   var chartXEl = document.getElementById('chart-x');
   var chartYEl = document.getElementById('chart-y');
@@ -26,7 +28,13 @@
   var bodyEl = document.getElementById('table-body');
   var pageInfoEl = document.getElementById('page-info');
 
-  // Parser RFC-4180 para CSV y TSV: admite comillas, coma o punto y coma y saltos dentro de celdas.
+  function fmtNum(n) {
+    if (!isFinite(n)) return '—';
+    return Math.abs(n - Math.round(n)) < 0.005
+      ? Math.round(n).toLocaleString('es-AR')
+      : Number(n.toFixed(2)).toLocaleString('es-AR');
+  }
+
   function detectDelimiter(text, format) {
     if (format === 'tsv') return '\t';
     var firstLine = '';
@@ -120,6 +128,8 @@
     var q = searchEl.value.trim().toLowerCase();
     var fCol = filterColEl.value === '' ? -1 : Number(filterColEl.value);
     var fVal = filterValEl.value.trim().toLowerCase();
+    filterValEl.hidden = fCol < 0;
+
     var out = [];
     for (var i = 0; i < rawRows.length; i++) {
       var row = rawRows[i];
@@ -149,7 +159,6 @@
     }
     filteredIdx = out;
     page = 0;
-    counterEl.textContent = filteredIdx.length + ' de ' + rawRows.length + ' filas';
     renderStats();
     renderChart();
     renderTablePage();
@@ -157,40 +166,54 @@
 
   function renderStats() {
     statsEl.innerHTML = '';
-    for (var c = 0; c < Math.min(columns.length, 8); c++) {
-      var count = 0, sum = 0, min = Infinity, max = -Infinity;
-      for (var i = 0; i < filteredIdx.length; i++) {
-        var raw = rawRows[filteredIdx[i]][c];
-        if (raw === '' || raw === undefined) continue;
-        var num = Number(raw);
-        if (!isNaN(num)) {
-          count++;
-          sum += num;
-          if (num < min) min = num;
-          if (num > max) max = num;
-        }
+    var targetCol = Number(chartYEl.value);
+    if (isNaN(targetCol) || targetCol < 0 || targetCol >= columns.length) targetCol = 0;
+
+    var count = 0, sum = 0, min = Infinity, max = -Infinity;
+    for (var i = 0; i < filteredIdx.length; i++) {
+      var raw = rawRows[filteredIdx[i]][targetCol];
+      if (raw === '' || raw === undefined) continue;
+      var num = Number(raw);
+      if (!isNaN(num)) {
+        count++;
+        sum += num;
+        if (num < min) min = num;
+        if (num > max) max = num;
       }
+    }
+
+    var kpis = count > 0
+      ? [
+          { label: 'Promedio (' + columns[targetCol] + ')', value: fmtNum(sum / count) },
+          { label: 'Máximo', value: fmtNum(max) },
+          { label: 'Mínimo', value: fmtNum(min) },
+          { label: 'Filas', value: filteredIdx.length.toLocaleString('es-AR') }
+        ]
+      : [
+          { label: 'Columnas', value: String(columns.length) },
+          { label: 'Filas visibles', value: filteredIdx.length.toLocaleString('es-AR') },
+          { label: 'Total filas', value: rawRows.length.toLocaleString('es-AR') }
+        ];
+
+    kpis.forEach(function (k) {
       var card = document.createElement('div');
       card.className = 'stat-card';
-      if (count > 0) {
-        card.innerHTML = '<h3>' + utils.escapeHtml(columns[c]) + '</h3>' +
-          '<p>Conteo: ' + count + '<br>Prom: ' + (sum / count).toFixed(2) + '<br>Min/Max: ' + min + ' / ' + max + '</p>';
-      } else {
-        card.innerHTML = '<h3>' + utils.escapeHtml(columns[c]) + '</h3><p>Texto (' + filteredIdx.length + ' filas)</p>';
-      }
+      card.innerHTML = '<h3>' + utils.escapeHtml(k.label) + '</h3><div class="stat-value">' + utils.escapeHtml(k.value) + '</div>';
       statsEl.appendChild(card);
-    }
+    });
   }
 
   function renderChart() {
     var xi = Number(chartXEl.value);
     var yi = Number(chartYEl.value);
     var type = chartTypeEl.value;
+    if (chartTitleEl && columns[xi] && columns[yi]) {
+      chartTitleEl.textContent = columns[yi] + ' por ' + columns[xi];
+    }
     if (isNaN(xi) || isNaN(yi) || filteredIdx.length === 0) {
       chartBox.innerHTML = '<p class="muted">Sin datos numéricos para graficar.</p>';
       return;
     }
-    // Agrupar hasta 12 categorías principales para gráficos legibles incluso con 50k filas.
     var agg = {};
     var order = [];
     for (var i = 0; i < filteredIdx.length; i++) {
@@ -201,18 +224,18 @@
       if (agg[label] === undefined) { agg[label] = 0; order.push(label); }
       agg[label] += val;
     }
-    var points = order.slice(0, 12).map(function (k) { return { label: k, value: agg[k] }; });
+    var points = order.slice(0, 10).map(function (k) { return { label: k, value: agg[k] }; });
     if (points.length === 0) {
       chartBox.innerHTML = '<p class="muted">La columna Y seleccionada no es numérica.</p>';
       return;
     }
-    var W = 680, H = 240, pad = 36;
+    var W = 520, H = 260, pad = 28, bottomPad = 34;
     var maxV = Math.max.apply(null, points.map(function (p) { return Math.abs(p.value); })) || 1;
     var svg = '';
 
     if (type === 'pie') {
       var total = points.reduce(function (acc, p) { return acc + Math.max(0, p.value); }, 0) || 1;
-      var cx = 140, cy = 120, r = 95, angle = 0;
+      var cx = 125, cy = 125, r = 92, angle = 0;
       svg = '<svg viewBox="0 0 ' + W + ' ' + H + '">';
       points.forEach(function (p, idx) {
         var frac = Math.max(0, p.value) / total;
@@ -221,9 +244,9 @@
         var x2 = cx + r * Math.cos(a2), y2 = cy + r * Math.sin(a2);
         var large = frac > 0.5 ? 1 : 0;
         var col = PALETTE[idx % PALETTE.length];
-        svg += '<path d="M ' + cx + ' ' + cy + ' L ' + x1 + ' ' + y1 + ' A ' + r + ' ' + r + ' 0 ' + large + ' 1 ' + x2 + ' ' + y2 + ' Z" fill="' + col + '"><title>' + utils.escapeHtml(p.label + ': ' + p.value.toFixed(2)) + '</title></path>';
-        svg += '<rect x="270" y="' + (16 + idx * 18) + '" width="12" height="12" fill="' + col + '"></rect>';
-        svg += '<text x="288" y="' + (26 + idx * 18) + '" fill="currentColor" font-size="11">' + utils.escapeHtml(p.label.slice(0, 26) + ' (' + p.value.toFixed(1) + ')') + '</text>';
+        svg += '<path d="M ' + cx + ' ' + cy + ' L ' + x1 + ' ' + y1 + ' A ' + r + ' ' + r + ' 0 ' + large + ' 1 ' + x2 + ' ' + y2 + ' Z" fill="' + col + '" stroke="#fff" stroke-width="1.5"><title>' + utils.escapeHtml(p.label + ': ' + fmtNum(p.value)) + '</title></path>';
+        svg += '<rect x="242" y="' + (18 + idx * 21) + '" width="12" height="12" rx="3" fill="' + col + '"></rect>';
+        svg += '<text x="260" y="' + (28 + idx * 21) + '" fill="currentColor" font-size="11">' + utils.escapeHtml(p.label.slice(0, 22) + ' (' + fmtNum(p.value) + ')') + '</text>';
         angle = a2;
       });
       svg += '</svg>';
@@ -231,27 +254,33 @@
       var stepX = points.length > 1 ? (W - pad * 2) / (points.length - 1) : 0;
       var coords = points.map(function (p, idx) {
         var x = pad + idx * stepX;
-        var y = H - pad - (Math.max(0, p.value) / maxV) * (H - pad * 2);
+        var y = H - bottomPad - (Math.max(0, p.value) / maxV) * (H - pad - bottomPad);
         return x.toFixed(1) + ',' + y.toFixed(1);
       }).join(' ');
       svg = '<svg viewBox="0 0 ' + W + ' ' + H + '">' +
-        '<polyline fill="none" stroke="' + PALETTE[0] + '" stroke-width="2.5" points="' + coords + '"></polyline>';
+        '<line x1="' + pad + '" y1="' + (H - bottomPad) + '" x2="' + (W - pad) + '" y2="' + (H - bottomPad) + '" stroke="#9eb5ce" stroke-width="1.5"/>' +
+        '<polyline fill="none" stroke="#1b6ec2" stroke-width="3" points="' + coords + '"></polyline>';
       points.forEach(function (p, idx) {
         var x = pad + idx * stepX;
-        var y = H - pad - (Math.max(0, p.value) / maxV) * (H - pad * 2);
-        svg += '<circle cx="' + x + '" cy="' + y + '" r="4" fill="' + PALETTE[1] + '"><title>' + utils.escapeHtml(p.label + ': ' + p.value) + '</title></circle>';
-        svg += '<text x="' + x + '" y="' + (H - 10) + '" text-anchor="middle" fill="currentColor" font-size="10">' + utils.escapeHtml(p.label.slice(0, 10)) + '</text>';
+        var y = H - bottomPad - (Math.max(0, p.value) / maxV) * (H - pad - bottomPad);
+        svg += '<circle cx="' + x + '" cy="' + y + '" r="4.5" fill="#46a4fa" stroke="#0f4c9c" stroke-width="1.5"><title>' + utils.escapeHtml(p.label + ': ' + fmtNum(p.value)) + '</title></circle>';
+        svg += '<text x="' + x + '" y="' + (H - 12) + '" text-anchor="middle" fill="currentColor" font-size="11">' + utils.escapeHtml(p.label.slice(0, 9)) + '</text>';
       });
       svg += '</svg>';
     } else {
-      var bw = (W - pad * 2) / points.length;
-      svg = '<svg viewBox="0 0 ' + W + ' ' + H + '">';
+      var slotW = (W - pad * 2) / points.length;
+      var barW = Math.max(18, Math.min(48, slotW - 12));
+      svg = '<svg viewBox="0 0 ' + W + ' ' + H + '">' +
+        '<defs><linearGradient id="aeroBarGrad" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0%" stop-color="#69bfff"/><stop offset="48%" stop-color="#2a87ec"/><stop offset="100%" stop-color="#1464c2"/>' +
+        '</linearGradient></defs>' +
+        '<line x1="' + pad + '" y1="' + (H - bottomPad) + '" x2="' + (W - pad) + '" y2="' + (H - bottomPad) + '" stroke="#9eb5ce" stroke-width="1.5"/>';
       points.forEach(function (p, idx) {
-        var bh = (Math.max(0, p.value) / maxV) * (H - pad * 2);
-        var x = pad + idx * bw + 4;
-        var y = H - pad - bh;
-        svg += '<rect x="' + x + '" y="' + y + '" width="' + Math.max(4, bw - 8) + '" height="' + bh + '" rx="3" fill="' + PALETTE[idx % PALETTE.length] + '"><title>' + utils.escapeHtml(p.label + ': ' + p.value) + '</title></rect>';
-        svg += '<text x="' + (x + Math.max(4, bw - 8) / 2) + '" y="' + (H - 10) + '" text-anchor="middle" fill="currentColor" font-size="10">' + utils.escapeHtml(p.label.slice(0, 10)) + '</text>';
+        var bh = Math.max(8, (Math.max(0, p.value) / maxV) * (H - pad - bottomPad));
+        var x = pad + idx * slotW + (slotW - barW) / 2;
+        var y = H - bottomPad - bh;
+        svg += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="5" fill="url(#aeroBarGrad)" stroke="#0f50a4" stroke-width="1"><title>' + utils.escapeHtml(p.label + ': ' + fmtNum(p.value)) + '</title></rect>';
+        svg += '<text x="' + (x + barW / 2).toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" fill="currentColor" font-size="11">' + utils.escapeHtml(p.label.slice(0, 8)) + '</text>';
       });
       svg += '</svg>';
     }
@@ -262,7 +291,7 @@
     var tr = document.createElement('tr');
     columns.forEach(function (col, idx) {
       var th = document.createElement('th');
-      th.textContent = col + (sortCol === idx ? (sortAsc ? ' ▲' : ' ▼') : '');
+      th.textContent = col + (sortCol === idx ? (sortAsc ? ' ▴' : ' ▾') : '');
       th.tabIndex = 0;
       th.addEventListener('click', function () {
         if (sortCol === idx) sortAsc = !sortAsc;
@@ -294,7 +323,32 @@
     }
     bodyEl.innerHTML = '';
     bodyEl.appendChild(frag);
-    pageInfoEl.textContent = 'Página ' + (page + 1) + ' de ' + totalPages;
+    counterEl.textContent = filteredIdx.length > 0
+      ? ('Mostrando ' + (start + 1) + '–' + end + ' de ' + filteredIdx.length.toLocaleString('es-AR'))
+      : 'Sin resultados';
+    pageInfoEl.textContent = 'Pág. ' + (page + 1) + '/' + totalPages;
+  }
+
+  function exportFilteredCSV() {
+    if (columns.length === 0) return;
+    function escCSV(v) {
+      var s = String(v == null ? '' : v);
+      return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }
+    var lines = [columns.map(escCSV).join(',')];
+    for (var i = 0; i < filteredIdx.length; i++) {
+      var r = rawRows[filteredIdx[i]];
+      lines.push(columns.map(function (_, c) { return escCSV(r[c]); }).join(','));
+    }
+    var blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'datos-filtrados.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   }
 
   async function loadDataset(idx) {
@@ -308,15 +362,20 @@
     rawRows = parsed.data;
     sortCol = -1;
 
-    filterColEl.innerHTML = '<option value="">Filtrar por columna...</option>';
+    filterColEl.innerHTML = '<option value="">Filtrar columna ▾</option>';
     chartXEl.innerHTML = '';
     chartYEl.innerHTML = '';
+    var firstNumCol = -1;
     columns.forEach(function (c, i) {
       filterColEl.innerHTML += '<option value="' + i + '">' + utils.escapeHtml(c) + '</option>';
       chartXEl.innerHTML += '<option value="' + i + '">' + utils.escapeHtml(c) + '</option>';
       chartYEl.innerHTML += '<option value="' + i + '">' + utils.escapeHtml(c) + '</option>';
+      if (firstNumCol < 0 && rawRows.length > 0 && rawRows[0][i] !== '' && !isNaN(Number(rawRows[0][i]))) {
+        firstNumCol = i;
+      }
     });
-    if (columns.length > 1) chartYEl.value = '1';
+    if (firstNumCol >= 0) chartYEl.value = String(firstNumCol);
+    else if (columns.length > 1) chartYEl.value = '1';
 
     renderTableHead();
     applyFilterAndSort();
@@ -328,7 +387,8 @@
   filterValEl.addEventListener('input', applyFilterAndSort);
   chartTypeEl.addEventListener('change', renderChart);
   chartXEl.addEventListener('change', renderChart);
-  chartYEl.addEventListener('change', renderChart);
+  chartYEl.addEventListener('change', function () { renderStats(); renderChart(); });
+  if (exportBtn) exportBtn.addEventListener('click', exportFilteredCSV);
   document.getElementById('prev-page').addEventListener('click', function () { if (page > 0) { page--; renderTablePage(); } });
   document.getElementById('next-page').addEventListener('click', function () {
     if ((page + 1) * PAGE_SIZE < filteredIdx.length) { page++; renderTablePage(); }
@@ -343,6 +403,7 @@
       opt.textContent = d.name;
       dsSelect.appendChild(opt);
     });
+    dsSelect.hidden = datasets.length <= 1;
     if (datasets.length > 0) loadDataset(0);
   });
 })();

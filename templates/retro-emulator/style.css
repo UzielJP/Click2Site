@@ -1,40 +1,272 @@
-.site-header {
-  display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap;
-  padding: 1.1rem 1.5rem; border-bottom: 1px solid var(--border); background: var(--surface);
+/* Consola Retro estilo portátil violeta glossy Frutiger Aero */
+body {
+  min-height: 100vh;
+  background: radial-gradient(circle at 50% 25%, #241944 0%, #140e29 60%, #0b0818 100%);
+  color: #f3f0ff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem 1.4rem;
 }
-.subtitle, .muted { color: var(--muted); font-size: .88rem; }
-.small { font-size: .82rem; }
-.legal-banner {
-  margin: .9rem 1.5rem 0; padding: .75rem 1rem; border-radius: .5rem;
-  border: 1px solid var(--accent); background: var(--surface); font-size: .88rem;
+
+.emu-shell {
+  width: 100%;
+  max-width: 1080px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) 295px;
+  gap: 2rem;
+  align-items: start;
 }
-.emu-layout {
-  display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 1.25rem;
-  max-width: 1120px; margin: 1.25rem auto; padding: 0 1.25rem 3rem;
+
+.console-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.9rem;
 }
-.rom-pane, .console-pane {
-  background: var(--surface); border: 1px solid var(--border); border-radius: .8rem; padding: 1rem;
+
+.handheld-body {
+  width: 100%;
+  padding: 1.65rem 1.85rem;
+  border-radius: 36px;
+  border: 2px solid rgba(235, 224, 255, 0.72);
+  background: linear-gradient(180deg, #b898f6 0%, #926ce6 46%, #7448d6 50%, #865be0 100%);
+  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.55), inset 0 2px 3px rgba(255, 255, 255, 0.65);
+  display: grid;
+  grid-template-columns: 106px minmax(0, 1fr) 128px;
+  align-items: center;
+  gap: 1.35rem;
 }
-.rom-list { display: flex; flex-direction: column; gap: .4rem; margin-top: .6rem; }
+
+/* Cruceta clásica D-Pad */
+.dpad {
+  width: 96px;
+  height: 96px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+}
+
+.dpad-up    { grid-column: 2; grid-row: 1; border-radius: 6px 6px 0 0; }
+.dpad-left  { grid-column: 1; grid-row: 2; border-radius: 6px 0 0 6px; }
+.dpad-center { grid-column: 2; grid-row: 2; background: #201c2d; }
+.dpad-right { grid-column: 3; grid-row: 2; border-radius: 0 6px 6px 0; }
+.dpad-down  { grid-column: 2; grid-row: 3; border-radius: 0 0 6px 6px; }
+
+.dpad .pad-btn {
+  border: none;
+  background: #231e31;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 3px 6px rgba(15, 8, 35, 0.45);
+}
+
+.dpad .pad-btn.pressed {
+  background: #3d3554;
+}
+
+.screen-bezel {
+  background: #1f1b2b;
+  padding: 12px 12px 10px;
+  border-radius: 16px;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.65), 0 2px 0 rgba(255, 255, 255, 0.28);
+}
+
+.screen-wrap {
+  position: relative;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #98bd0e;
+  aspect-ratio: 4 / 3;
+}
+
+.screen-wrap.crt::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.22) 0 2px, transparent 2px 4px);
+  pointer-events: none;
+}
+
+#emu-screen {
+  width: 100%;
+  height: 100%;
+  display: block;
+  image-rendering: pixelated;
+  outline: none;
+}
+
+.mini-sys-btns {
+  margin-top: 8px;
+  display: flex;
+  justify-content: center;
+  gap: 0.6rem;
+}
+
+.sys-pill {
+  padding: 0.14rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: #352e4a;
+  color: rgba(235, 228, 255, 0.86);
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+/* Botones circulares 3D B y A coral-naranja */
+.ab-pad {
+  position: relative;
+  width: 118px;
+  height: 98px;
+  margin: 0 auto;
+}
+
+.orb-ab {
+  position: absolute;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 195, 160, 0.65);
+  background: radial-gradient(circle at 38% 26%, #ffaa7c 0%, #ee5b35 55%, #c43616 100%);
+  color: #ffffff;
+  font-size: 0.96rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 12px rgba(32, 8, 28, 0.45), inset 0 2px 3px rgba(255, 255, 255, 0.62);
+}
+
+.orb-b { left: 4px; bottom: 6px; }
+.orb-a { right: 4px; top: 4px; }
+
+.orb-ab.pressed {
+  transform: scale(0.94);
+}
+
+.controls-hint {
+  font-size: 0.86rem;
+  color: rgba(230, 224, 255, 0.86);
+  text-align: center;
+}
+
+.core-status {
+  font-size: 0.78rem;
+  color: rgba(190, 182, 225, 0.75);
+  text-align: center;
+  max-width: 62ch;
+}
+
+.side-col {
+  display: flex;
+  flex-direction: column;
+  gap: 1.05rem;
+}
+
+.games-glass {
+  background: rgba(58, 49, 86, 0.56);
+  border: 1px solid rgba(176, 164, 214, 0.38);
+  border-radius: 14px;
+  padding: 1rem 1.05rem;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+}
+
+.games-glass h2 {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: #ffffff;
+  margin-bottom: 0.65rem;
+}
+
+.rom-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
 .rom-btn {
-  text-align: left; border: 1px solid var(--border); background: var(--bg); color: var(--fg);
-  padding: .5rem .65rem; border-radius: .45rem; cursor: pointer;
+  width: 100%;
+  text-align: left;
+  padding: 0.5rem 0.72rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(242, 238, 255, 0.9);
+  font-size: 0.92rem;
+  cursor: pointer;
 }
-.rom-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
-.saves-box { margin-top: 1rem; padding-top: .9rem; border-top: 1px solid var(--border); }
-.row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
-.btn {
-  padding: .42rem .78rem; border: 1px solid var(--border); border-radius: .45rem;
-  background: var(--bg); color: var(--fg); cursor: pointer; font-size: .85rem;
+
+.rom-btn:hover {
+  background: rgba(255, 255, 255, 0.10);
 }
-.screen-wrap { display: flex; justify-content: center; background: #000; border-radius: .6rem; padding: .75rem; }
-#emu-screen { width: min(100%, 512px); height: auto; image-rendering: pixelated; background: #10141c; }
-.touch-pad { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-top: 1rem; }
-.dpad { display: flex; flex-direction: column; align-items: center; gap: .35rem; }
-.ab-pad { display: flex; gap: .5rem; flex-wrap: wrap; }
-.pad-btn {
-  min-width: 48px; min-height: 44px; border-radius: .55rem; border: 1px solid var(--border);
-  background: var(--bg); color: var(--fg); font-weight: 700; cursor: pointer; touch-action: manipulation;
+
+.rom-btn.active {
+  background: rgba(196, 188, 224, 0.28);
+  border-color: rgba(220, 214, 245, 0.42);
+  color: #ffffff;
+  font-weight: 700;
 }
-.pad-btn:active, .pad-btn.pressed { background: var(--accent); color: #fff; }
-@media (max-width: 780px) { .emu-layout { grid-template-columns: 1fr; } }
+
+.options-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.chk-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.92rem;
+  color: #f3f0ff;
+  cursor: pointer;
+}
+
+.chk-row input {
+  width: 16px;
+  height: 16px;
+  accent-color: #2b8ced;
+}
+
+.save-btns {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.15rem;
+}
+
+.save-mini-btn {
+  padding: 0.32rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid rgba(176, 164, 214, 0.45);
+  background: rgba(70, 58, 104, 0.65);
+  color: #f3f0ff;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.save-status {
+  font-size: 0.78rem;
+  color: rgba(205, 198, 232, 0.8);
+}
+
+.legal-banner {
+  background: var(--aero-warn-bg);
+  border: 1px solid var(--aero-warn-border);
+  color: var(--aero-warn-fg);
+  padding: 0.78rem 0.95rem;
+  border-radius: 10px;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+@media (max-width: 860px) {
+  .emu-shell {
+    grid-template-columns: 1fr;
+  }
+  .handheld-body {
+    grid-template-columns: 1fr;
+    padding: 1.25rem;
+  }
+}

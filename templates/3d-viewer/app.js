@@ -7,12 +7,12 @@
   const canvas = document.getElementById('canvas3d');
   const ctx = canvas.getContext('2d');
   const wireBtn = document.getElementById('btn-wireframe');
-  const lightBtn = document.getElementById('btn-light');
+  const lightSlider = document.getElementById('light-slider');
   const resetBtn = document.getElementById('btn-reset');
 
   let mesh = { verts: [], faces: [] }; // verts: [[x,y,z]], faces: [[i0,i1,i2]]
   let rotX = -0.35, rotY = 0.6, zoom = 1.0;
-  let wireframe = false, lit = true;
+  let wireframe = false, lightLevel = 0.75;
   let pointers = new Map(), lastDist = 0, dragX = 0, dragY = 0;
 
   function normalizeMesh(verts, faces) {
@@ -168,7 +168,7 @@
       return;
     }
 
-    const cx = w / 2, cy = h / 2, scale = Math.min(w, h) * 0.42 * zoom;
+    const cx = w / 2, cy = h / 2, scale = Math.min(w, h) * 0.30 * zoom;
     const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
     const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
 
@@ -188,7 +188,8 @@
       const ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - a[0], vy = c[1] - a[1];
       const crossZ = ux * vy - uy * vx;
       const depth = (a[2] + b[2] + c[2]) / 3;
-      const shade = lit ? Math.max(0.25, Math.min(1, 0.45 + Math.abs(crossZ) / (Math.hypot(ux, uy) * Math.hypot(vx, vy) + 1) * 0.55)) : 0.78;
+      const baseLit = 0.35 + lightLevel * 0.65;
+      const shade = Math.max(0.25, Math.min(1, (0.38 + Math.abs(crossZ) / (Math.hypot(ux, uy) * Math.hypot(vx, vy) + 1) * 0.62) * baseLit));
       tris.push({ a, b, c, depth, shade });
     }
     tris.sort((p, q) => p.depth - q.depth);
@@ -200,12 +201,14 @@
       ctx.lineTo(t.c[0], t.c[1]);
       ctx.closePath();
       if (!wireframe) {
-        const g = Math.round(70 + t.shade * 155);
-        ctx.fillStyle = 'rgb(' + Math.round(g * 0.7) + ',' + Math.round(g * 0.85) + ',' + g + ')';
+        const r = Math.round(45 + t.shade * 165);
+        const g = Math.round(110 + t.shade * 135);
+        const b = Math.round(185 + t.shade * 70);
+        ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
         ctx.fill();
       }
-      ctx.strokeStyle = wireframe ? '#7dd3fc' : 'rgba(15,23,42,0.22)';
-      ctx.lineWidth = wireframe ? 1 : 0.5;
+      ctx.strokeStyle = wireframe ? '#7dd3fc' : 'rgba(235, 246, 255, 0.55)';
+      ctx.lineWidth = wireframe ? 1.15 : 0.75;
       ctx.stroke();
     }
   }
@@ -267,8 +270,17 @@
     e.preventDefault();
     render();
   });
-  wireBtn.onclick = () => { wireframe = !wireframe; wireBtn.classList.toggle('active', wireframe); wireBtn.textContent = 'Malla: ' + (wireframe ? 'encendida' : 'apagada'); render(); };
-  lightBtn.onclick = () => { lit = !lit; lightBtn.classList.toggle('active', lit); lightBtn.textContent = 'Luz: ' + (lit ? 'encendida' : 'apagada'); render(); };
+  wireBtn.onclick = () => {
+    wireframe = !wireframe;
+    wireBtn.classList.toggle('aero-btn-blue', wireframe);
+    render();
+  };
+  if (lightSlider) {
+    lightSlider.addEventListener('input', () => {
+      lightLevel = Number(lightSlider.value) / 100;
+      render();
+    });
+  }
   resetBtn.onclick = () => { rotX = -0.35; rotY = 0.6; zoom = 1.0; render(); };
   window.addEventListener('resize', render);
 

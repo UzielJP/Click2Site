@@ -1,16 +1,16 @@
 (function () {
   const titleEl = document.getElementById('site-title');
   const descEl = document.getElementById('site-description');
-  const tryToggle = document.getElementById('try-toggle');
-  const corsNotice = document.getElementById('cors-notice');
   const specSel = document.getElementById('spec-select');
   const searchEl = document.getElementById('endpoint-search');
   const baseBadge = document.getElementById('base-url-badge');
+  const navEl = document.getElementById('endpoints-nav');
   const rootEl = document.getElementById('endpoints-root');
 
   let specs = [];
   let parsedEndpoints = [];
-  let currentBaseUrl = '';
+  let selectedIdx = 0;
+  let tryEnabled = false;
 
   function normalizeOpenAPI(doc) {
     const servers = Array.isArray(doc.servers) ? doc.servers : [];
@@ -41,8 +41,9 @@
         });
       });
     });
+    const ver = doc.info && doc.info.version ? ' · v' + doc.info.version : '';
     return {
-      title: (doc.info && doc.info.title) || 'API OpenAPI',
+      title: ((doc.info && doc.info.title) || 'API OpenAPI') + ver,
       description: (doc.info && doc.info.description) || '',
       baseUrl: base,
       endpoints: endpoints
@@ -86,7 +87,7 @@
   }
 
   function buildCurl(ep) {
-    let cmd = 'curl -X ' + ep.method + ' "' + ep.fullUrl + '" \\\n  -H "Accept: application/json"';
+    let cmd = 'curl -X ' + ep.method + ' "' + ep.fullUrl + '"';
     if (ep.method !== 'GET' && ep.method !== 'HEAD') {
       cmd += ' \\\n  -H "Content-Type: application/json" \\\n  -d \'{}\'';
     }
@@ -99,184 +100,263 @@
       opts.headers['Content-Type'] = 'application/json';
       opts.body = '{}';
     }
-    return 'const res = await fetch(' + JSON.stringify(ep.fullUrl) + ', ' + JSON.stringify(opts, null, 2) + ');\nconst data = await res.json();\nconsole.log(data);';
+    return 'const res = await fetch(' + JSON.stringify(ep.fullUrl) + ', ' + JSON.stringify(opts, null, 2) + ');\nconst data = await res.json();';
   }
 
-  function renderEndpoints() {
-    const q = (searchEl.value || '').trim().toLowerCase();
-    const allowTry = tryToggle.checked;
+  function renderSelectedEndpoint(ep) {
+    const esc = window.P2S.escapeHtml;
     rootEl.innerHTML = '';
-
-    const groups = new Map();
-    parsedEndpoints.forEach((ep) => {
-      const hay = (ep.tag + ' ' + ep.method + ' ' + ep.path + ' ' + ep.summary).toLowerCase();
-      if (q && !hay.includes(q)) return;
-      if (!groups.has(ep.tag)) groups.set(ep.tag, []);
-      groups.get(ep.tag).push(ep);
-    });
-
-    if (groups.size === 0) {
-      rootEl.innerHTML = '<p class="muted">No hay endpoints que coincidan con el filtro.</p>';
+    if (!ep) {
+      rootEl.innerHTML = '<div class="sh-empty">No hay endpoints disponibles.</div>';
       return;
     }
 
-    groups.forEach((eps, tag) => {
-      const sec = document.createElement('section');
-      sec.className = 'tag-group';
-      const h2 = document.createElement('h2');
-      h2.textContent = tag;
-      sec.appendChild(h2);
+    const head = document.createElement('div');
+    head.className = 'ep-detail-head';
+    head.innerHTML = '<span class="ep-method m-' + esc(ep.method) + '">' + esc(ep.method) + '</span>' +
+      '<h2 class="ep-detail-path">' + esc(ep.path) + '</h2>';
+    rootEl.appendChild(head);
 
-      eps.forEach((ep) => {
-        const det = document.createElement('details');
-        det.className = 'ep-card';
+    if (ep.description || ep.summary) {
+      const p = document.createElement('p');
+      p.className = 'ep-detail-desc';
+      p.textContent = ep.description || ep.summary;
+      rootEl.appendChild(p);
+    }
 
-        const sum = document.createElement('summary');
-        sum.className = 'ep-summary';
-        sum.innerHTML = '<span class="ep-method m-' + ep.method + '">' + window.P2S.escapeHtml(ep.method) + '</span>' +
-          '<span class="ep-path">' + window.P2S.escapeHtml(ep.path) + '</span>' +
-          '<span class="muted">' + window.P2S.escapeHtml(ep.summary) + '</span>';
-        det.appendChild(sum);
+    if (Array.isArray(ep.parameters) && ep.parameters.length > 0) {
+      const pCard = document.createElement('div');
+      pCard.className = 'param-card';
+      const rows = ep.parameters.map((param) => {
+        const name = param.name || param.key || 'param';
+        const tipo = (param.schema && param.schema.type) || param.type || param.in || 'texto';
+        const d = param.description || param.value || '—';
+        return '<tr><td><strong>' + esc(name) + '</strong></td><td>' + esc(tipo) + '</td><td>' + esc(d) + '</td></tr>';
+      }).join('');
+      pCard.innerHTML = '<table class="param-table"><thead><tr><th>Parámetro</th><th>Tipo</th><th>Descripción</th></tr></thead><tbody>' + rows + '</tbody></table>';
+      rootEl.appendChild(pCard);
+    }
 
-        const body = document.createElement('div');
-        body.className = 'ep-body';
-        if (ep.description) {
-          const p = document.createElement('p');
-          p.textContent = ep.description;
-          body.appendChild(p);
-        }
+    // Tabs curl / fetch + caja oscura de código
+    let activeLang = 'curl';
+    const curlCode = buildCurl(ep);
+    const fetchCode = buildFetch(ep);
 
-        // Esquema desplegable de parámetros / body / respuestas.
-        const schemaDet = document.createElement('details');
-        schemaDet.className = 'schema-box';
-        const schemaSum = document.createElement('summary');
-        schemaSum.textContent = 'Esquemas (parámetros, cuerpo y respuestas)';
-        schemaDet.appendChild(schemaSum);
-        const schemaPre = document.createElement('pre');
-        schemaPre.textContent = JSON.stringify({
-          parameters: ep.parameters,
-          requestBody: ep.requestBody,
-          responses: ep.responses
-        }, null, 2);
-        schemaDet.appendChild(schemaPre);
-        body.appendChild(schemaDet);
+    const tabsRow = document.createElement('div');
+    tabsRow.className = 'snippet-tabs';
+    const tabGroup = document.createElement('div');
+    tabGroup.className = 'snippet-tab-group';
+    const btnCurl = document.createElement('button');
+    btnCurl.type = 'button';
+    btnCurl.className = 'aero-btn aero-btn-blue';
+    btnCurl.textContent = 'curl';
+    const btnFetch = document.createElement('button');
+    btnFetch.type = 'button';
+    btnFetch.className = 'aero-btn';
+    btnFetch.textContent = 'fetch';
+    tabGroup.appendChild(btnCurl);
+    tabGroup.appendChild(btnFetch);
 
-        // Ejemplos curl y fetch.
-        [['curl', buildCurl(ep)], ['fetch (JS)', buildFetch(ep)]].forEach(([label, code]) => {
-          const box = document.createElement('div');
-          box.className = 'snippet-box';
-          const head = document.createElement('div');
-          head.className = 'snippet-head';
-          const lbl = document.createElement('strong');
-          lbl.textContent = label;
-          const copyBtn = document.createElement('button');
-          copyBtn.type = 'button';
-          copyBtn.className = 'btn';
-          copyBtn.textContent = 'Copiar';
-          copyBtn.addEventListener('click', () => {
-            navigator.clipboard.writeText(code).then(() => {
-              copyBtn.textContent = 'Copiado';
-              setTimeout(() => { copyBtn.textContent = 'Copiar'; }, 1200);
-            });
-          });
-          head.appendChild(lbl);
-          head.appendChild(copyBtn);
-          const pre = document.createElement('pre');
-          pre.textContent = code;
-          box.appendChild(head);
-          box.appendChild(pre);
-          body.appendChild(box);
-        });
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'aero-btn';
+    copyBtn.textContent = 'Copiar';
+    tabsRow.appendChild(tabGroup);
+    tabsRow.appendChild(copyBtn);
+    rootEl.appendChild(tabsRow);
 
-        // Probar endpoint solo cuando el usuario enciende explícitamente el interruptor.
-        if (allowTry) {
-          const panel = document.createElement('div');
-          panel.className = 'try-panel';
-          const urlIn = document.createElement('input');
-          urlIn.type = 'url';
-          urlIn.value = ep.fullUrl;
-          urlIn.setAttribute('aria-label', 'URL de prueba');
-          const hdrIn = document.createElement('input');
-          hdrIn.type = 'text';
-          hdrIn.placeholder = 'Cabecera opcional (solo en memoria, nunca se guarda), ej. Authorization: Bearer ...';
-          hdrIn.autocomplete = 'off';
-          const bodyIn = document.createElement('textarea');
-          bodyIn.rows = 3;
-          bodyIn.placeholder = 'Cuerpo JSON opcional';
-          const sendBtn = document.createElement('button');
-          sendBtn.type = 'button';
-          sendBtn.className = 'btn';
-          sendBtn.textContent = 'Enviar solicitud ' + ep.method;
-          const resPre = document.createElement('pre');
-          resPre.textContent = 'Esperando ejecución...';
+    const codePre = document.createElement('pre');
+    codePre.className = 'snippet-dark-box';
+    codePre.textContent = curlCode;
+    rootEl.appendChild(codePre);
 
-          sendBtn.addEventListener('click', async () => {
-            resPre.textContent = 'Consultando...';
-            try {
-              const headers = {};
-              const rawHdr = hdrIn.value.trim();
-              if (rawHdr.includes(':')) {
-                const idx = rawHdr.indexOf(':');
-                headers[rawHdr.slice(0, idx).trim()] = rawHdr.slice(idx + 1).trim();
-              }
-              const opts = { method: ep.method, headers: headers };
-              if (ep.method !== 'GET' && ep.method !== 'HEAD' && bodyIn.value.trim()) {
-                headers['Content-Type'] = headers['Content-Type'] || 'application/json';
-                opts.body = bodyIn.value;
-              }
-              const resp = await fetch(urlIn.value.trim(), opts);
-              const txt = await resp.text();
-              resPre.textContent = 'HTTP ' + resp.status + ' ' + resp.statusText + '\n\n' + txt.slice(0, 8000);
-            } catch (err) {
-              resPre.textContent = 'Error de red o CORS: ' + err.message;
-            }
-          });
-          panel.appendChild(urlIn);
-          panel.appendChild(hdrIn);
-          if (ep.method !== 'GET' && ep.method !== 'HEAD') panel.appendChild(bodyIn);
-          panel.appendChild(sendBtn);
-          panel.appendChild(resPre);
-          body.appendChild(panel);
-        }
-
-        det.appendChild(body);
-        sec.appendChild(det);
+    btnCurl.addEventListener('click', () => {
+      activeLang = 'curl';
+      btnCurl.classList.add('aero-btn-blue');
+      btnFetch.classList.remove('aero-btn-blue');
+      codePre.textContent = curlCode;
+    });
+    btnFetch.addEventListener('click', () => {
+      activeLang = 'fetch';
+      btnFetch.classList.add('aero-btn-blue');
+      btnCurl.classList.remove('aero-btn-blue');
+      codePre.textContent = fetchCode;
+    });
+    copyBtn.addEventListener('click', () => {
+      navigator.clipboard.writeText(activeLang === 'curl' ? curlCode : fetchCode).then(() => {
+        copyBtn.textContent = 'Copiado';
+        setTimeout(() => { copyBtn.textContent = 'Copiar'; }, 1200);
       });
-      rootEl.appendChild(sec);
+    });
+
+    // Acordeón de respuestas / esquemas
+    const respKeys = ep.responses && !Array.isArray(ep.responses) ? Object.keys(ep.responses) : [];
+    const firstCode = respKeys[0] || '200';
+    const firstDesc = (ep.responses && ep.responses[firstCode] && ep.responses[firstCode].description) || 'esquema de respuesta';
+    const schemaDet = document.createElement('details');
+    schemaDet.className = 'schema-box';
+    const schemaSum = document.createElement('summary');
+    schemaSum.textContent = 'Respuesta ' + firstCode + ' · ' + firstDesc;
+    schemaDet.appendChild(schemaSum);
+    const schemaPre = document.createElement('pre');
+    schemaPre.textContent = JSON.stringify({
+      parameters: ep.parameters,
+      requestBody: ep.requestBody,
+      responses: ep.responses
+    }, null, 2);
+    schemaDet.appendChild(schemaPre);
+    rootEl.appendChild(schemaDet);
+
+    // Botón Probar endpoint (apagado por defecto, credenciales solo en memoria)
+    const tryRow = document.createElement('div');
+    tryRow.className = 'try-row';
+    const tryBtn = document.createElement('button');
+    tryBtn.type = 'button';
+    tryBtn.className = 'aero-btn try-btn-soft' + (tryEnabled ? ' enabled' : '');
+    tryBtn.textContent = tryEnabled ? 'Ocultar probador' : 'Probar endpoint';
+    const hint = document.createElement('span');
+    hint.className = 'try-hint';
+    hint.textContent = 'Apagado por defecto. Para probar, el servidor debe permitir CORS.';
+    tryRow.appendChild(tryBtn);
+    tryRow.appendChild(hint);
+    rootEl.appendChild(tryRow);
+
+    const tryPanel = document.createElement('div');
+    tryPanel.className = 'try-panel' + (tryEnabled ? '' : ' hidden');
+    tryPanel.innerHTML = '<div class="notice"><strong>Solo en memoria:</strong> las cabeceras que escribas nunca se guardan en el navegador.</div>';
+    const urlIn = document.createElement('input');
+    urlIn.type = 'url';
+    urlIn.value = ep.fullUrl;
+    urlIn.setAttribute('aria-label', 'URL de prueba');
+    const hdrIn = document.createElement('input');
+    hdrIn.type = 'text';
+    hdrIn.placeholder = 'Cabecera opcional (ej. Authorization: Bearer ...)';
+    hdrIn.autocomplete = 'off';
+    const bodyIn = document.createElement('textarea');
+    bodyIn.rows = 3;
+    bodyIn.placeholder = 'Cuerpo JSON opcional';
+    const sendBtn = document.createElement('button');
+    sendBtn.type = 'button';
+    sendBtn.className = 'aero-btn aero-btn-blue';
+    sendBtn.textContent = 'Enviar solicitud ' + ep.method;
+    const resPre = document.createElement('pre');
+    resPre.textContent = 'Esperando ejecución...';
+
+    sendBtn.addEventListener('click', async () => {
+      resPre.textContent = 'Consultando...';
+      try {
+        const headers = {};
+        const rawHdr = hdrIn.value.trim();
+        if (rawHdr.includes(':')) {
+          const idx = rawHdr.indexOf(':');
+          headers[rawHdr.slice(0, idx).trim()] = rawHdr.slice(idx + 1).trim();
+        }
+        const opts = { method: ep.method, headers: headers };
+        if (ep.method !== 'GET' && ep.method !== 'HEAD' && bodyIn.value.trim()) {
+          headers['Content-Type'] = headers['Content-Type'] || 'application/json';
+          opts.body = bodyIn.value;
+        }
+        const resp = await fetch(urlIn.value.trim(), opts);
+        const txt = await resp.text();
+        resPre.textContent = 'HTTP ' + resp.status + ' ' + resp.statusText + '\n\n' + txt.slice(0, 8000);
+      } catch (err) {
+        resPre.textContent = 'Error de red o CORS: ' + err.message;
+      }
+    });
+
+    tryPanel.appendChild(urlIn);
+    tryPanel.appendChild(hdrIn);
+    if (ep.method !== 'GET' && ep.method !== 'HEAD') tryPanel.appendChild(bodyIn);
+    tryPanel.appendChild(sendBtn);
+    tryPanel.appendChild(resPre);
+    rootEl.appendChild(tryPanel);
+
+    tryBtn.addEventListener('click', () => {
+      tryEnabled = !tryEnabled;
+      tryBtn.classList.toggle('enabled', tryEnabled);
+      tryBtn.textContent = tryEnabled ? 'Ocultar probador' : 'Probar endpoint';
+      tryPanel.classList.toggle('hidden', !tryEnabled);
     });
   }
 
+  function renderNav() {
+    const q = (searchEl.value || '').trim().toLowerCase();
+    navEl.innerHTML = '';
+
+    const groups = new Map();
+    const visible = [];
+    parsedEndpoints.forEach((ep, idx) => {
+      const hay = (ep.tag + ' ' + ep.method + ' ' + ep.path + ' ' + ep.summary).toLowerCase();
+      if (q && !hay.includes(q)) return;
+      visible.push({ ep: ep, idx: idx });
+      if (!groups.has(ep.tag)) groups.set(ep.tag, []);
+      groups.get(ep.tag).push({ ep: ep, idx: idx });
+    });
+
+    if (visible.length === 0) {
+      navEl.innerHTML = '<p class="subtitle">Sin coincidencias.</p>';
+      renderSelectedEndpoint(null);
+      return;
+    }
+
+    if (!visible.some((v) => v.idx === selectedIdx)) {
+      selectedIdx = visible[0].idx;
+    }
+
+    const esc = window.P2S.escapeHtml;
+    groups.forEach((list, tag) => {
+      const wrap = document.createElement('div');
+      const h = document.createElement('div');
+      h.className = 'nav-group-title';
+      h.textContent = tag;
+      wrap.appendChild(h);
+
+      list.forEach(({ ep, idx }) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'nav-ep-btn' + (idx === selectedIdx ? ' active' : '');
+        btn.innerHTML = '<span class="ep-method m-' + esc(ep.method) + '">' + esc(ep.method) + '</span>' +
+          '<span class="nav-ep-path">' + esc(ep.path) + '</span>';
+        btn.addEventListener('click', () => {
+          selectedIdx = idx;
+          renderNav();
+        });
+        wrap.appendChild(btn);
+      });
+      navEl.appendChild(wrap);
+    });
+
+    renderSelectedEndpoint(parsedEndpoints[selectedIdx]);
+  }
+
   async function loadSpec(entry) {
-    rootEl.innerHTML = '<p class="muted">Cargando especificación...</p>';
+    rootEl.innerHTML = '<div class="sh-empty">Cargando especificación...</div>';
     try {
       const resp = await fetch(entry);
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       const doc = await resp.json();
       const norm = (doc.openapi || doc.swagger) ? normalizeOpenAPI(doc) : normalizePostman(doc);
-      currentBaseUrl = norm.baseUrl;
-      baseBadge.textContent = currentBaseUrl ? 'Base: ' + currentBaseUrl : 'URL definida por endpoint';
+      if (norm.title) titleEl.textContent = norm.title;
+      baseBadge.textContent = norm.baseUrl ? norm.baseUrl : '';
       parsedEndpoints = norm.endpoints;
-      renderEndpoints();
+      selectedIdx = 0;
+      renderNav();
     } catch (err) {
-      rootEl.innerHTML = '<p class="muted">No se pudo leer la especificación JSON: ' + window.P2S.escapeHtml(err.message) + '</p>';
+      rootEl.innerHTML = '<div class="sh-empty">No se pudo leer la especificación JSON: ' + window.P2S.escapeHtml(err.message) + '</div>';
     }
   }
 
-  tryToggle.checked = false;
-  tryToggle.addEventListener('change', () => {
-    corsNotice.classList.toggle('hidden', !tryToggle.checked);
-    renderEndpoints();
-  });
-  searchEl.addEventListener('input', renderEndpoints);
+  searchEl.addEventListener('input', renderNav);
 
   window.P2S.initTheme();
   window.P2S.loadContent().then((content) => {
-    titleEl.textContent = content.title || 'Documentación de API';
+    titleEl.textContent = content.title || 'Mi API';
     descEl.textContent = content.description || '';
     document.title = titleEl.textContent;
     specs = (content.items || []).filter((it) => it.entry);
+    specSel.hidden = specs.length <= 1;
     if (specs.length === 0) {
-      rootEl.innerHTML = '<p class="muted">No se encontraron archivos OpenAPI/Postman (.json).</p>';
+      rootEl.innerHTML = '<div class="sh-empty">No se encontraron archivos OpenAPI/Postman (.json).</div>';
       return;
     }
     specs.forEach((it, idx) => {

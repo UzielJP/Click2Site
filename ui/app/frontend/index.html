@@ -212,6 +212,7 @@
 
               <div class="step2-grid">
                 <div class="step2-left">
+                  <div id="template-categories" class="tpl-categories" role="tablist" aria-label="Categorías de estilos"></div>
                   <div id="template-grid" class="style-grid" role="radiogroup" aria-label="Estilos disponibles"></div>
 
                   <div class="show-more-row">
@@ -252,9 +253,8 @@
                   <div class="mini-preview-card" id="mini-preview-card">
                     <div class="mini-preview-bar"></div>
                     <div class="mini-preview-inner" id="mini-preview-inner">
+                      <div id="mini-preview-thumb" class="mini-preview-thumb" aria-hidden="true"></div>
                       <div id="mini-preview-title" class="mini-title">Mi sitio</div>
-                      <div class="mini-line w75"></div>
-                      <div class="mini-line w55"></div>
                       <div id="mini-preview-badge" class="mini-badge">
                         <span class="status-orb ok sm">▶</span>
                         <span id="mini-preview-sample">Listo para ver</span>
@@ -263,6 +263,7 @@
                     <iframe id="mini-preview-iframe" class="mini-iframe hidden" title="Vista previa en vivo"></iframe>
                   </div>
                   <button id="btn-preview-large" class="pill-btn silver full" type="button" data-i18n="step2.previewLargeBtn">Ver en grande</button>
+                  <button id="btn-step2-customize" class="pill-btn blue full" type="button">Personalizar página</button>
                 </aside>
               </div>
             </div>
@@ -542,6 +543,73 @@
           </footer>
         </section>
       </main>
+
+      <!-- ============ VISTA: EDITOR VISUAL DE PÁGINAS (NIVEL 1, PÁGS. 1–7) ============ -->
+      <section id="view-editor" class="editor-shell hidden" aria-label="Editor visual de página">
+        <header class="editor-topbar">
+          <div class="editor-brand-group">
+            <button id="ed-btn-back" class="ed-back-btn" type="button" title="Volver sin cerrar la app">‹ Volver</button>
+            <div class="editor-brand" id="ed-brand-btn" role="button" tabindex="0" title="Volver">
+              <span class="ed-brand-name">click<span class="brand-two">2</span><span class="brand-site">site</span></span>
+            </div>
+            <div class="editor-editing-meta">
+              <span class="ed-meta-lbl">Editando:</span>
+              <strong id="ed-editing-title">Mi página</strong>
+            </div>
+          </div>
+
+          <div class="editor-history-btns">
+            <button id="ed-btn-undo" class="ed-pill-stack silver" type="button" disabled title="Deshacer (Ctrl+Z)">
+              <span class="ed-stack-ico" aria-hidden="true">↶</span>
+              <span>Deshacer</span>
+            </button>
+            <button id="ed-btn-redo" class="ed-pill-stack silver" type="button" disabled title="Rehacer (Ctrl+Y)">
+              <span class="ed-stack-ico" aria-hidden="true">↷</span>
+              <span>Rehacer</span>
+            </button>
+          </div>
+
+          <div class="editor-viewport-seg" role="group" aria-label="Tamaño de vista previa">
+            <button type="button" class="ed-vp-btn active" data-vp="desktop" aria-pressed="true">Compu</button>
+            <button type="button" class="ed-vp-btn" data-vp="tablet" aria-pressed="false">Tablet</button>
+            <button type="button" class="ed-vp-btn" data-vp="mobile" aria-pressed="false">Celular</button>
+          </div>
+
+          <div class="editor-right-actions">
+            <button id="ed-btn-large" class="ed-pill-action silver" type="button">Ver en grande</button>
+            <button id="ed-btn-save" class="ed-pill-action green" type="button">Guardar cambios</button>
+          </div>
+        </header>
+
+        <div class="editor-workspace">
+          <!-- Izquierda: Lienzo diagonal Aero + vista previa viva -->
+          <div class="editor-canvas">
+            <div class="editor-stage">
+              <div id="editor-frame-shell" class="editor-frame-shell vp-desktop">
+                <iframe id="editor-preview-iframe" class="editor-iframe" title="Vista previa editable de tu página"></iframe>
+              </div>
+            </div>
+          </div>
+
+          <!-- Derecha: Panel de personalización (Home / 5 pestañas / Revisión rápida) -->
+          <aside class="editor-sidebar" aria-label="Controles de personalización">
+            <div id="ed-panel-home-label" class="ed-home-tab-lbl">Personalizar</div>
+            <div id="ed-panel-tabs" class="ed-tabs hidden" role="tablist" aria-label="Categorías del editor">
+              <button type="button" class="ed-tab active" role="tab" aria-selected="true" data-ed-tab="textos">Textos</button>
+              <button type="button" class="ed-tab" role="tab" aria-selected="false" data-ed-tab="estilo">Estilo</button>
+              <button type="button" class="ed-tab" role="tab" aria-selected="false" data-ed-tab="imagenes">Imágenes</button>
+              <button type="button" class="ed-tab" role="tab" aria-selected="false" data-ed-tab="secciones">Secciones</button>
+              <button type="button" class="ed-tab" role="tab" aria-selected="false" data-ed-tab="mas">Más</button>
+            </div>
+            <div id="ed-panel-body" class="ed-panel-card"></div>
+          </aside>
+        </div>
+
+        <footer class="editor-statusbar">
+          <span id="ed-status-text">Los cambios todavía no se guardaron.</span>
+          <span class="muted-note" style="font-size:.8rem">Solo se modifica <code>site/</code> · Tus archivos originales no se tocan</span>
+        </footer>
+      </section>
     </div>
   </div>
 
@@ -561,6 +629,8 @@
   </div>
 
   <script src="/icons.js"></script>
+  <script src="/thumbnails.js"></script>
+  <script src="/editor.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

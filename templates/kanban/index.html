@@ -8,28 +8,31 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="site-header">
-    <div>
-      <h1 id="site-title">Tablero Kanban</h1>
-      <p id="site-description" class="subtitle"></p>
-      <p class="readonly-badge">Vista de solo lectura generada desde Markdown</p>
-    </div>
-    <div class="header-actions">
-      <button id="toggle-timeline" class="btn" type="button" hidden>Línea de tiempo</button>
-      <button id="theme-toggle" class="btn" type="button">🌙 Oscuro</button>
-    </div>
-  </header>
+  <div class="cork-shell">
+    <header class="site-header">
+      <div>
+        <h1 id="site-title">Mi tablero</h1>
+        <p id="site-description" class="subtitle"></p>
+      </div>
+      <div class="header-right">
+        <div class="progress-wrap">
+          <div class="progress-top">
+            <span id="progress-label">0 % completado</span>
+          </div>
+          <div class="progress-track"><div id="progress-bar" class="progress-bar"></div></div>
+        </div>
+        <div class="header-actions">
+          <button id="toggle-timeline" class="aero-btn" type="button" hidden>Línea de tiempo</button>
+          <button id="theme-toggle" class="sh-theme-btn" type="button">🌙 Oscuro</button>
+        </div>
+      </div>
+    </header>
 
-  <section class="progress-card">
-    <div class="progress-head">
-      <span id="progress-label">0 % completado</span>
-      <div id="tag-filters" class="tag-filters"></div>
-    </div>
-    <div class="progress-track"><div id="progress-bar" class="progress-bar"></div></div>
-  </section>
+    <div id="tag-filters" class="tag-filters" aria-label="Filtrar por etiqueta"></div>
 
-  <main id="board" class="board" aria-label="Columnas del tablero"></main>
-  <section id="timeline" class="timeline" hidden aria-label="Línea de tiempo por fechas"></section>
+    <main id="board" class="board" aria-label="Columnas del tablero"></main>
+    <section id="timeline" class="timeline" hidden aria-label="Línea de tiempo por fechas"></section>
+  </div>
 
   <script src="utils.js"></script>
   <script src="app.js"></script>

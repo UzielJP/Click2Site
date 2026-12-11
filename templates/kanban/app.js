@@ -92,15 +92,15 @@
       });
       var sec = document.createElement('section');
       sec.className = 'column';
-      sec.innerHTML = '<h2><span>' + utils.escapeHtml(col.title) + '</span><span>' + visible.length + '</span></h2>';
+      sec.innerHTML = '<h2><span>' + utils.escapeHtml(col.title) + ' (' + visible.length + ')</span></h2>';
       visible.forEach(function (c) {
         var div = document.createElement('div');
         div.className = 'card' + (c.done ? ' done' : '');
         var meta = [];
-        if (c.date) meta.push('📅 ' + utils.escapeHtml(c.date));
-        c.tags.forEach(function (t) { meta.push('#' + utils.escapeHtml(t)); });
+        if (c.date) meta.push('Hasta ' + utils.escapeHtml(c.date));
+        c.tags.forEach(function (t) { meta.push('Etiqueta: ' + utils.escapeHtml(t)); });
         div.innerHTML =
-          '<div>' + (c.done ? '☑ ' : '☐ ') + utils.escapeHtml(c.text) + '</div>' +
+          '<div>' + utils.escapeHtml(c.text) + '</div>' +
           (meta.length ? '<div class="card-meta">' + meta.join(' · ') + '</div>' : '');
         sec.appendChild(div);
       });

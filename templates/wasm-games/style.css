@@ -1,140 +1,139 @@
+/* Juegos WebAssembly estilo Mi Arcade Frutiger Aero azul profundo + cristal + botones verdes glossy */
+body {
+  min-height: 100vh;
+  background: radial-gradient(circle at 50% 0%, #244780 0%, #0f1f3d 56%, #091326 100%);
+  color: #f4f8ff;
+}
+
 .wg-header {
-  background: var(--bg-surface);
-  border-bottom: 1px solid var(--border);
-  padding: 1.5rem 0;
+  padding: 1.65rem 0 0.85rem;
 }
 
 .wg-header-inner {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: 1rem;
+  flex-wrap: wrap;
 }
 
-.wg-brand {
-  display: flex;
-  align-items: center;
-  gap: 0.9rem;
+.wg-header h1 {
+  font-size: clamp(1.75rem, 3.4vw, 2.35rem);
+  font-weight: 500;
+  color: #ffffff;
+  letter-spacing: -0.01em;
 }
 
-.wg-logo {
-  font-size: 2.2rem;
+.wg-header h1 .wg-accent-word {
+  color: #f5943c;
 }
 
 .wg-subtitle {
-  color: var(--text-muted);
+  color: rgba(200, 222, 250, 0.82);
+  font-size: 0.9rem;
   margin-top: 0.2rem;
 }
 
-.wg-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.wg-badge {
-  background: var(--accent-soft);
-  color: var(--accent);
-  padding: 0.35rem 0.85rem;
-  border-radius: 999px;
-  font-size: 0.85rem;
-  font-weight: 600;
+.wg-count {
+  color: rgba(215, 232, 255, 0.86);
+  font-size: 0.9rem;
 }
 
 .wg-main {
-  padding-top: 2rem;
-  padding-bottom: 3.5rem;
-  flex: 1;
+  padding-top: 0.75rem;
+  padding-bottom: 3rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
 }
 
-.wg-player {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  overflow: hidden;
-  margin-bottom: 2.25rem;
-  box-shadow: var(--shadow-lg);
+.wg-featured {
+  display: grid;
+  grid-template-columns: minmax(220px, 340px) minmax(0, 1fr);
+  gap: 1.75rem;
+  align-items: center;
+  padding: 1.35rem 1.5rem;
+  border-radius: 16px;
+  border: 1px solid rgba(130, 178, 245, 0.42);
+  background: linear-gradient(180deg, rgba(44, 78, 136, 0.56) 0%, rgba(22, 46, 88, 0.72) 100%);
+  box-shadow: 0 14px 32px rgba(0, 6, 20, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
-.wg-player[hidden] {
+.wg-featured[hidden] {
   display: none;
 }
 
-.wg-player-bar {
-  padding: 0.9rem 1.25rem;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-}
-
-.wg-player-title {
-  font-size: 1.1rem;
-}
-
-.wg-player-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.wg-player-stage {
-  background: #05070e;
+.wg-featured-art {
   width: 100%;
-  min-height: 480px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  aspect-ratio: 16 / 10;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow: 0 8px 20px rgba(0, 6, 20, 0.45);
 }
 
-.wg-player-stage iframe {
+.wg-featured-art img {
   width: 100%;
-  height: 540px;
-  border: 0;
+  height: 100%;
+  object-fit: cover;
 }
 
-.wg-wasm-status {
-  color: #e2e8f0;
-  text-align: center;
-  padding: 2rem;
-  font-family: var(--font-mono);
+.wg-featured-badge {
+  display: inline-flex;
+  padding: 0.2rem 0.72rem;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #153660;
+  font-size: 0.78rem;
+  font-weight: 700;
+  margin-bottom: 0.65rem;
+}
+
+.wg-featured-title {
+  font-size: clamp(1.5rem, 2.8vw, 2.15rem);
+  font-weight: 500;
+  color: #ffffff;
+}
+
+.wg-featured-desc {
+  margin-top: 0.45rem;
+  color: rgba(220, 234, 255, 0.88);
+  font-size: 0.98rem;
+  max-width: 50ch;
+}
+
+.wg-featured-btn {
+  margin-top: 1.15rem;
+  padding: 0.65rem 1.75rem;
+  font-size: 1rem;
 }
 
 .wg-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 1.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 1.15rem;
 }
 
 .wg-card {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  overflow: hidden;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  box-shadow: var(--shadow);
-  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
-}
-
-.wg-card:hover {
-  transform: translateY(-3px);
-  box-shadow: var(--shadow-lg);
-  border-color: var(--accent);
+  gap: 0.7rem;
+  padding: 0.8rem;
+  border-radius: 14px;
+  border: 1px solid rgba(130, 178, 245, 0.36);
+  background: linear-gradient(180deg, rgba(36, 66, 118, 0.48) 0%, rgba(16, 34, 68, 0.68) 100%);
+  box-shadow: 0 10px 22px rgba(0, 6, 20, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
 .wg-thumb {
   width: 100%;
-  height: 175px;
-  background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+  aspect-ratio: 16 / 10;
+  border-radius: 9px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.22);
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
 }
 
 .wg-thumb img {
@@ -143,70 +142,67 @@
   object-fit: cover;
 }
 
-.wg-gamepad-fallback {
-  width: 64px;
-  height: 64px;
-  color: #60a5fa;
-}
-
-.wg-card-body {
-  padding: 1.25rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  flex: 1;
-}
+.wg-art-purple { background: linear-gradient(180deg, #4b3896 0%, #68349c 100%); }
+.wg-art-green  { background: linear-gradient(180deg, #2b8c1c 0%, #165e10 100%); }
+.wg-art-orange { background: linear-gradient(180deg, #f59c4d 0%, #d45222 100%); }
+.wg-art-blue   { background: linear-gradient(180deg, #3c92e8 0%, #1956a6 100%); }
 
 .wg-card-title {
-  font-size: 1.2rem;
+  font-size: 0.98rem;
   font-weight: 700;
+  color: #ffffff;
+  padding: 0 0.2rem;
 }
 
-.wg-card-desc {
-  color: var(--text-muted);
-  font-size: 0.9rem;
-  flex: 1;
+.wg-card-play {
+  width: 100%;
+  padding: 0.45rem 0.9rem;
+  font-size: 0.92rem;
 }
 
-.wg-card-footer {
-  padding: 0 1.25rem 1.25rem;
+.wg-player {
+  border-radius: 14px;
+  border: 1px solid rgba(130, 178, 245, 0.45);
+  background: rgba(14, 29, 58, 0.92);
+  overflow: hidden;
+  box-shadow: 0 18px 42px rgba(0, 6, 20, 0.55);
+}
+
+.wg-player[hidden] {
+  display: none;
+}
+
+.wg-player-bar {
   display: flex;
-  gap: 0.5rem;
-}
-
-.wg-btn {
-  padding: 0.55rem 1rem;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--bg-muted);
-  color: var(--text);
-  font-weight: 600;
-  font-size: 0.9rem;
-  cursor: pointer;
-  text-decoration: none;
-  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 0.4rem;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid rgba(130, 178, 245, 0.3);
 }
 
-.wg-btn:hover {
-  text-decoration: none;
-  border-color: var(--accent);
+.wg-player-actions {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
 }
 
-.wg-btn-play {
-  flex: 1;
-  background: var(--accent);
-  color: #fff;
-  border-color: var(--accent);
+.wg-player-stage iframe {
+  width: 100%;
+  height: 70vh;
+  border: none;
+  display: block;
 }
 
-.wg-btn-play:hover {
-  background: var(--accent-hover);
+.wg-wasm-status {
+  padding: 2rem;
+  text-align: center;
+  color: #e2eeff;
 }
 
-.wg-btn-danger:hover {
-  border-color: #ef4444;
-  color: #ef4444;
+@media (max-width: 760px) {
+  .wg-featured {
+    grid-template-columns: 1fr;
+  }
 }

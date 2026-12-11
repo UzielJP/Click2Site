@@ -1,4 +1,4 @@
-/* Reset mínimo compartido y sistema de temas para templates de prompt2site */
+/* Sistema de diseño Frutiger Aero / Aqua compartido para templates de Click2Site */
 *, *::before, *::after {
   box-sizing: border-box;
   margin: 0;
@@ -6,59 +6,80 @@
 }
 
 :root {
-  --bg: #f8fafc;
+  --bg: #edf2f8;
   --bg-surface: #ffffff;
   --surface: #ffffff;
-  --bg-muted: #f1f5f9;
-  --text: #0f172a;
-  --fg: #0f172a;
-  --text-muted: #475569;
-  --muted: #475569;
-  --border: #e2e8f0;
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --accent-soft: #dbeafe;
-  --radius: 12px;
-  --shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
-  --shadow-lg: 0 10px 25px -5px rgba(15, 23, 42, 0.12);
-  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
+  --bg-muted: #e8f0f9;
+  --bg-sidebar: #e7eff8;
+  --bg-zebra: #f3f7fc;
+  --text: #152b47;
+  --fg: #152b47;
+  --text-navy: #0d3b72;
+  --text-muted: #4c647f;
+  --muted: #4c647f;
+  --border: #c5d6ea;
+  --border-strong: #9fb8d6;
+  --accent: #1b6ec2;
+  --accent-hover: #0f4c9c;
+  --accent-soft: #d4e8fd;
+  --radius: 10px;
+  --shadow: 0 2px 6px rgba(14, 46, 92, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --shadow-lg: 0 12px 28px rgba(10, 38, 82, 0.18);
+  --font-sans: "Segoe UI", "Frutiger", "Lucida Grande", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0b0f19;
-    --bg-surface: #111827;
-    --surface: #111827;
-    --bg-muted: #1e293b;
-    --text: #f8fafc;
-    --fg: #f8fafc;
-    --text-muted: #94a3b8;
-    --muted: #94a3b8;
-    --border: #1f2937;
-    --accent: #3b82f6;
-    --accent-hover: #60a5fa;
-    --accent-soft: rgba(59, 130, 246, 0.15);
-    --shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-    --shadow-lg: 0 10px 25px -5px rgba(0, 0, 0, 0.5);
-  }
+  /* Gradientes y brillos Frutiger Aero */
+  --aero-header-bg: linear-gradient(180deg, #3b9df2 0%, #1971cf 48%, #0e52a8 52%, #135cb8 100%);
+  --aero-toolbar-bg: linear-gradient(180deg, #f7fafe 0%, #e5eef8 52%, #d8e4f2 100%);
+  --aero-table-head-bg: linear-gradient(180deg, #f5f9fe 0%, #e4edf8 52%, #d8e5f4 100%);
+  --aero-active-pill: linear-gradient(180deg, #d7ebff 0%, #b5d9fc 100%);
+  --aero-btn-blue: linear-gradient(180deg, #6ec0ff 0%, #2d8ced 49%, #146bd1 51%, #2686ea 100%);
+  --aero-btn-blue-hover: linear-gradient(180deg, #82cbff 0%, #3b99f5 49%, #1a76e0 51%, #3293f2 100%);
+  --aero-btn-green: linear-gradient(180deg, #8be55b 0%, #49c226 49%, #2da113 51%, #51cf2d 100%);
+  --aero-btn-green-hover: linear-gradient(180deg, #9aec6f 0%, #56cf33 49%, #35b219 51%, #5fdb3b 100%);
+  --aero-btn-orange: linear-gradient(180deg, #ffc460 0%, #f68d24 49%, #dd6b0a 51%, #f89831 100%);
+  --aero-btn-orange-hover: linear-gradient(180deg, #ffd07c 0%, #fb9c38 49%, #e87716 51%, #ffa748 100%);
+  --aero-btn-silver: linear-gradient(180deg, #ffffff 0%, #f3f7fc 49%, #dde5f0 51%, #edf2f8 100%);
+  --aero-btn-silver-hover: linear-gradient(180deg, #ffffff 0%, #f7faff 49%, #e4ecf6 51%, #f4f8fd 100%);
+  --aero-progress-green: linear-gradient(180deg, #98f46a 0%, #52cc2f 50%, #35aa18 52%, #63df3c 100%);
+  --aero-info-bg: #e8f3fe;
+  --aero-info-border: #9ec5f0;
+  --aero-info-fg: #133a63;
+  --aero-warn-bg: #fff5b8;
+  --aero-warn-border: #e0c453;
+  --aero-warn-fg: #4a3700;
 }
 
 :root[data-theme="dark"] {
-  --bg: #0b0f19;
-  --bg-surface: #111827;
-  --surface: #111827;
-  --bg-muted: #1e293b;
-  --text: #f8fafc;
-  --fg: #f8fafc;
-  --text-muted: #94a3b8;
-  --muted: #94a3b8;
-  --border: #1f2937;
-  --accent: #3b82f6;
-  --accent-hover: #60a5fa;
-  --accent-soft: rgba(59, 130, 246, 0.15);
-  --shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-  --shadow-lg: 0 10px 25px -5px rgba(0, 0, 0, 0.5);
+  --bg: #0c172b;
+  --bg-surface: #13233e;
+  --surface: #13233e;
+  --bg-muted: #192d4f;
+  --bg-sidebar: #101f38;
+  --bg-zebra: #162847;
+  --text: #eef5ff;
+  --fg: #eef5ff;
+  --text-navy: #9ed0ff;
+  --text-muted: #9eb4d2;
+  --muted: #9eb4d2;
+  --border: #2a4369;
+  --border-strong: #3b5a8a;
+  --accent: #5cb3ff;
+  --accent-hover: #8acaff;
+  --accent-soft: rgba(74, 159, 255, 0.22);
+  --shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
+  --shadow-lg: 0 14px 32px rgba(0, 0, 0, 0.55);
+  --aero-toolbar-bg: linear-gradient(180deg, #1b3155 0%, #132440 100%);
+  --aero-table-head-bg: linear-gradient(180deg, #1e375e 0%, #162948 100%);
+  --aero-active-pill: linear-gradient(180deg, rgba(64, 145, 240, 0.36), rgba(34, 102, 194, 0.42));
+  --aero-btn-silver: linear-gradient(180deg, #2b446c 0%, #1f3557 49%, #172a47 51%, #233c61 100%);
+  --aero-btn-silver-hover: linear-gradient(180deg, #355280 0%, #27426b 49%, #1d3457 51%, #2c4a76 100%);
+  --aero-info-bg: rgba(45, 134, 232, 0.16);
+  --aero-info-border: rgba(105, 178, 255, 0.42);
+  --aero-info-fg: #d7ecff;
+  --aero-warn-bg: rgba(235, 191, 56, 0.16);
+  --aero-warn-border: rgba(235, 191, 56, 0.48);
+  --aero-warn-fg: #ffe999;
 }
 
 html {
@@ -73,6 +94,8 @@ body {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  background-color: var(--bg);
+  color: var(--text);
 }
 
 img, video, svg {
@@ -81,7 +104,11 @@ img, video, svg {
   display: block;
 }
 
-button, input, select {
+[hidden] {
+  display: none !important;
+}
+
+button, input, select, textarea {
   font: inherit;
   color: inherit;
 }
@@ -96,41 +123,327 @@ a:hover {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid #2d8ced;
   outline-offset: 2px;
 }
 
 .sh-container {
   width: 100%;
-  max-width: 1200px;
+  max-width: 1180px;
   margin: 0 auto;
   padding: 0 1.25rem;
 }
 
-.sh-theme-btn {
+/* Botones glossy Frutiger Aero reutilizables */
+.sh-theme-btn,
+.aero-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.4rem;
-  padding: 0.45rem 0.85rem;
+  padding: 0.45rem 1.05rem;
   border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--bg-surface);
-  color: var(--text);
+  border: 1px solid var(--border-strong);
+  background: var(--aero-btn-silver);
+  color: var(--text-navy);
   cursor: pointer;
   font-size: 0.875rem;
-  font-weight: 500;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 2px 5px rgba(14, 46, 92, 0.14);
+  transition: filter 0.14s ease, transform 0.1s ease, box-shadow 0.14s ease;
 }
 
-.sh-theme-btn:hover {
-  background: var(--bg-muted);
+:root[data-theme="dark"] .sh-theme-btn,
+:root[data-theme="dark"] .aero-btn {
+  color: #eef5ff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.sh-theme-btn:hover,
+.aero-btn:hover {
+  background: var(--aero-btn-silver-hover);
+  text-decoration: none;
+}
+
+.sh-theme-btn:active,
+.aero-btn:active {
+  transform: translateY(1px);
+}
+
+.aero-btn-blue {
+  background: var(--aero-btn-blue);
+  border-color: #0e52a8;
+  color: #ffffff;
+  text-shadow: 0 -1px 0 rgba(7, 42, 96, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 3px 7px rgba(15, 76, 156, 0.28);
+}
+
+.aero-btn-blue:hover {
+  background: var(--aero-btn-blue-hover);
+  color: #ffffff;
+}
+
+.aero-btn-green {
+  background: var(--aero-btn-green);
+  border-color: #227e0d;
+  color: #ffffff;
+  text-shadow: 0 -1px 0 rgba(18, 76, 8, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 3px 8px rgba(34, 126, 13, 0.28);
+}
+
+.aero-btn-green:hover {
+  background: var(--aero-btn-green-hover);
+  color: #ffffff;
+}
+
+.aero-btn-orange {
+  background: var(--aero-btn-orange);
+  border-color: #b55205;
+  color: #ffffff;
+  text-shadow: 0 -1px 0 rgba(120, 48, 0, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 3px 8px rgba(181, 82, 5, 0.28);
+}
+
+.aero-btn-orange:hover {
+  background: var(--aero-btn-orange-hover);
+  color: #ffffff;
 }
 
 .sh-empty {
   text-align: center;
-  padding: 3rem 1rem;
+  padding: 2.5rem 1.25rem;
   color: var(--text-muted);
-  border: 1px dashed var(--border);
+  background: var(--bg-surface);
+  border: 1px dashed var(--border-strong);
   border-radius: var(--radius);
+}
+
+/* Barra de desplazamiento sutil */
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(110, 145, 185, 0.42);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(80, 120, 170, 0.65);
+  background-clip: content-box;
+}
+
+/* ================= PERSONALIZACIÓN VISUAL (CLICK2SITE EDITOR NIVEL 1) ================= */
+.c2s-section-hidden {
+  display: none !important;
+}
+
+/* Botones planos (cuando el usuario elige "Planos" en vez de "Brillantes") */
+:root[data-c2s-buttons="planos"] .aero-btn,
+:root[data-c2s-buttons="planos"] .sh-theme-btn,
+:root[data-c2s-buttons="planos"] .aero-btn-blue,
+:root[data-c2s-buttons="planos"] .aero-btn-green,
+:root[data-c2s-buttons="planos"] .aero-btn-orange,
+:root[data-c2s-buttons="planos"] .play-orb-btn,
+:root[data-c2s-buttons="planos"] .dl-link,
+:root[data-c2s-buttons="planos"] .c2s-btn-cta {
+  background-image: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+
+:root[data-c2s-buttons="planos"] .aero-btn,
+:root[data-c2s-buttons="planos"] .sh-theme-btn {
+  background-color: var(--bg-surface) !important;
+  border: 1.5px solid var(--border-strong) !important;
+}
+
+:root[data-c2s-buttons="planos"] .aero-btn-blue,
+:root[data-c2s-buttons="planos"] .c2s-btn-cta,
+:root[data-c2s-buttons="planos"] .play-orb-btn {
+  background-color: var(--accent) !important;
+  border-color: var(--accent-hover) !important;
+  color: #ffffff !important;
+}
+
+:root[data-c2s-buttons="planos"] .aero-btn-green {
+  background-color: #2f9e18 !important;
+  border-color: #227e0d !important;
+  color: #ffffff !important;
+}
+
+:root[data-c2s-buttons="planos"] .aero-btn-orange {
+  background-color: #e27210 !important;
+  border-color: #b55205 !important;
+  color: #ffffff !important;
+}
+
+/* Fondo personalizado con velo legible */
+body.c2s-has-bg {
+  background-size: cover !important;
+  background-position: center center !important;
+  background-attachment: fixed !important;
+}
+
+/* Portada inyectada para plantillas sin #cover-img nativo */
+.c2s-cover-banner {
+  width: calc(100% - 2rem);
+  max-width: 1140px;
+  margin: 1rem auto 0;
+  border-radius: var(--radius);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow);
+}
+.c2s-cover-banner img {
+  width: 100%;
+  max-height: 280px;
+  object-fit: cover;
+  display: block;
+}
+.c2s-cover-preset-fill {
+  width: 100%;
+  height: 100%;
+  min-height: 170px;
+  border-radius: inherit;
+}
+
+/* Bloques personalizados agregados desde "Ordenar secciones" */
+.c2s-custom-blocks {
+  width: calc(100% - 2rem);
+  max-width: 1140px;
+  margin: 1rem auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+.c2s-block {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.15rem 1.35rem;
+  box-shadow: var(--shadow);
+  color: var(--text);
+}
+.c2s-block h2,
+.c2s-block h3 {
+  margin: 0 0 0.45rem;
+  color: var(--text-navy);
+  font-size: 1.12rem;
+}
+.c2s-block p {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+.c2s-block-photo figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+.c2s-block-photo img {
+  width: 100%;
+  max-height: 440px;
+  object-fit: cover;
+  border-radius: calc(var(--radius) * 0.7);
+}
+.c2s-block-photo figcaption {
+  font-size: 0.86rem;
+  color: var(--text-muted);
+}
+.c2s-block-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.c2s-block-links ul {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 0.5rem;
+}
+.c2s-block-divider {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0.35rem 0;
+}
+.c2s-block-divider hr {
+  border: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent 0%, var(--border-strong) 25%, var(--border-strong) 75%, transparent 100%);
+}
+
+/* Pie de página discreto cuando el usuario lo deja visible en el editor */
+.c2s-site-footer {
+  width: calc(100% - 2rem);
+  max-width: 1140px;
+  margin: 1.25rem auto 1.5rem;
+  padding: 0.75rem 1rem;
+  text-align: center;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  border-top: 1px solid var(--border);
+}
+
+/* Modo interactivo dentro del Editor Visual (?editor=1) */
+body.c2s-editor-mode [data-c2s-edit] {
+  cursor: pointer;
+  transition: outline-color 0.14s ease, box-shadow 0.14s ease;
+}
+body.c2s-editor-mode [data-c2s-edit]:hover {
+  outline: 2px dashed rgba(38, 134, 234, 0.75);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+body.c2s-editor-mode [data-c2s-edit].c2s-selected {
+  outline: 2px dashed #ffffff !important;
+  outline-offset: 4px;
+  box-shadow: 0 0 0 4px rgba(25, 118, 224, 0.65), 0 4px 14px rgba(10, 44, 96, 0.25) !important;
+  border-radius: 6px;
+}
+.c2s-inline-bar {
+  position: fixed;
+  z-index: 9999;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 7px;
+  border-radius: 9px;
+  background: linear-gradient(180deg, #ffffff 0%, #eaf2fa 100%);
+  border: 1px solid #8eb4dc;
+  box-shadow: 0 6px 18px rgba(13, 48, 92, 0.22), inset 0 1px 0 #ffffff;
+  color: #103766;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+}
+.c2s-inline-bar button {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #103766;
+  padding: 2px 7px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 12px;
+}
+.c2s-inline-bar button:hover,
+.c2s-inline-bar button.active {
+  background: #d4e8fd;
+  border-color: #7eb2e8;
 }

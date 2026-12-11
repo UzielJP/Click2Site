@@ -3,53 +3,60 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Explorador SQLite</title>
+  <title>Base de datos</title>
   <link rel="stylesheet" href="reset.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="site-header">
-    <div>
-      <h1 id="site-title">Explorador SQLite</h1>
-      <p id="site-description" class="subtitle"></p>
-    </div>
-    <button id="theme-toggle" class="btn" type="button">🌙 Oscuro</button>
-  </header>
-
-  <div class="privacy-banner" role="note">
-    <strong>Base pública de solo lectura en memoria:</strong> esta página trabaja sobre una copia en memoria en tu navegador; el archivo SQLite publicado es descargable completo.
-  </div>
-
   <main class="studio-layout">
     <aside class="sidebar">
-      <label class="lbl" for="db-select">Base de datos</label>
-      <select id="db-select"></select>
-      <div id="db-meta" class="meta-box"></div>
-      <h2 class="sec-title">Tablas y relaciones</h2>
-      <div id="schema-list" class="schema-list"></div>
+      <div class="side-top">
+        <h1 id="site-title" hidden>Explorador SQLite</h1>
+        <p id="site-description" class="subtitle" hidden></p>
+        <div id="db-select-wrap">
+          <label class="lbl" for="db-select">Base de datos</label>
+          <select id="db-select" class="db-select"></select>
+        </div>
+        <h2 class="sec-title">Tablas</h2>
+        <div id="schema-list" class="schema-list"></div>
+      </div>
+
+      <div class="side-divider"></div>
+      <div class="side-rel">
+        <h3 class="rel-title">Relaciones</h3>
+        <div id="relations-list" class="relations-list"></div>
+        <div id="db-meta" class="meta-box"></div>
+      </div>
+
+      <div class="side-footer">
+        <button id="theme-toggle" class="sh-theme-btn" type="button">🌙 Oscuro</button>
+      </div>
     </aside>
 
     <section class="workspace">
-      <div class="card">
-        <h2>Consola SQL (solo lectura sobre copia en memoria)</h2>
-        <textarea id="sql-input" rows="3" aria-label="Consulta SQL">SELECT name, type, sql FROM sqlite_master WHERE type IN ('table','view') ORDER BY name;</textarea>
-        <div class="row">
-          <button id="btn-run-sql" class="btn primary" type="button">Ejecutar consulta</button>
+      <div class="privacy-banner" role="note">
+        <strong>Base pública:</strong> cualquiera con el enlace puede ver todos los datos. Se trabaja sobre una copia en memoria.
+      </div>
+
+      <div class="sql-box-wrap">
+        <textarea id="sql-input" rows="2" aria-label="Consulta SQL">SELECT * FROM sqlite_master LIMIT 50;</textarea>
+        <div class="sql-actions">
+          <button id="btn-run-sql" class="aero-btn aero-btn-green" type="button">Ejecutar ▶</button>
           <span id="runtime-badge" class="muted"></span>
         </div>
       </div>
 
-      <div class="card">
-        <div class="row space">
-          <h2 id="result-title">Esquema detectado</h2>
-          <div class="row">
-            <button id="btn-prev" class="btn" type="button">← Anterior</button>
-            <span id="page-info" class="muted"></span>
-            <button id="btn-next" class="btn" type="button">Siguiente →</button>
-          </div>
-        </div>
+      <div class="result-card">
         <div class="table-wrap">
           <table id="result-table"><thead id="result-head"></thead><tbody id="result-body"></tbody></table>
+        </div>
+      </div>
+
+      <div class="pager-bar">
+        <span id="page-info" class="muted"></span>
+        <div class="pager-links">
+          <button id="btn-prev" class="pager-link" type="button">‹ Anterior</button>
+          <button id="btn-next" class="pager-link" type="button">Página siguiente ›</button>
         </div>
       </div>
     </section>

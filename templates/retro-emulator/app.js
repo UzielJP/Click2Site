@@ -8,6 +8,14 @@
   const saveStatus = document.getElementById('save-status');
   const saveBtn = document.getElementById('btn-save-slot');
   const loadBtn = document.getElementById('btn-load-slot');
+  const crtChk = document.getElementById('chk-crt');
+  const screenWrap = document.getElementById('screen-crt');
+
+  if (crtChk && screenWrap) {
+    crtChk.addEventListener('change', () => {
+      screenWrap.classList.toggle('crt', crtChk.checked);
+    });
+  }
 
   let currentRom = null;
   let currentBytes = null;
@@ -19,18 +27,21 @@
   }
 
   function drawStandbyScreen(rom, msg) {
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = '#98bd0e';
     ctx.fillRect(0, 0, screen.width, screen.height);
-    ctx.fillStyle = '#38bdf8';
+    ctx.fillStyle = '#315416';
+    ctx.fillRect(0, screen.height - 34, screen.width, 34);
+    ctx.fillStyle = '#1b3a0d';
+    ctx.fillRect(28, screen.height - 74, 28, 40);
+    ctx.fillRect(156, 26, 56, 12);
+    ctx.fillStyle = '#142c08';
     ctx.font = 'bold 14px monospace';
-    ctx.fillText((rom && rom.extra && rom.extra.system) || 'CONSOLA RETRO', 14, 42);
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = '12px monospace';
-    ctx.fillText((rom && rom.name) || 'Sin ROM seleccionada', 14, 72);
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillText((rom && rom.extra && rom.extra.system) || 'CONSOLA RETRO', 14, 40);
+    ctx.font = 'bold 12px monospace';
+    ctx.fillText((rom && rom.name) || 'Sin ROM seleccionada', 14, 66);
     ctx.font = '11px monospace';
-    ctx.fillText(msg.slice(0, 34), 14, 112);
-    if (msg.length > 34) ctx.fillText(msg.slice(34, 68), 14, 130);
+    ctx.fillText(msg.slice(0, 34), 14, 102);
+    if (msg.length > 34) ctx.fillText(msg.slice(34, 68), 14, 120);
   }
 
   async function selectRom(rom) {

@@ -118,6 +118,9 @@ func Sync(opts SyncOptions) (*SyncResult, error) {
 				return err
 			}
 			relSlash := filepath.ToSlash(rel)
+			if isEditorManagedRel(relSlash) {
+				return nil
+			}
 			if _, ok := sourceMap[relSlash]; !ok {
 				removed = append(removed, relSlash)
 			}
@@ -320,6 +323,9 @@ func QuickDiff(sourceDir, siteDir string, maxFileSize int64) FolderDiff {
 				return nil
 			}
 			relSlash := filepath.ToSlash(rel)
+			if isEditorManagedRel(relSlash) {
+				return nil
+			}
 			if isRawStatic && strings.HasPrefix(filepath.Base(relSlash), ".") {
 				return nil
 			}
@@ -457,6 +463,12 @@ func sha256File(path string) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func isEditorManagedRel(relSlash string) bool {
+	return relSlash == "custom.json" ||
+		relSlash == "custom.css" ||
+		strings.HasPrefix(relSlash, "custom-assets/")
 }
 
 func pruneEmptyParents(dir, stopAt string) {

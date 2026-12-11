@@ -8,31 +8,25 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="site-header">
-    <div>
-      <h1 id="site-title">Documentación de API</h1>
-      <p id="site-description" class="subtitle"></p>
-    </div>
-    <div class="header-actions">
-      <label class="try-toggle">
-        <input id="try-toggle" type="checkbox">
-        Probar endpoint (apagado por defecto)
-      </label>
-      <button id="theme-toggle" class="btn" type="button">🌙 Oscuro</button>
-    </div>
-  </header>
+  <div class="api-layout">
+    <aside class="api-sidebar" aria-label="Lista de endpoints">
+      <div class="api-brand">
+        <h1 id="site-title">Mi API</h1>
+        <p id="site-description" class="subtitle"></p>
+      </div>
+      <select id="spec-select" class="api-select" aria-label="Seleccionar especificación"></select>
+      <input id="endpoint-search" type="search" class="api-search" placeholder="Filtrar endpoints..." aria-label="Filtrar endpoints">
+      <span id="base-url-badge" class="base-badge"></span>
+      <nav id="endpoints-nav" class="endpoints-nav"></nav>
+      <div class="api-sidebar-footer">
+        <button id="theme-toggle" class="sh-theme-btn" type="button">🌙 Oscuro</button>
+      </div>
+    </aside>
 
-  <div id="cors-notice" class="notice hidden" role="note">
-    <strong>Aviso CORS y privacidad:</strong> al probar endpoints desde el navegador, el servidor destino debe permitir CORS. Las credenciales que escribas acá se mantienen solo en memoria y nunca se guardan.
+    <main id="endpoints-root" class="api-detail" aria-live="polite">
+      <div class="sh-empty">Seleccioná un endpoint de la barra lateral.</div>
+    </main>
   </div>
-
-  <section class="toolbar">
-    <select id="spec-select" aria-label="Seleccionar especificación"></select>
-    <input id="endpoint-search" type="search" placeholder="Filtrar endpoints por ruta, método o etiqueta..." aria-label="Filtrar endpoints">
-    <span id="base-url-badge" class="badge"></span>
-  </section>
-
-  <main id="endpoints-root" class="endpoints"></main>
 
   <script src="utils.js"></script>
   <script src="app.js"></script>

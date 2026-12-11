@@ -44,14 +44,16 @@ type Server struct {
 	OpenURLFn   func(string) error
 	OnQuit      func()
 
-	token      string
-	ln         net.Listener
-	srv        *http.Server
-	pickMu     sync.Mutex
-	pickActive bool
-	lastAct    atomic.Int64
-	pubMu      sync.Mutex
-	pubJobs    map[string]*publishJob
+	token          string
+	ln             net.Listener
+	srv            *http.Server
+	pickMu         sync.Mutex
+	pickActive     bool
+	lastAct        atomic.Int64
+	pubMu          sync.Mutex
+	pubJobs        map[string]*publishJob
+	editorMu       sync.Mutex
+	editorSessions map[string]editorSession
 }
 
 type publishJobStep struct {
@@ -106,13 +108,14 @@ func NewServer(client *bridge.Client) (*Server, error) {
 		return nil, err
 	}
 	return &Server{
-		Client:      client,
-		ReleasesURL: DefaultReleasesURL,
-		HTTPClient:  &http.Client{Timeout: 10 * time.Second},
-		PickFn:      PickFolder,
-		OpenURLFn:   OpenURL,
-		token:       hex.EncodeToString(buf),
-		pubJobs:     make(map[string]*publishJob),
+		Client:         client,
+		ReleasesURL:    DefaultReleasesURL,
+		HTTPClient:     &http.Client{Timeout: 10 * time.Second},
+		PickFn:         PickFolder,
+		OpenURLFn:      OpenURL,
+		token:          hex.EncodeToString(buf),
+		pubJobs:        make(map[string]*publishJob),
+		editorSessions: make(map[string]editorSession),
 	}, nil
 }
 
@@ -163,6 +166,8 @@ func (s *Server) Handler() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
+
+	mux.HandleFunc("/editor-preview/", s.handleEditorPreview)
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
@@ -219,6 +224,13 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("/api/dns/check", s.handleDNSCheck)
 	apiMux.HandleFunc("/api/autostart", s.handleAutostart)
 	apiMux.HandleFunc("/api/updates/check", s.handleUpdatesCheck)
+	apiMux.HandleFunc("/api/editor/load", s.handleEditorLoad)
+	apiMux.HandleFunc("/api/editor/save", s.handleEditorSave)
+	apiMux.HandleFunc("/api/editor/restore", s.handleEditorRestore)
+	apiMux.HandleFunc("/api/editor/upload-image", s.handleEditorUploadImage)
+	apiMux.HandleFunc("/api/editor/compress-image", s.handleEditorCompressImage)
+	apiMux.HandleFunc("/api/editor/code", s.handleEditorCode)
+	apiMux.HandleFunc("/api/editor/create-post", s.handleEditorCreatePost)
 	apiMux.HandleFunc("/api/shutdown", s.handleShutdown)
 
 	mux.Handle("/api/", s.requireToken(apiMux))

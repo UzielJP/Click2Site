@@ -3,72 +3,91 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Antes / Después y Diff</title>
+  <title>Antes y después</title>
   <link rel="stylesheet" href="reset.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="site-header">
-    <div>
-      <h1 id="site-title">Antes / Después</h1>
-      <p id="site-description" class="subtitle"></p>
-    </div>
-    <button id="theme-toggle" class="btn" type="button">🌙 Oscuro</button>
-  </header>
-
-  <main class="container">
-    <section id="image-section" class="card hidden" aria-label="Comparador de imágenes">
-      <div class="toolbar">
-        <label>Par detectado:
-          <select id="pair-select"></select>
-        </label>
-        <label>Antes:
-          <select id="before-select"></select>
-        </label>
-        <label>Después:
-          <select id="after-select"></select>
-        </label>
-        <button id="swap-btn" class="btn" type="button">⇄ Invertir</button>
-        <button id="mode-curtain" class="btn active" type="button">Cortina</button>
-        <button id="mode-diff" class="btn" type="button">Diferencia de píxeles</button>
-        <label class="check-label"><input id="loupe-toggle" type="checkbox"> Lupa 2x</label>
+  <div class="ba-shell">
+    <header class="site-header">
+      <div>
+        <h1 id="site-title">Antes y después</h1>
+        <p id="site-description" class="subtitle"></p>
       </div>
+      <div class="mode-pills">
+        <button id="mode-curtain" class="aero-btn aero-btn-blue active" type="button">Cortina</button>
+        <label class="aero-btn loupe-pill"><input id="loupe-toggle" type="checkbox"> Lupa</label>
+        <button id="mode-diff" class="aero-btn" type="button">Diferencia</button>
+        <button id="theme-toggle" class="sh-theme-btn" type="button">🌙 Oscuro</button>
+      </div>
+    </header>
 
-      <div id="curtain-stage" class="stage" tabindex="0" aria-label="Área de comparación. Usá flechas izquierda y derecha para mover la cortina.">
-        <img id="img-after" class="stage-img" alt="Versión después">
-        <div id="before-clip" class="before-clip">
-          <img id="img-before" class="stage-img" alt="Versión antes">
+    <main>
+      <section id="image-section" class="ba-layout hidden" aria-label="Comparador de imágenes">
+        <div class="ba-stage-col">
+          <div class="ba-frame">
+            <div id="curtain-stage" class="stage" tabindex="0" aria-label="Área de comparación. Usá flechas izquierda y derecha para mover la cortina.">
+              <img id="img-after" class="stage-img" alt="Versión después">
+              <div id="before-clip" class="before-clip">
+                <img id="img-before" class="stage-img" alt="Versión antes">
+              </div>
+              <span class="ba-corner-badge ba-badge-before">ANTES</span>
+              <span class="ba-corner-badge ba-badge-after">DESPUÉS</span>
+              <div id="divider" class="divider" aria-hidden="true">
+                <span class="divider-knob">⇆</span>
+              </div>
+              <div id="loupe" class="loupe hidden" aria-hidden="true"></div>
+            </div>
+
+            <div id="pixel-diff-wrap" class="pixel-diff-wrap hidden">
+              <p id="pixel-diff-stats" class="muted"></p>
+              <canvas id="pixel-diff-canvas" class="diff-canvas"></canvas>
+            </div>
+          </div>
+
+          <div class="stage-footer">
+            <p class="stage-hint">Arrastrá la línea o usá las flechas ← → del teclado.</p>
+            <div class="slider-bar">
+              <input id="curtain-range" type="range" min="0" max="100" value="50" aria-label="Posición de la cortina (porcentaje)">
+              <span id="curtain-pct" class="muted">50%</span>
+            </div>
+          </div>
         </div>
-        <div id="divider" class="divider" aria-hidden="true"></div>
-        <div id="loupe" class="loupe hidden" aria-hidden="true"></div>
-      </div>
 
-      <div class="slider-bar">
-        <span>Antes</span>
-        <input id="curtain-range" type="range" min="0" max="100" value="50" aria-label="Posición de la cortina (porcentaje)">
-        <span>Después</span>
-        <span id="curtain-pct" class="muted">50%</span>
-      </div>
+        <aside class="ba-sidebar">
+          <h2 class="ba-side-title">Pares encontrados</h2>
+          <div id="pair-cards" class="pair-cards"></div>
+          <button id="toggle-fix-pairs" class="aero-btn ba-fix-btn" type="button">Corregir pares</button>
 
-      <div id="pixel-diff-wrap" class="hidden">
-        <p id="pixel-diff-stats" class="muted"></p>
-        <canvas id="pixel-diff-canvas" class="diff-canvas"></canvas>
-      </div>
-    </section>
+          <div id="fix-pairs-panel" class="fix-panel hidden">
+            <select id="pair-select" hidden></select>
+            <label>Antes:
+              <select id="before-select"></select>
+            </label>
+            <label>Después:
+              <select id="after-select"></select>
+            </label>
+            <button id="swap-btn" class="aero-btn" type="button">⇄ Invertir</button>
+          </div>
+        </aside>
+      </section>
 
-    <section id="diff-section" class="card hidden" aria-label="Visor de parches y diffs">
-      <div class="toolbar">
-        <label>Archivo diff:
-          <select id="diff-select"></select>
-        </label>
-        <button id="diff-unified" class="btn active" type="button">Vista unificada</button>
-        <button id="diff-split" class="btn" type="button">Vista dividida</button>
-      </div>
-      <div id="diff-output" class="diff-output"></div>
-    </section>
+      <section id="diff-section" class="diff-card hidden" aria-label="Visor de parches y diffs">
+        <div class="diff-toolbar">
+          <label>Archivo diff:
+            <select id="diff-select"></select>
+          </label>
+          <div class="diff-modes">
+            <button id="diff-unified" class="aero-btn aero-btn-blue active" type="button">Vista unificada</button>
+            <button id="diff-split" class="aero-btn" type="button">Vista dividida</button>
+          </div>
+        </div>
+        <div id="diff-output" class="diff-output"></div>
+      </section>
 
-    <p id="empty-state" class="empty hidden">No se encontraron pares de imágenes ni archivos .diff/.patch.</p>
-  </main>
+      <p id="empty-state" class="sh-empty hidden">No se encontraron pares de imágenes ni archivos .diff/.patch.</p>
+    </main>
+  </div>
 
   <script src="utils.js"></script>
   <script src="app.js"></script>

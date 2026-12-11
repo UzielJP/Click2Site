@@ -2,6 +2,7 @@
   const titleEl = document.getElementById('site-title');
   const descEl = document.getElementById('site-description');
   const selectEl = document.getElementById('notebook-select');
+  const selectWrap = document.getElementById('nb-select-wrap');
   const tocEl = document.getElementById('toc-list');
   const cellsEl = document.getElementById('notebook-cells');
   const toggleAllBtn = document.getElementById('toggle-all-outputs');
@@ -20,7 +21,7 @@
   function buildSandboxedHtmlDoc(rawHtml) {
     return '<!doctype html><html><head><meta charset="utf-8">' +
       '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:;">' +
-      '<style>body{font-family:system-ui,sans-serif;margin:8px;color:#111;background:#fff;font-size:14px}table{border-collapse:collapse}th,td{border:1px solid #ccc;padding:4px 8px}</style>' +
+      '<style>body{font-family:"Segoe UI",system-ui,sans-serif;margin:8px;color:#152b47;background:#fff;font-size:13px}table{border-collapse:collapse}th{background:#e8f0f9;border:1px solid #c5d6ea;padding:5px 10px}td{border:1px solid #dce6f3;padding:5px 10px}</style>' +
       '</head><body>' + rawHtml + '</body></html>';
   }
 
@@ -110,15 +111,14 @@
     }
 
     let headingIdx = 0;
+    let codeSeq = 0;
     cells.forEach((cell, idx) => {
-      const card = document.createElement('article');
-      card.className = 'cell';
-      card.id = 'cell-' + (idx + 1);
       const src = joinLines(cell.source);
 
       if (cell.cell_type === 'markdown') {
         const body = document.createElement('div');
-        body.className = 'cell-body cell-markdown';
+        body.className = 'cell-markdown';
+        body.id = 'cell-' + (idx + 1);
         body.innerHTML = window.P2S.renderMarkdown(src);
         body.querySelectorAll('h1, h2, h3').forEach((h) => {
           headingIdx++;
@@ -131,70 +131,69 @@
           if (lvl > 1) a.className = 'toc-level-' + Math.min(lvl, 3);
           tocEl.appendChild(a);
         });
-        card.appendChild(body);
-      } else {
-        const header = document.createElement('div');
-        header.className = 'cell-header';
-        const label = document.createElement('span');
-        const execNum = cell.execution_count != null ? '[' + cell.execution_count + ']' : '[ ]';
-        label.textContent = (cell.cell_type === 'code' ? 'Código ' + execNum : cell.cell_type || 'Texto');
-
-        const actions = document.createElement('div');
-        actions.className = 'header-actions';
-        const copyBtn = document.createElement('button');
-        copyBtn.type = 'button';
-        copyBtn.className = 'btn';
-        copyBtn.textContent = 'Copiar celda';
-        copyBtn.addEventListener('click', () => {
-          navigator.clipboard.writeText(src).then(() => {
-            copyBtn.textContent = 'Copiado';
-            setTimeout(() => { copyBtn.textContent = 'Copiar celda'; }, 1400);
-          });
-        });
-        actions.appendChild(copyBtn);
-
-        const outputs = Array.isArray(cell.outputs) ? cell.outputs : [];
-        let outBox = null;
-        if (outputs.length > 0) {
-          const toggleBtn = document.createElement('button');
-          toggleBtn.type = 'button';
-          toggleBtn.className = 'btn';
-          toggleBtn.textContent = 'Ocultar salida';
-          toggleBtn.addEventListener('click', () => {
-            if (!outBox) return;
-            const collapsed = outBox.classList.toggle('collapsed');
-            toggleBtn.textContent = collapsed ? 'Mostrar salida' : 'Ocultar salida';
-          });
-          actions.appendChild(toggleBtn);
-        }
-
-        header.appendChild(label);
-        header.appendChild(actions);
-        card.appendChild(header);
-
-        const codeWrap = document.createElement('div');
-        codeWrap.className = 'cell-code';
-        const pre = document.createElement('pre');
-        const code = document.createElement('code');
-        code.textContent = src;
-        pre.appendChild(code);
-        codeWrap.appendChild(pre);
-        card.appendChild(codeWrap);
-
-        if (outputs.length > 0) {
-          outBox = document.createElement('div');
-          outBox.className = 'cell-outputs';
-          outputs.forEach((o) => outBox.appendChild(renderOutput(o)));
-          card.appendChild(outBox);
-        }
+        cellsEl.appendChild(body);
+        return;
       }
-      cellsEl.appendChild(card);
+
+      codeSeq++;
+      const execNum = cell.execution_count != null ? cell.execution_count : codeSeq;
+
+      const inRow = document.createElement('div');
+      inRow.className = 'cell-row';
+      inRow.id = 'cell-' + (idx + 1);
+
+      const inGutter = document.createElement('div');
+      inGutter.className = 'cell-gutter';
+      inGutter.textContent = 'In [' + execNum + ']:';
+
+      const codeCard = document.createElement('div');
+      codeCard.className = 'cell-code-card';
+
+      const actions = document.createElement('div');
+      actions.className = 'cell-actions-float';
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'aero-btn';
+      copyBtn.textContent = 'Copiar';
+      copyBtn.addEventListener('click', () => {
+        navigator.clipboard.writeText(src).then(() => {
+          copyBtn.textContent = 'Copiado';
+          setTimeout(() => { copyBtn.textContent = 'Copiar'; }, 1400);
+        });
+      });
+      actions.appendChild(copyBtn);
+
+      const pre = document.createElement('pre');
+      const code = document.createElement('code');
+      code.textContent = src;
+      pre.appendChild(code);
+      codeCard.appendChild(actions);
+      codeCard.appendChild(pre);
+
+      inRow.appendChild(inGutter);
+      inRow.appendChild(codeCard);
+      cellsEl.appendChild(inRow);
+
+      const outputs = Array.isArray(cell.outputs) ? cell.outputs : [];
+      if (outputs.length > 0) {
+        const outRow = document.createElement('div');
+        outRow.className = 'cell-row cell-outputs';
+        const outGutter = document.createElement('div');
+        outGutter.className = 'cell-gutter';
+        outGutter.textContent = 'Out [' + execNum + ']:';
+        const outContent = document.createElement('div');
+        outContent.className = 'cell-outputs';
+        outputs.forEach((o) => outContent.appendChild(renderOutput(o)));
+        outRow.appendChild(outGutter);
+        outRow.appendChild(outContent);
+        cellsEl.appendChild(outRow);
+      }
     });
 
     if (tocEl.children.length === 0) {
       const p = document.createElement('p');
       p.className = 'subtitle';
-      p.textContent = 'Sin títulos Markdown; ' + cells.length + ' celda(s).';
+      p.textContent = cells.length + ' celda(s).';
       tocEl.appendChild(p);
     }
   }
@@ -213,7 +212,7 @@
 
   toggleAllBtn.addEventListener('click', () => {
     allCollapsed = !allCollapsed;
-    document.querySelectorAll('.cell-outputs').forEach((el) => {
+    document.querySelectorAll('.cell-row.cell-outputs').forEach((el) => {
       el.classList.toggle('collapsed', allCollapsed);
     });
     toggleAllBtn.textContent = allCollapsed ? 'Expandir salidas' : 'Colapsar salidas';
@@ -225,6 +224,7 @@
     descEl.textContent = content.description || '';
     document.title = titleEl.textContent;
     notebooks = (content.items || []).filter((it) => it.entry);
+    if (selectWrap) selectWrap.hidden = notebooks.length <= 1;
     if (notebooks.length === 0) {
       cellsEl.innerHTML = '<p class="empty-msg">No se encontraron archivos .ipynb en esta carpeta.</p>';
       return;

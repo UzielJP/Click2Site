@@ -8,52 +8,59 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="site-header">
-    <div>
-      <h1 id="site-title">Explorador de datos</h1>
-      <p id="site-description" class="subtitle"></p>
-    </div>
-    <button id="theme-toggle" class="btn" type="button">🌙 Oscuro</button>
-  </header>
+  <div class="dx-shell">
+    <header class="site-header">
+      <div>
+        <h1 id="site-title">Explorador de datos</h1>
+        <p id="site-description" class="subtitle"></p>
+      </div>
+      <div class="toolbar" aria-label="Controles de tabla">
+        <select id="dataset-select" class="aero-select" aria-label="Seleccionar archivo de datos"></select>
+        <input id="search-input" type="search" class="dx-search" placeholder="Buscar..." aria-label="Buscar filas">
+        <select id="filter-col" class="aero-select" aria-label="Columna a filtrar"><option value="">Filtrar columna ▾</option></select>
+        <input id="filter-val" type="text" class="dx-filter-val" placeholder="Valor..." aria-label="Valor de filtro" hidden>
+        <button id="btn-export" class="aero-btn" type="button">Exportar</button>
+        <button id="theme-toggle" class="sh-theme-btn" type="button">🌙 Oscuro</button>
+      </div>
+    </header>
 
-  <section class="toolbar" aria-label="Controles de tabla">
-    <select id="dataset-select" aria-label="Seleccionar archivo de datos"></select>
-    <input id="search-input" type="search" placeholder="Buscar en todas las columnas..." aria-label="Buscar filas">
-    <select id="filter-col" aria-label="Columna a filtrar"><option value="">Filtrar por columna...</option></select>
-    <input id="filter-val" type="text" placeholder="Valor de filtro..." aria-label="Valor de filtro">
-    <span id="row-counter" class="muted"></span>
-  </section>
+    <section id="stats-grid" class="stats-grid" aria-label="Resumen estadístico"></section>
 
-  <section id="stats-grid" class="stats-grid" aria-label="Resumen estadístico"></section>
+    <div class="dx-main-split">
+      <section class="table-card" aria-label="Datos tabulares">
+        <div class="table-scroll">
+          <table id="data-table">
+            <thead id="table-head"></thead>
+            <tbody id="table-body"></tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <span id="row-counter" class="muted"></span>
+          <div class="pager-links">
+            <button id="prev-page" class="pager-link" type="button">‹ Anterior</button>
+            <span id="page-info" class="muted"></span>
+            <button id="next-page" class="pager-link" type="button">Siguiente ›</button>
+          </div>
+        </div>
+      </section>
 
-  <section class="chart-card" aria-label="Gráfico SVG">
-    <div class="chart-controls">
-      <label>Tipo:
-        <select id="chart-type">
-          <option value="bar">Barras</option>
-          <option value="line">Líneas</option>
-          <option value="pie">Torta</option>
-        </select>
-      </label>
-      <label>Etiqueta (X): <select id="chart-x"></select></label>
-      <label>Valor (Y): <select id="chart-y"></select></label>
+      <section class="chart-card" aria-label="Gráfico SVG">
+        <div class="chart-head">
+          <h2 id="chart-title">Gráfico</h2>
+          <div class="chart-controls">
+            <select id="chart-type" class="aero-select-sm" aria-label="Tipo de gráfico">
+              <option value="bar">Barras</option>
+              <option value="line">Líneas</option>
+              <option value="pie">Torta</option>
+            </select>
+            <select id="chart-x" class="aero-select-sm" aria-label="Columna X"></select>
+            <select id="chart-y" class="aero-select-sm" aria-label="Columna Y"></select>
+          </div>
+        </div>
+        <div id="chart-container" class="chart-container"></div>
+      </section>
     </div>
-    <div id="chart-container" class="chart-container"></div>
-  </section>
-
-  <section class="table-card" aria-label="Datos tabulares">
-    <div class="table-scroll">
-      <table id="data-table">
-        <thead id="table-head"></thead>
-        <tbody id="table-body"></tbody>
-      </table>
-    </div>
-    <div class="pager">
-      <button id="prev-page" class="btn" type="button">← Anterior</button>
-      <span id="page-info" class="muted"></span>
-      <button id="next-page" class="btn" type="button">Siguiente →</button>
-    </div>
-  </section>
+  </div>
 
   <script src="utils.js"></script>
   <script src="app.js"></script>

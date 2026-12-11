@@ -6,6 +6,9 @@
   const emptyEl = document.getElementById('empty-state');
 
   const pairSel = document.getElementById('pair-select');
+  const pairCards = document.getElementById('pair-cards');
+  const toggleFixBtn = document.getElementById('toggle-fix-pairs');
+  const fixPanel = document.getElementById('fix-pairs-panel');
   const beforeSel = document.getElementById('before-select');
   const afterSel = document.getElementById('after-select');
   const swapBtn = document.getElementById('swap-btn');
@@ -155,18 +158,23 @@
   beforeSel.addEventListener('change', updateImages);
   afterSel.addEventListener('change', updateImages);
   modeCurtainBtn.addEventListener('click', () => {
-    modeCurtainBtn.classList.add('active');
-    modeDiffBtn.classList.remove('active');
+    modeCurtainBtn.classList.add('active', 'aero-btn-blue');
+    modeDiffBtn.classList.remove('active', 'aero-btn-blue');
     stage.classList.remove('hidden');
     pixelWrap.classList.add('hidden');
   });
   modeDiffBtn.addEventListener('click', () => {
-    modeDiffBtn.classList.add('active');
-    modeCurtainBtn.classList.remove('active');
+    modeDiffBtn.classList.add('active', 'aero-btn-blue');
+    modeCurtainBtn.classList.remove('active', 'aero-btn-blue');
     stage.classList.add('hidden');
     pixelWrap.classList.remove('hidden');
     computePixelDiff();
   });
+  if (toggleFixBtn && fixPanel) {
+    toggleFixBtn.addEventListener('click', () => {
+      fixPanel.classList.toggle('hidden');
+    });
+  }
 
   function renderDiff(text) {
     const esc = window.P2S.escapeHtml;
@@ -235,14 +243,14 @@
 
   diffUnifiedBtn.addEventListener('click', () => {
     diffMode = 'unified';
-    diffUnifiedBtn.classList.add('active');
-    diffSplitBtn.classList.remove('active');
+    diffUnifiedBtn.classList.add('active', 'aero-btn-blue');
+    diffSplitBtn.classList.remove('active', 'aero-btn-blue');
     renderDiff(currentDiffText);
   });
   diffSplitBtn.addEventListener('click', () => {
     diffMode = 'split';
-    diffSplitBtn.classList.add('active');
-    diffUnifiedBtn.classList.remove('active');
+    diffSplitBtn.classList.add('active', 'aero-btn-blue');
+    diffUnifiedBtn.classList.remove('active', 'aero-btn-blue');
     renderDiff(currentDiffText);
   });
 
@@ -260,7 +268,9 @@
         pairs.push({
           name: it.name,
           before: it.extra.beforeEntry || it.entry,
-          after: it.extra.afterEntry || it.thumb
+          after: it.extra.afterEntry || it.thumb,
+          beforeLabel: it.extra.beforeLabel || 'antes',
+          afterLabel: it.extra.afterLabel || 'después'
         });
         imgSet.set(it.extra.beforeEntry || it.entry, it.extra.beforeLabel || it.entry);
         imgSet.set(it.extra.afterEntry || it.thumb, it.extra.afterLabel || it.thumb);
@@ -283,25 +293,39 @@
         afterSel.appendChild(o2);
       });
       if (pairs.length === 0) {
-        pairs.push({ name: 'Par manual', before: allImages[0][0], after: allImages[1][0] });
+        pairs.push({ name: 'Par manual', before: allImages[0][0], after: allImages[1][0], beforeLabel: allImages[0][1], afterLabel: allImages[1][1] });
+      }
+      const esc = window.P2S.escapeHtml;
+      function selectPair(idx) {
+        const p = pairs[idx];
+        if (!p) return;
+        pairSel.value = String(idx);
+        beforeSel.value = p.before;
+        afterSel.value = p.after;
+        updateImages();
+        if (pairCards) {
+          pairCards.querySelectorAll('.pair-card').forEach((c, i) => {
+            c.classList.toggle('active', i === idx);
+          });
+        }
       }
       pairs.forEach((p, idx) => {
         const opt = document.createElement('option');
         opt.value = String(idx);
         opt.textContent = p.name;
         pairSel.appendChild(opt);
-      });
-      pairSel.addEventListener('change', () => {
-        const p = pairs[Number(pairSel.value)];
-        if (p) {
-          beforeSel.value = p.before;
-          afterSel.value = p.after;
-          updateImages();
+        if (pairCards) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'pair-card' + (idx === 0 ? ' active' : '');
+          const sub = (p.beforeLabel && p.afterLabel) ? (p.beforeLabel + ' → ' + p.afterLabel) : 'antes → después';
+          btn.innerHTML = '<span class="pair-card-name">' + esc(p.name) + '</span><span class="pair-card-sub">' + esc(sub) + '</span>';
+          btn.addEventListener('click', () => selectPair(idx));
+          pairCards.appendChild(btn);
         }
       });
-      beforeSel.value = pairs[0].before;
-      afterSel.value = pairs[0].after;
-      updateImages();
+      pairSel.addEventListener('change', () => selectPair(Number(pairSel.value)));
+      selectPair(0);
       setPosition(50);
     }
 

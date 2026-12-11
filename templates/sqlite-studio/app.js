@@ -2,8 +2,10 @@
   const titleEl = document.getElementById('site-title');
   const descEl = document.getElementById('site-description');
   const dbSel = document.getElementById('db-select');
+  const dbSelWrap = document.getElementById('db-select-wrap');
   const metaEl = document.getElementById('db-meta');
   const schemaEl = document.getElementById('schema-list');
+  const relEl = document.getElementById('relations-list');
   const sqlIn = document.getElementById('sql-input');
   const runBtn = document.getElementById('btn-run-sql');
   const runtimeBadge = document.getElementById('runtime-badge');
@@ -19,9 +21,8 @@
   let page = 0;
   const pageSize = 25;
   let wasmDB = null;
+  let lastMs = 0;
 
-  // Extrae el encabezado SQLite3 y las sentencias DDL (CREATE TABLE/VIEW/INDEX)
-  // directamente desde la copia en memoria, sin depender de CDN ni WASM externo.
   function inspectSQLiteBuffer(buf) {
     const u8 = new Uint8Array(buf);
     const magic = new TextDecoder().decode(u8.subarray(0, 16));
@@ -47,7 +48,7 @@
       objects.push({
         type: nameMatch[1].toLowerCase(),
         name: nameMatch[2],
-        relations: fkMatches.join(', ') || '—',
+        relations: fkMatches,
         sql: sql
       });
     }
@@ -61,47 +62,14 @@
     const slice = currentRows.slice(start, start + pageSize);
     bodyEl.innerHTML = slice.map((r) => '<tr>' + r.map((v) => '<td>' + esc(v == null ? '' : v) + '</td>').join('') + '</tr>').join('');
     const totalPages = Math.max(1, Math.ceil(currentRows.length / pageSize));
-    pageInfo.textContent = 'Página ' + (page + 1) + ' de ' + totalPages + ' (' + currentRows.length + ' filas)';
+    const secStr = (lastMs / 1000).toFixed(3).replace('.', ',');
+    pageInfo.textContent = currentRows.length + ' filas · ' + secStr + ' s · Pág. ' + (page + 1) + '/' + totalPages;
     prevBtn.disabled = page <= 0;
     nextBtn.disabled = page + 1 >= totalPages;
   }
 
-  async function loadDB(item) {
-    wasmDB = null;
-    metaEl.textContent = 'Cargando copia en memoria...';
-    const resp = await fetch(item.entry);
-    const buf = await resp.arrayBuffer();
-    const info = inspectSQLiteBuffer(buf);
-    metaEl.textContent = 'Tamaño: ' + info.bytes.toLocaleString('es-AR') + ' B · Páginas: ' + info.pageCount + ' (' + info.pageSize + ' B)';
-
-    schemaEl.innerHTML = '';
-    info.objects.forEach((o) => {
-      const div = document.createElement('div');
-      div.className = 'schema-item';
-      div.innerHTML = '<strong>' + window.P2S.escapeHtml(o.name) + '</strong> (' + window.P2S.escapeHtml(o.type) + ')' +
-        (o.relations !== '—' ? '<div class="muted">Relaciones → ' + window.P2S.escapeHtml(o.relations) + '</div>' : '');
-      schemaEl.appendChild(div);
-    });
-    if (info.objects.length === 0) {
-      schemaEl.innerHTML = '<p class="muted">Sin tablas DDL legibles en los primeros 512 KiB.</p>';
-    }
-
-    // Si existe un paquete opcional local sqlite-wasm verificado (PL-13), inicializa DB en memoria.
-    if (typeof window.initSqlJs === 'function') {
-      const SQL = await window.initSqlJs({ locateFile: (f) => 'packs/sqlite-wasm/' + f });
-      wasmDB = new SQL.Database(new Uint8Array(buf));
-      runtimeBadge.textContent = 'Motor SQLite WASM local activo (copia en memoria)';
-    } else {
-      runtimeBadge.textContent = 'Modo inspector de esquema sin dependencias (instala el paquete opcional sqlite-wasm según PL-13 para consultas SQL arbitrarias)';
-    }
-
-    currentCols = ['name', 'type', 'relations', 'sql'];
-    currentRows = info.objects.map((o) => [o.name, o.type, o.relations, o.sql]);
-    page = 0;
-    renderTablePage();
-  }
-
-  runBtn.onclick = () => {
+  function runCurrentQuery() {
+    const t0 = performance.now();
     const q = sqlIn.value.trim();
     if (!q) return;
     if (wasmDB) {
@@ -109,26 +77,81 @@
         const res = wasmDB.exec(q);
         if (!res.length) { currentCols = ['resultado']; currentRows = [['Sin filas']]; }
         else { currentCols = res[0].columns; currentRows = res[0].values; }
-        page = 0;
-        renderTablePage();
       } catch (err) {
-        currentCols = ['error']; currentRows = [[err.message]]; page = 0; renderTablePage();
+        currentCols = ['error']; currentRows = [[err.message]];
       }
-      return;
     }
-    // Filtro básico local sobre el esquema cargado cuando no está instalado el paquete WASM opcional.
+    lastMs = performance.now() - t0;
     page = 0;
     renderTablePage();
-  };
+  }
+
+  async function loadDB(item) {
+    wasmDB = null;
+    const t0 = performance.now();
+    metaEl.textContent = 'Cargando copia en memoria...';
+    const resp = await fetch(item.entry);
+    const buf = await resp.arrayBuffer();
+    const info = inspectSQLiteBuffer(buf);
+    metaEl.textContent = info.bytes.toLocaleString('es-AR') + ' B · ' + info.pageCount + ' páginas';
+
+    schemaEl.innerHTML = '';
+    relEl.innerHTML = '';
+    const rels = [];
+    info.objects.forEach((o, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'schema-btn' + (idx === 0 ? ' active' : '');
+      btn.textContent = o.name;
+      btn.addEventListener('click', () => {
+        schemaEl.querySelectorAll('.schema-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        sqlIn.value = 'SELECT * FROM ' + o.name + ' LIMIT 50;';
+        if (wasmDB) runCurrentQuery();
+      });
+      schemaEl.appendChild(btn);
+      o.relations.forEach((target) => rels.push(o.name + ' → ' + target));
+    });
+
+    if (info.objects.length > 0) {
+      sqlIn.value = 'SELECT * FROM ' + info.objects[0].name + ' LIMIT 50;';
+    } else {
+      schemaEl.innerHTML = '<p class="muted">Sin tablas DDL legibles.</p>';
+    }
+
+    if (rels.length > 0) {
+      relEl.innerHTML = rels.map((r) => '<div>' + window.P2S.escapeHtml(r) + '</div>').join('');
+    } else {
+      relEl.innerHTML = '<div class="muted">Sin claves foráneas declaradas</div>';
+    }
+
+    if (typeof window.initSqlJs === 'function') {
+      const SQL = await window.initSqlJs({ locateFile: (f) => 'packs/sqlite-wasm/' + f });
+      wasmDB = new SQL.Database(new Uint8Array(buf));
+      runtimeBadge.textContent = 'Motor SQLite WASM activo';
+      runCurrentQuery();
+      return;
+    }
+
+    runtimeBadge.textContent = 'Inspector de esquema en memoria (paquete opcional sqlite-wasm habilita consultas SQL)';
+    currentCols = ['tabla', 'tipo', 'relaciones', 'definición'];
+    currentRows = info.objects.map((o) => [o.name, o.type, o.relations.join(', ') || '—', o.sql]);
+    lastMs = performance.now() - t0;
+    page = 0;
+    renderTablePage();
+  }
+
+  runBtn.onclick = runCurrentQuery;
   prevBtn.onclick = () => { if (page > 0) { page--; renderTablePage(); } };
   nextBtn.onclick = () => { if ((page + 1) * pageSize < currentRows.length) { page++; renderTablePage(); } };
 
   window.P2S.initTheme();
   window.P2S.loadContent().then((content) => {
-    titleEl.textContent = content.title || 'Explorador SQLite';
+    titleEl.textContent = content.title || 'Base de datos';
     descEl.textContent = content.description || '';
     document.title = titleEl.textContent;
     dbs = (content.items || []).filter((it) => it.entry);
+    if (dbSelWrap) dbSelWrap.hidden = dbs.length <= 1;
     dbs.forEach((it, idx) => {
       const opt = document.createElement('option');
       opt.value = String(idx);

@@ -8,15 +8,20 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="site-header">
-    <div>
-      <h1 id="site-title">Aplicación interactiva</h1>
-      <p id="site-description" class="subtitle"></p>
-    </div>
-    <button id="theme-toggle" class="btn" type="button">🌙 Oscuro</button>
-  </header>
+  <div class="ab-shell">
+    <header class="site-header">
+      <div>
+        <h1 id="site-title">Aplicación interactiva</h1>
+        <p id="site-description" class="subtitle"></p>
+      </div>
+      <div class="header-right">
+        <span class="stack-hint">Los paneles se acomodan en pila en el celular</span>
+        <button id="theme-toggle" class="sh-theme-btn" type="button">🌙 Oscuro</button>
+      </div>
+    </header>
 
-  <main id="panels-grid" class="panels-grid" aria-live="polite"></main>
+    <main id="panels-grid" class="panels-grid" aria-live="polite"></main>
+  </div>
 
   <script src="utils.js"></script>
   <script src="app.js"></script>

@@ -8,31 +8,38 @@
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-  <header class="ld-nav">
-    <div class="sh-container ld-nav-inner">
-      <span id="nav-brand" class="ld-brand">Sitio</span>
-      <div class="ld-nav-actions">
-        <a href="#features" class="ld-nav-link">Contenido</a>
-        <button id="theme-toggle" class="sh-theme-btn" type="button" aria-label="Cambiar tema">🌙 Oscuro</button>
+  <section class="ld-sky-stage">
+    <header class="ld-nav">
+      <div class="sh-container ld-nav-inner">
+        <span id="nav-brand" class="ld-brand">Sitio</span>
+        <div class="ld-nav-actions">
+          <a href="#features" class="ld-nav-link">Contenido</a>
+          <span class="ld-nav-dot" aria-hidden="true">·</span>
+          <a href="#cta-box" class="ld-nav-link">Recursos</a>
+          <button id="theme-toggle" class="sh-theme-btn ld-theme-pill" type="button" aria-label="Cambiar tema">🌙 Oscuro</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="sh-container ld-hero-inner">
+      <div class="ld-hero-copy">
+        <h1 id="site-title" class="ld-title">Título del Sitio</h1>
+        <p id="site-description" class="ld-description"></p>
+        <div class="ld-hero-actions">
+          <a id="hero-cta" href="#features" class="aero-btn aero-btn-green ld-cta-main">Explorar contenido ›</a>
+        </div>
+      </div>
+      <div class="ld-hero-showcase">
+        <div id="hero-visual" class="ld-hero-visual">
+          <div class="ld-visual-placeholder"></div>
+        </div>
+        <span class="ld-badge-new" aria-hidden="true">¡Nuevo!</span>
+        <div class="ld-visual-shadow" aria-hidden="true"></div>
       </div>
     </div>
-  </header>
+  </section>
 
   <main class="ld-main">
-    <section class="ld-hero">
-      <div class="sh-container ld-hero-inner">
-        <div class="ld-hero-copy">
-          <span class="ld-pill">Bienvenido</span>
-          <h1 id="site-title" class="ld-title">Título del Sitio</h1>
-          <p id="site-description" class="ld-description"></p>
-          <div class="ld-hero-actions">
-            <a id="hero-cta" href="#features" class="ld-btn ld-btn-primary">Explorar contenido</a>
-          </div>
-        </div>
-        <div id="hero-visual" class="ld-hero-visual" hidden></div>
-      </div>
-    </section>
-
     <section id="features" class="sh-container ld-features" aria-label="Características y recursos">
       <div id="features-grid" class="ld-grid"></div>
     </section>
@@ -41,11 +48,11 @@
       <div id="markdown-content" class="ld-doc-card"></div>
     </section>
 
-    <section class="sh-container ld-cta-banner" aria-label="Llamada a la acción">
+    <section id="cta-box" class="sh-container ld-cta-banner" aria-label="Llamada a la acción">
       <div class="ld-cta-box">
         <h2 id="cta-title">¿Listo para explorar más?</h2>
         <p id="cta-text">Accedé a todos los recursos publicados en esta página.</p>
-        <a id="cta-button" href="#features" class="ld-btn ld-btn-primary">Ver recursos</a>
+        <a id="cta-button" href="#features" class="aero-btn aero-btn-blue">Ver recursos ›</a>
       </div>
     </section>
   </main>

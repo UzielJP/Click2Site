@@ -3,39 +3,41 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Visor 3D</title>
+  <title>Mis modelos 3D</title>
   <link rel="stylesheet" href="reset.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="site-header">
-    <div>
-      <h1 id="site-title">Visor 3D</h1>
-      <p id="site-description" class="subtitle"></p>
-    </div>
-    <button id="theme-toggle" class="btn" type="button">🌙 Oscuro</button>
-  </header>
+  <main class="stage-viewport">
+    <div class="horizon-grid" aria-hidden="true"></div>
+    <canvas id="canvas3d" class="canvas3d" tabindex="0" aria-label="Visor 3D interactivo. Arrastrá para rotar, rueda o pellizco para zoom, o usá flechas del teclado."></canvas>
 
-  <div id="heavy-warning" class="warn-banner hidden" role="note">
-    <strong>Aviso de tamaño:</strong> este modelo 3D supera 10 MiB y puede demorar al cargar en conexiones móviles.
-  </div>
-
-  <main class="viewer-layout">
-    <aside class="models-pane" aria-label="Lista de modelos 3D">
+    <aside class="models-glass" aria-label="Lista de modelos 3D">
+      <h1 id="site-title" hidden>Mis modelos 3D</h1>
+      <p id="site-description" hidden></p>
       <h2>Modelos</h2>
       <div id="model-list" class="model-list"></div>
     </aside>
 
-    <section class="stage-pane">
-      <div class="toolbar">
-        <button id="btn-wireframe" class="btn" type="button">Malla: apagada</button>
-        <button id="btn-light" class="btn active" type="button">Luz: encendida</button>
-        <button id="btn-reset" class="btn" type="button">Centrar vista</button>
-        <span id="model-stats" class="muted"></span>
+    <div class="top-right-hints">
+      <p>Arrastrá para girar</p>
+      <p>Rueda o pellizco para acercar</p>
+      <p id="model-stats" class="stats-pill"></p>
+      <div id="heavy-warning" class="warn-pill hidden" role="note">
+        Modelo &gt; 10 MiB: puede demorar en celulares.
       </div>
-      <canvas id="canvas3d" class="canvas3d" tabindex="0" aria-label="Visor 3D interactivo. Arrastrá para rotar, rueda o pellizco para zoom, o usá flechas del teclado."></canvas>
-      <p class="muted small">Controles: arrastrar o tocar para rotar · rueda o pellizco para zoom · flechas y +/- en teclado.</p>
-    </section>
+    </div>
+
+    <div class="dock-wrap">
+      <div class="control-dock" role="toolbar" aria-label="Controles del visor 3D">
+        <button id="btn-wireframe" class="aero-btn" type="button">Malla</button>
+        <label class="light-control">
+          <span>Luz</span>
+          <input id="light-slider" type="range" min="0" max="100" value="75" aria-label="Intensidad de luz">
+        </label>
+        <button id="btn-reset" class="aero-btn" type="button">Reiniciar vista</button>
+      </div>
+    </div>
   </main>
 
   <script src="utils.js"></script>

@@ -8,6 +8,7 @@
   var playBtn = document.getElementById('btn-play');
   var prevBtn = document.getElementById('btn-prev');
   var nextBtn = document.getElementById('btn-next');
+  var shareBtn = document.getElementById('btn-share');
   var seekBar = document.getElementById('seek-bar');
   var curTimeEl = document.getElementById('time-current');
   var totTimeEl = document.getElementById('time-total');
@@ -42,24 +43,42 @@
     var h = canvas.height;
     ctx2d.clearRect(0, 0, w, h);
     var count = peaks.length;
-    var barW = w / count;
-    var playedColor = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#2563eb';
-    var idleColor = getComputedStyle(document.documentElement).getPropertyValue('--border').trim() || '#cbd5e1';
+    var gap = 4;
+    var barW = Math.max(4, Math.floor((w - gap * (count + 1)) / count));
+    var totalW = count * (barW + gap) - gap;
+    var offsetX = Math.max(0, Math.floor((w - totalW) / 2));
+
     for (var i = 0; i < count; i++) {
-      var amp = Math.max(0.06, peaks[i]);
-      var bh = amp * (h - 12);
-      ctx2d.fillStyle = (i / count) <= progress ? playedColor : idleColor;
-      ctx2d.fillRect(i * barW + 1, (h - bh) / 2, Math.max(1, barW - 2), bh);
+      var amp = Math.max(0.14, Math.min(1, peaks[i]));
+      var bh = Math.round(amp * (h - 10));
+      var x = offsetX + i * (barW + gap);
+      var y = h - bh - 4;
+      var active = (i / count) <= progress || progress === 0;
+      var grad = ctx2d.createLinearGradient(0, y, 0, h - 4);
+      if (active) {
+        grad.addColorStop(0, '#c8ff5c');
+        grad.addColorStop(0.45, '#6ce22e');
+        grad.addColorStop(1, '#2a8f14');
+      } else {
+        grad.addColorStop(0, '#3a6e22');
+        grad.addColorStop(1, '#183a0e');
+      }
+      ctx2d.fillStyle = grad;
+      ctx2d.beginPath();
+      if (ctx2d.roundRect) {
+        ctx2d.roundRect(x, y, barW, bh, 2);
+      } else {
+        ctx2d.rect(x, y, barW, bh);
+      }
+      ctx2d.fill();
     }
   }
 
   function placeholderPeaks() {
-    var arr = [];
-    for (var i = 0; i < 80; i++) arr.push(0.2);
-    return arr;
+    var sample = [0.28, 0.56, 0.82, 0.44, 0.94, 0.62, 0.42, 0.98, 0.72, 0.48, 0.36, 0.88, 0.58, 0.78, 0.66, 0.92, 0.54, 0.84, 0.46, 0.68];
+    return sample;
   }
 
-  // Calcula la forma de onda con Web Audio API solo para la pista elegida.
   async function loadWaveformForTrack(entry) {
     if (waveCache[entry]) {
       drawBars(waveCache[entry], audio.duration ? audio.currentTime / audio.duration : 0);
@@ -75,7 +94,7 @@
       var buf = await res.arrayBuffer();
       var decoded = await audioCtx.decodeAudioData(buf);
       var ch = decoded.getChannelData(0);
-      var bars = 80;
+      var bars = 24;
       var step = Math.max(1, Math.floor(ch.length / bars));
       var peaks = [];
       for (var i = 0; i < bars; i++) {
@@ -93,8 +112,13 @@
         drawBars(peaks, audio.duration ? audio.currentTime / audio.duration : 0);
       }
     } catch (_) {
-      // Si el navegador no puede decodificar el formato con Web Audio, se mantiene la barra simple.
+      // Mantiene el ecualizador visual base si el formato no se decodifica con Web Audio.
     }
+  }
+
+  function updateProgressUI(p) {
+    var pct = Math.max(0, Math.min(100, p * 100));
+    seekBar.style.setProperty('--progress', pct.toFixed(2) + '%');
   }
 
   function selectTrack(idx, autoplay) {
@@ -103,6 +127,9 @@
     var t = tracks[idx];
     titleEl.textContent = t.name;
     audio.src = t.entry;
+    updateProgressUI(0);
+    curTimeEl.textContent = '0:00';
+    totTimeEl.textContent = '0:00';
 
     var ext = (t.extra && t.extra.extension) ? String(t.extra.extension).toLowerCase() : '';
     var mime = mimeByExt[ext] || '';
@@ -114,7 +141,12 @@
     }
 
     var rows = playlistEl.querySelectorAll('.track-row');
-    rows.forEach(function (r, i) { r.classList.toggle('active', i === idx); });
+    rows.forEach(function (r, i) {
+      var isAct = i === idx;
+      r.classList.toggle('active', isAct);
+      var num = r.querySelector('.track-num');
+      if (num) num.textContent = isAct ? '▶' : String(i + 1);
+    });
 
     loadWaveformForTrack(t.entry);
     if (autoplay) {
@@ -134,7 +166,7 @@
       li.innerHTML =
         '<button type="button" class="track-btn">' +
           '<span class="track-num">' + (i + 1) + '</span>' +
-          '<span>' + utils.escapeHtml(t.name) + '</span>' +
+          '<span class="track-name">' + utils.escapeHtml(t.name) + '</span>' +
         '</button>' +
         '<span class="track-size">' + utils.escapeHtml(sizeText) + '</span>' +
         (allowDl ? '<a class="dl-link" href="' + utils.escapeHtml(t.entry) + '" download>Descargar</a>' : '');
@@ -143,7 +175,7 @@
       });
       playlistEl.appendChild(li);
     });
-    if (anyDownload && tracks.length > 1) {
+    if (anyDownload && tracks.length >= 1) {
       albumDlBtn.hidden = false;
       albumDlBtn.onclick = function () {
         tracks.forEach(function (t, idx) {
@@ -159,6 +191,18 @@
         });
       };
     }
+  }
+
+  if (shareBtn) {
+    shareBtn.addEventListener('click', function () {
+      var url = window.location.href;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(function () {
+          shareBtn.textContent = 'Enlace copiado';
+          setTimeout(function () { shareBtn.textContent = 'Compartir'; }, 1800);
+        }).catch(function () {});
+      }
+    });
   }
 
   playBtn.addEventListener('click', function () {
@@ -178,8 +222,8 @@
     selectTrack((currentIndex + 1) % tracks.length, true);
   });
 
-  audio.addEventListener('play', function () { playBtn.textContent = '⏸ Pausar'; });
-  audio.addEventListener('pause', function () { playBtn.textContent = '▶ Reproducir'; });
+  audio.addEventListener('play', function () { playBtn.textContent = '⏸'; });
+  audio.addEventListener('pause', function () { playBtn.textContent = '▶'; });
   audio.addEventListener('ended', function () {
     if (currentIndex + 1 < tracks.length) selectTrack(currentIndex + 1, true);
   });
@@ -193,12 +237,15 @@
     var p = audio.duration ? audio.currentTime / audio.duration : 0;
     seekBar.value = String(Math.round(p * 1000));
     seekBar.max = '1000';
+    updateProgressUI(p);
     var entry = tracks[currentIndex] && tracks[currentIndex].entry;
     drawBars((entry && waveCache[entry]) || placeholderPeaks(), p);
   });
   seekBar.addEventListener('input', function () {
     if (audio.duration) {
-      audio.currentTime = (Number(seekBar.value) / Number(seekBar.max || 1000)) * audio.duration;
+      var p = Number(seekBar.value) / Number(seekBar.max || 1000);
+      audio.currentTime = p * audio.duration;
+      updateProgressUI(p);
     }
   });
   canvas.addEventListener('click', function (ev) {
@@ -220,13 +267,23 @@
     }
   });
 
+  drawBars(placeholderPeaks(), 0);
+
   utils.loadContent().then(function (data) {
     tracks = data.items || [];
+    var fbText = document.getElementById('cover-fallback-text');
+    if (fbText && data.title) fbText.textContent = data.title;
     var cover = tracks.find(function (t) { return t.thumb; });
     if (cover) {
-      document.getElementById('cover-img').src = cover.thumb;
-      document.getElementById('cover-box').hidden = false;
-      document.querySelector('.now-playing').classList.add('has-cover');
+      var img = document.getElementById('cover-img');
+      img.src = cover.thumb;
+      img.hidden = false;
+      document.getElementById('cover-fallback').hidden = true;
+    }
+    var sub = document.getElementById('site-description');
+    if (sub && !data.description) {
+      sub.textContent = tracks.length + (tracks.length === 1 ? ' pista' : ' pistas');
+      sub.style.display = '';
     }
     renderPlaylist();
     if (tracks.length > 0) selectTrack(0, false);

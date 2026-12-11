@@ -7,9 +7,13 @@
   var detailBody = document.getElementById('detail-body');
   var searchBox = document.getElementById('search-box');
   var tagBar = document.getElementById('tag-bar');
+  var catCard = document.getElementById('cat-card');
   var prevBtn = document.getElementById('btn-prev-entry');
   var nextBtn = document.getElementById('btn-next-entry');
+  var subBtn = document.getElementById('btn-subscribe');
+  var subLabel = document.getElementById('subscribe-label');
 
+  var MONTHS_ES = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
   var entries = [];
   var activeTag = '';
   var currentDetailIdx = -1;
@@ -17,6 +21,24 @@
   function stripFrontmatter(md) {
     var m = md.replace(/^\uFEFF/, '').match(/^---\r?\n[\s\S]*?\r?\n---\r?\n/);
     return m ? md.slice(m[0].length) : md;
+  }
+
+  function dateParts(dateStr) {
+    var m = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return { month: 'LOG', day: '•' };
+    var mo = parseInt(m[2], 10);
+    return {
+      month: MONTHS_ES[(mo >= 1 && mo <= 12) ? mo - 1 : 0],
+      day: m[3]
+    };
+  }
+
+  function plainExcerpt(md) {
+    var lines = String(md || '').split(/\r?\n/).map(function (l) { return l.trim(); }).filter(function (l) {
+      return l && l.charAt(0) !== '#';
+    });
+    var text = lines.join(' ').replace(/[*_`>#\[\]]/g, '').trim();
+    return text.length > 180 ? text.slice(0, 177) + '...' : text;
   }
 
   function filteredEntries() {
@@ -29,20 +51,25 @@
   }
 
   function renderTags() {
-    var seen = {};
+    var counts = {};
     var tags = [];
     entries.forEach(function (e) {
       e.tags.forEach(function (t) {
-        if (!seen[t]) { seen[t] = true; tags.push(t); }
+        if (!counts[t]) { counts[t] = 0; tags.push(t); }
+        counts[t]++;
       });
     });
     tagBar.innerHTML = '';
-    if (tags.length === 0) return;
+    if (tags.length === 0) {
+      if (catCard) catCard.hidden = true;
+      return;
+    }
+    if (catCard) catCard.hidden = false;
     [''].concat(tags).forEach(function (tag) {
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'tag-pill' + (activeTag === tag ? ' active' : '');
-      btn.textContent = tag || 'Todas';
+      btn.textContent = tag ? (tag + ' (' + counts[tag] + ')') : ('Todas (' + entries.length + ')');
       btn.addEventListener('click', function () {
         activeTag = tag;
         renderTags();
@@ -63,8 +90,8 @@
     var e = entries[idx];
     detailMeta.innerHTML =
       '<span>' + utils.escapeHtml(e.date || 'Sin fecha') + '</span>' +
-      '<span>' + e.minutes + ' min de lectura</span>' +
-      (e.tags.length ? '<span>' + utils.escapeHtml(e.tags.join(', ')) + '</span>' : '');
+      '<span>· ' + e.minutes + ' min de lectura</span>' +
+      e.tags.map(function (t) { return '<span class="entry-tag-pill">' + utils.escapeHtml(t) + '</span>'; }).join('');
     detailBody.innerHTML = '<h2>' + utils.escapeHtml(e.name) + '</h2>' + utils.parseMarkdown(e.body);
     prevBtn.disabled = idx <= 0;
     nextBtn.disabled = idx >= entries.length - 1;
@@ -76,20 +103,28 @@
     var list = filteredEntries();
     feedEl.innerHTML = '';
     if (list.length === 0) {
-      feedEl.innerHTML = '<p class="subtitle">No hay entradas que coincidan con el filtro.</p>';
+      feedEl.innerHTML = '<div class="sh-empty">No hay entradas que coincidan con el filtro.</div>';
       return;
     }
     list.forEach(function (e) {
+      var dp = dateParts(e.date);
       var card = document.createElement('article');
       card.className = 'entry-card';
+      var href = '#' + encodeURIComponent(e.id);
       card.innerHTML =
-        '<a class="entry-link" href="#' + encodeURIComponent(e.id) + '">' + utils.escapeHtml(e.name) + '</a>' +
-        '<div class="entry-meta">' +
-          '<span>' + utils.escapeHtml(e.date || 'Sin fecha') + '</span>' +
-          '<span>' + e.minutes + ' min de lectura</span>' +
-          (e.tags.length ? '<span>' + utils.escapeHtml(e.tags.join(' · ')) + '</span>' : '') +
+        '<div class="cal-badge" aria-label="' + utils.escapeHtml(e.date || 'Entrada') + '">' +
+          '<div class="cal-month">' + utils.escapeHtml(dp.month) + '</div>' +
+          '<div class="cal-day">' + utils.escapeHtml(dp.day) + '</div>' +
         '</div>' +
-        '<div class="entry-body">' + utils.parseMarkdown(e.body.slice(0, 420)) + '</div>';
+        '<div class="entry-content">' +
+          '<a class="entry-link" href="' + href + '">' + utils.escapeHtml(e.name) + '</a>' +
+          '<div class="entry-excerpt">' + utils.escapeHtml(plainExcerpt(e.body)) + '</div>' +
+          '<div class="entry-meta">' +
+            e.tags.map(function (t) { return '<span class="entry-tag-pill">' + utils.escapeHtml(t) + '</span>'; }).join('') +
+            '<span>· ' + e.minutes + ' min de lectura ·</span>' +
+            '<a class="entry-more" href="' + href + '">Leer más »</a>' +
+          '</div>' +
+        '</div>';
       feedEl.appendChild(card);
     });
   }
@@ -104,6 +139,16 @@
     if (currentDetailIdx + 1 < entries.length) location.hash = '#' + encodeURIComponent(entries[currentDetailIdx + 1].id);
   });
   searchBox.addEventListener('input', renderFeed);
+  if (subBtn) {
+    subBtn.addEventListener('click', function () {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(window.location.href).then(function () {
+          if (subLabel) subLabel.textContent = 'Enlace copiado';
+          setTimeout(function () { if (subLabel) subLabel.textContent = 'Suscribirse'; }, 1800);
+        }).catch(function () {});
+      }
+    });
+  }
   window.addEventListener('hashchange', function () {
     var id = decodeURIComponent(location.hash.replace(/^#/, ''));
     if (id) openEntryByID(id);

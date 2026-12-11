@@ -3,61 +3,71 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Consola Retro</title>
+  <title>Consola retro</title>
   <link rel="stylesheet" href="reset.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="site-header">
-    <div>
-      <h1 id="site-title">Consola Retro</h1>
-      <p id="site-description" class="subtitle"></p>
-    </div>
-    <button id="theme-toggle" class="btn" type="button">🌙 Tema</button>
-  </header>
+  <main class="emu-shell">
+    <h1 id="site-title" hidden>Consola retro</h1>
+    <p id="site-description" hidden></p>
 
-  <div class="legal-banner" role="note">
-    <strong>Aviso de derechos:</strong> publicá únicamente ROMs propias (homebrew) o de distribución libre. Solo se admiten NES, Game Boy y GBA mediante paquetes opcionales con checksum SHA-256 (sin núcleos no comerciales ni carga desde CDN).
-  </div>
-
-  <main class="emu-layout">
-    <aside class="rom-pane">
-      <h2>Cartuchos</h2>
-      <div id="rom-list" class="rom-list"></div>
-      <div class="saves-box">
-        <h3>Partidas guardadas (navegador)</h3>
-        <div class="row">
-          <button id="btn-save-slot" class="btn" type="button">Guardar ranura 1</button>
-          <button id="btn-load-slot" class="btn" type="button">Cargar ranura 1</button>
+    <section class="console-col">
+      <div class="handheld-body">
+        <div class="dpad" aria-label="Cruceta direccional">
+          <button class="pad-btn dpad-up" data-key="ArrowUp" type="button" aria-label="Arriba"></button>
+          <button class="pad-btn dpad-left" data-key="ArrowLeft" type="button" aria-label="Izquierda"></button>
+          <span class="dpad-center" aria-hidden="true"></span>
+          <button class="pad-btn dpad-right" data-key="ArrowRight" type="button" aria-label="Derecha"></button>
+          <button class="pad-btn dpad-down" data-key="ArrowDown" type="button" aria-label="Abajo"></button>
         </div>
-        <p id="save-status" class="muted small"></p>
-      </div>
-    </aside>
 
-    <section class="console-pane">
-      <div class="screen-wrap">
-        <canvas id="emu-screen" width="256" height="240" tabindex="0" aria-label="Pantalla de consola retro"></canvas>
-      </div>
-      <p id="core-status" class="muted"></p>
-
-      <div class="touch-pad" aria-label="Controles táctiles">
-        <div class="dpad">
-          <button class="pad-btn" data-key="ArrowUp" type="button">▲</button>
-          <div class="row">
-            <button class="pad-btn" data-key="ArrowLeft" type="button">◀</button>
-            <button class="pad-btn" data-key="ArrowDown" type="button">▼</button>
-            <button class="pad-btn" data-key="ArrowRight" type="button">▶</button>
+        <div class="screen-bezel">
+          <div id="screen-crt" class="screen-wrap">
+            <canvas id="emu-screen" width="256" height="240" tabindex="0" aria-label="Pantalla de consola retro"></canvas>
+          </div>
+          <div class="mini-sys-btns">
+            <button class="pad-btn sys-pill" data-key="ShiftRight" type="button">Select</button>
+            <button class="pad-btn sys-pill" data-key="Enter" type="button">Start</button>
           </div>
         </div>
-        <div class="ab-pad">
-          <button class="pad-btn" data-key="KeyZ" type="button">B</button>
-          <button class="pad-btn" data-key="KeyX" type="button">A</button>
-          <button class="pad-btn" data-key="Enter" type="button">Start</button>
-          <button class="pad-btn" data-key="ShiftRight" type="button">Select</button>
+
+        <div class="ab-pad" aria-label="Botones B y A">
+          <button class="pad-btn orb-ab orb-b" data-key="KeyZ" type="button">B</button>
+          <button class="pad-btn orb-ab orb-a" data-key="KeyX" type="button">A</button>
         </div>
       </div>
-      <p class="muted small">Teclado: Flechas = D-Pad · Z = B · X = A · Enter = Start · Shift = Select.</p>
+
+      <p class="controls-hint">Teclado: flechas, Z, X, Enter · En el celular aparecen botones táctiles</p>
+      <p id="core-status" class="core-status"></p>
     </section>
+
+    <aside class="side-col">
+      <div class="games-glass">
+        <h2>Mis juegos</h2>
+        <div id="rom-list" class="rom-list"></div>
+      </div>
+
+      <div class="options-block">
+        <label class="chk-row">
+          <input id="chk-autosave" type="checkbox" checked>
+          <span>Guardar partida en el navegador</span>
+        </label>
+        <label class="chk-row">
+          <input id="chk-crt" type="checkbox">
+          <span>Efecto de televisor viejo</span>
+        </label>
+        <div class="save-btns">
+          <button id="btn-save-slot" class="save-mini-btn" type="button">Guardar ranura 1</button>
+          <button id="btn-load-slot" class="save-mini-btn" type="button">Cargar</button>
+        </div>
+        <p id="save-status" class="save-status"></p>
+      </div>
+
+      <div class="legal-banner" role="note">
+        <strong>Aviso:</strong> usá solo juegos propios o de distribución libre.
+      </div>
+    </aside>
   </main>
 
   <script src="utils.js"></script>

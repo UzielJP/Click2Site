@@ -10,16 +10,19 @@
 <body>
   <header class="deck-bar">
     <span id="site-title" class="deck-title">Presentación</span>
-    <div class="deck-actions">
-      <span id="slide-counter" aria-live="polite">1 / 1</span>
-      <button id="btn-grid" class="btn" type="button">Cuadrícula (Esc)</button>
-      <button id="btn-notes" class="btn" type="button">Notas (P)</button>
-      <button id="theme-toggle" class="btn" type="button">🌙 Oscuro</button>
+    <div class="deck-hints">
+      <button id="btn-grid" class="deck-hint-btn" type="button">Esc: ver todas</button>
+      <span aria-hidden="true">·</span>
+      <button id="btn-notes" class="deck-hint-btn" type="button">P: modo presentador</button>
     </div>
   </header>
 
   <main id="stage" class="stage" tabindex="0" aria-label="Diapositiva actual">
-    <article id="slide-view" class="slide-view"></article>
+    <div class="slide-wrap">
+      <article id="slide-view" class="slide-view"></article>
+      <div class="slide-reflection" aria-hidden="true"></div>
+    </div>
+
     <aside id="notes-panel" class="notes-panel" hidden>
       <p class="notes-warn">Aviso: las notas del presentador provienen del archivo publicado y son públicas.</p>
       <div id="notes-content"></div>
@@ -29,10 +32,12 @@
   <section id="grid-view" class="grid-view" hidden aria-label="Todas las diapositivas"></section>
 
   <footer class="deck-footer">
+    <div id="slide-thumbs" class="slide-thumbs" aria-label="Miniaturas de diapositivas"></div>
     <div class="progress-track"><div id="progress-fill" class="progress-fill"></div></div>
     <div class="nav-row">
-      <button id="btn-prev" class="btn" type="button">← Anterior</button>
-      <button id="btn-next" class="btn" type="button">Siguiente →</button>
+      <button id="btn-prev" class="deck-nav-btn" type="button" aria-label="Diapositiva anterior">‹</button>
+      <span id="slide-counter" class="deck-caption" aria-live="polite">Diapositiva 1 de 1 · ← → para avanzar</span>
+      <button id="btn-next" class="deck-nav-btn" type="button" aria-label="Diapositiva siguiente">›</button>
     </div>
   </footer>
 

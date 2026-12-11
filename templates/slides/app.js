@@ -8,6 +8,7 @@
   var notesContent = document.getElementById('notes-content');
   var counterEl = document.getElementById('slide-counter');
   var progressEl = document.getElementById('progress-fill');
+  var thumbsEl = document.getElementById('slide-thumbs');
 
   var slides = [];
   var idx = 0;
@@ -44,6 +45,26 @@
     return { body: clean.trim(), notes: notes.join('\n\n') };
   }
 
+  function renderThumbs() {
+    if (!thumbsEl) return;
+    thumbsEl.innerHTML = '';
+    var maxShow = Math.min(slides.length, 10);
+    for (var i = 0; i < maxShow; i++) {
+      (function (slideIdx) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'thumb-dot' + (slideIdx === idx ? ' active' : '');
+        b.setAttribute('aria-label', 'Ir a diapositiva ' + (slideIdx + 1));
+        b.textContent = String(slideIdx + 1);
+        b.addEventListener('click', function () {
+          idx = slideIdx;
+          renderSlide();
+        });
+        thumbsEl.appendChild(b);
+      })(i);
+    }
+  }
+
   function renderSlide() {
     if (slides.length === 0) return;
     if (idx < 0) idx = 0;
@@ -51,8 +72,9 @@
     var s = slides[idx];
     slideView.innerHTML = utils.parseMarkdown(s.body);
     notesContent.innerHTML = s.notes ? utils.parseMarkdown(s.notes) : '<p>Sin notas para esta diapositiva.</p>';
-    counterEl.textContent = (idx + 1) + ' / ' + slides.length;
+    counterEl.textContent = 'Diapositiva ' + (idx + 1) + ' de ' + slides.length + ' · ← → para avanzar';
     progressEl.style.width = (((idx + 1) / slides.length) * 100) + '%';
+    renderThumbs();
   }
 
   function renderGrid() {

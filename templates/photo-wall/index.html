@@ -15,25 +15,32 @@
         <p id="site-description" class="pw-subtitle"></p>
       </div>
       <div class="pw-header-actions">
-        <span id="photo-counter" class="pw-count" aria-live="polite">0 fotos</span>
+        <div id="photo-tags" class="pw-tags">
+          <span id="photo-counter" class="pw-pill-tag" aria-live="polite">0 fotos</span>
+        </div>
         <button id="theme-toggle" class="sh-theme-btn" type="button" aria-label="Cambiar tema">🌙 Oscuro</button>
       </div>
     </div>
   </header>
 
   <main class="sh-container pw-main">
-    <section id="masonry-grid" class="pw-masonry" aria-label="Galería de fotos"></section>
+    <section id="masonry-grid" class="pw-polaroids" aria-label="Galería de fotos"></section>
+    <div id="pw-bottom-nav" class="pw-bottom-nav" hidden>
+      <button id="btn-grid-prev" type="button" class="aero-btn">‹ Anterior</button>
+      <button id="btn-grid-full" type="button" class="aero-btn aero-btn-blue">Ver en pantalla completa</button>
+      <button id="btn-grid-next" type="button" class="aero-btn">Siguiente ›</button>
+    </div>
   </main>
 
   <div id="lightbox" class="pw-lightbox" role="dialog" aria-modal="true" aria-labelledby="lightbox-caption" hidden>
     <div class="pw-lightbox-backdrop" id="lightbox-backdrop"></div>
     <button id="lightbox-close" type="button" class="pw-lb-btn pw-lb-close" aria-label="Cerrar imagen">✕</button>
-    <button id="lightbox-prev" type="button" class="pw-lb-btn pw-lb-prev" aria-label="Foto anterior">←</button>
+    <button id="lightbox-prev" type="button" class="pw-lb-btn pw-lb-prev" aria-label="Foto anterior">‹</button>
     <figure class="pw-lightbox-figure">
       <img id="lightbox-img" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="">
       <figcaption id="lightbox-caption" class="pw-lightbox-caption"></figcaption>
     </figure>
-    <button id="lightbox-next" type="button" class="pw-lb-btn pw-lb-next" aria-label="Foto siguiente">→</button>
+    <button id="lightbox-next" type="button" class="pw-lb-btn pw-lb-next" aria-label="Foto siguiente">›</button>
   </div>
 
   <script src="./utils.js"></script>

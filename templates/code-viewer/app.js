@@ -46,10 +46,24 @@
         .replace(/\b(-?\d+(?:\.\d+)?)\b/g, '<span class="tok-num">$1</span>');
     }
     const placeholders = [];
+    const encodeIdx = (n) => {
+      let out = '';
+      let v = n;
+      do {
+        out = String.fromCharCode(65 + (v % 26)) + out;
+        v = Math.floor(v / 26) - 1;
+      } while (v >= 0);
+      return out;
+    };
+    const decodeIdx = (s) => {
+      let n = 0;
+      for (let i = 0; i < s.length; i++) n = n * 26 + (s.charCodeAt(i) - 64);
+      return n - 1;
+    };
     const stash = (cls, match) => {
       const idx = placeholders.length;
       placeholders.push('<span class="' + cls + '">' + match + '</span>');
-      return '\u0000' + idx + '\u0000';
+      return '\u0001' + encodeIdx(idx) + '\u0002';
     };
     let s = esc;
     // Comentarios de línea.
@@ -62,14 +76,14 @@
     }
     // Cadenas.
     s = s.replace(/(&quot;(?:\\.|[^&]|&(?!quot;))*?&quot;|&#39;(?:\\.|[^&]|&(?!#39;))*?&#39;|`[^`]*?`)/g, (m) => stash('tok-str', m));
-    // Números.
+    // Números (no toca placeholders alfabéticos).
     s = s.replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="tok-num">$1</span>');
     // Palabras clave del lenguaje.
     const kwRe = KEYWORDS[lang];
     if (kwRe) {
       s = s.replace(kwRe, '<span class="tok-kw">$1</span>');
     }
-    return s.replace(/\u0000(\d+)\u0000/g, (_, idx) => placeholders[Number(idx)]);
+    return s.replace(/\u0001([A-Z]+)\u0002/g, (_, key) => placeholders[decodeIdx(key)]);
   }
 
   function renderCode(text, lang) {
@@ -123,7 +137,12 @@
       if (dir !== '.') {
         const dEl = document.createElement('div');
         dEl.className = 'tree-dir';
-        dEl.textContent = '📁 ' + dir;
+        dEl.textContent = '▾ ' + dir;
+        treeEl.appendChild(dEl);
+      } else {
+        const dEl = document.createElement('div');
+        dEl.className = 'tree-dir';
+        dEl.textContent = '▾ ' + (titleEl.textContent || 'archivos');
         treeEl.appendChild(dEl);
       }
       groups.get(dir).forEach(({ item, base }) => {
@@ -193,6 +212,8 @@
     });
     if (hasWebPreview) {
       previewToggleBtn.classList.remove('hidden');
+      previewPane.classList.remove('hidden');
+      renderWebPreview();
     }
     renderTree('');
     if (allFiles.length > 0) selectFile(allFiles[0]);

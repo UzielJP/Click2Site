@@ -8,44 +8,63 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="site-header">
-    <div>
-      <h1 id="site-title">Reproductor de audio</h1>
-      <p id="site-description" class="subtitle"></p>
-    </div>
-    <div class="header-actions">
-      <button id="download-album" class="btn-secondary" hidden>Descargar álbum</button>
-      <button id="theme-toggle" class="btn-secondary" type="button">🌙 Oscuro</button>
-    </div>
-  </header>
-
-  <main class="player-layout">
-    <section class="now-playing" aria-label="Reproducción actual">
-      <div class="cover-box" id="cover-box" hidden>
-        <img id="cover-img" alt="Portada del álbum">
+  <main class="player-shell">
+    <section class="hero-deck" aria-label="Reproducción actual">
+      <div class="cover-wrap">
+        <div class="cover-box" id="cover-box">
+          <img id="cover-img" alt="Portada del álbum" hidden>
+          <div id="cover-fallback" class="cover-fallback">
+            <span id="cover-fallback-text">Demos</span>
+          </div>
+        </div>
+        <div class="cover-reflection" aria-hidden="true"></div>
       </div>
-      <div class="controls-panel">
-        <div class="track-meta">
-          <h2 id="current-title">Seleccioná una pista</h2>
-          <p id="format-warning" class="warn-banner" role="alert" hidden></p>
+
+      <div class="deck-right">
+        <div class="deck-header">
+          <div>
+            <h1 id="site-title">Reproductor de audio</h1>
+            <p id="site-description" class="subtitle"></p>
+          </div>
+          <button id="theme-toggle" class="sh-theme-btn" type="button" aria-label="Cambiar tema">🌙 Oscuro</button>
         </div>
-        <canvas id="waveform" width="720" height="84" aria-label="Forma de onda de la pista actual"></canvas>
-        <div class="progress-row">
-          <span id="time-current">0:00</span>
-          <input id="seek-bar" type="range" min="0" max="100" value="0" aria-label="Posición de reproducción">
-          <span id="time-total">0:00</span>
+
+        <div class="aero-player-dock">
+          <div class="dock-transport">
+            <button id="btn-prev" class="mini-round-btn" type="button" aria-label="Pista anterior" title="Anterior">⏮</button>
+            <button id="btn-play" class="play-orb-btn" type="button" aria-label="Reproducir o pausar">▶</button>
+            <button id="btn-next" class="mini-round-btn" type="button" aria-label="Pista siguiente" title="Siguiente">⏭</button>
+          </div>
+
+          <div class="dock-center">
+            <h2 id="current-title">Seleccioná una pista</h2>
+            <div class="progress-track-wrap">
+              <input id="seek-bar" type="range" min="0" max="1000" value="0" aria-label="Posición de reproducción">
+            </div>
+            <div class="time-row">
+              <span id="time-current">0:00</span>
+              <span class="time-sep">/</span>
+              <span id="time-total">0:00</span>
+            </div>
+          </div>
+
+          <div class="dock-eq">
+            <canvas id="waveform" width="320" height="84" aria-label="Forma de onda de la pista actual"></canvas>
+          </div>
         </div>
-        <div class="transport">
-          <button id="btn-prev" class="btn-secondary" type="button" aria-label="Pista anterior">⏮ Anterior</button>
-          <button id="btn-play" class="btn-primary" type="button" aria-label="Reproducir o pausar">▶ Reproducir</button>
-          <button id="btn-next" class="btn-secondary" type="button" aria-label="Pista siguiente">Siguiente ⏭</button>
+
+        <p id="format-warning" class="warn-banner" role="alert" hidden></p>
+
+        <div class="deck-actions">
+          <button id="download-album" class="aero-btn aero-btn-blue" type="button" hidden>Descargar álbum</button>
+          <button id="btn-share" class="aero-btn" type="button">Compartir</button>
+          <span class="hint">Espacio: reproducir · ← / →: ±5 s</span>
         </div>
-        <p class="hint">Atajos: Espacio (reproducir/pausar), ← / → (retroceder/adelantar 5 s).</p>
       </div>
       <audio id="audio-el" preload="metadata"></audio>
     </section>
 
-    <section class="playlist-section" aria-label="Lista de pistas">
+    <section class="playlist-card" aria-label="Lista de pistas">
       <ol id="playlist" class="playlist"></ol>
     </section>
   </main>

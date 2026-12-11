@@ -17,21 +17,26 @@
           <p id="site-description" class="dc-site-desc"></p>
         </div>
       </div>
-      <button id="theme-toggle" class="sh-theme-btn" type="button" aria-label="Cambiar tema">🌙 Oscuro</button>
+      <div class="dc-header-right">
+        <input id="doc-search" type="search" class="dc-search" placeholder="Buscar en la guía..." aria-label="Buscar en la guía">
+        <button id="theme-toggle" class="sh-theme-btn dc-theme-btn" type="button" aria-label="Cambiar tema">🌙 Oscuro</button>
+      </div>
     </div>
   </header>
 
   <div class="dc-layout">
     <aside id="doc-sidebar" class="dc-sidebar" aria-label="Lista de documentos">
-      <div class="dc-search-box">
-        <input id="doc-search" type="search" class="dc-search" placeholder="Filtrar documentos..." aria-label="Filtrar documentos por nombre">
-      </div>
       <nav id="doc-list" class="dc-nav" aria-label="Navegación de documentos"></nav>
     </aside>
 
     <main id="doc-viewer" class="dc-viewer" aria-live="polite">
       <div class="sh-empty">Seleccioná un documento de la barra lateral.</div>
     </main>
+
+    <aside id="doc-toc-wrap" class="dc-toc-col" aria-label="En esta página">
+      <h2 class="dc-toc-title">En esta página</h2>
+      <nav id="doc-toc" class="dc-toc-list"></nav>
+    </aside>
   </div>
 
   <script src="./utils.js"></script>

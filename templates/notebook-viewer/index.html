@@ -8,34 +8,32 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="site-header">
-    <div>
-      <h1 id="site-title">Visor de Notebooks</h1>
-      <p id="site-description" class="subtitle"></p>
-    </div>
-    <div class="header-actions">
-      <button id="toggle-all-outputs" class="btn" type="button">Colapsar salidas</button>
-      <button id="theme-toggle" class="btn" type="button">🌙 Oscuro</button>
-    </div>
-  </header>
-
-  <div class="privacy-banner" role="note">
-    <strong>Aviso de privacidad:</strong> las salidas guardadas dentro de un archivo <code>.ipynb</code> pueden contener datos sensibles o claves expuestas al ejecutar el cuaderno.
-  </div>
-
   <div class="layout">
     <aside class="sidebar" aria-label="Navegación del notebook">
-      <div class="sidebar-section">
+      <div class="sidebar-section" id="nb-select-wrap">
         <label class="sidebar-label" for="notebook-select">Cuaderno</label>
-        <select id="notebook-select"></select>
+        <select id="notebook-select" class="nb-select"></select>
       </div>
       <div class="sidebar-section">
         <h2 class="sidebar-title">Índice</h2>
         <nav id="toc-list" class="toc-list"></nav>
       </div>
+      <div class="sidebar-tools">
+        <button id="toggle-all-outputs" class="aero-btn" type="button">Colapsar salidas</button>
+        <button id="theme-toggle" class="sh-theme-btn" type="button">🌙 Oscuro</button>
+      </div>
     </aside>
 
-    <main id="notebook-cells" class="cells" tabindex="-1" aria-live="polite"></main>
+    <main class="nb-main">
+      <div class="privacy-banner" role="note">
+        <strong>Ojo:</strong> las salidas guardadas pueden contener datos o claves.
+      </div>
+      <header class="nb-title-head">
+        <h1 id="site-title">Visor de Notebooks</h1>
+        <p id="site-description" class="subtitle"></p>
+      </header>
+      <div id="notebook-cells" class="cells" tabindex="-1" aria-live="polite"></div>
+    </main>
   </div>
 
   <script src="utils.js"></script>

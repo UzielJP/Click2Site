@@ -418,3 +418,50 @@ func TestScaffoldAllWave1Templates(t *testing.T) {
 		})
 	}
 }
+
+func TestSyncPreservesEditorCustomizations(t *testing.T) {
+	dir := t.TempDir()
+	createAssets(t, dir, map[string]string{
+		"a.jpg": "JPG-A",
+	})
+	res, err := Run(Options{SourceDir: dir, Template: "photo-wall"})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	customJSON := filepath.Join(res.OutputDir, "custom.json")
+	customCSS := filepath.Join(res.OutputDir, "custom.css")
+	customAsset := filepath.Join(res.OutputDir, "custom-assets", "portada.jpg")
+	if err := os.MkdirAll(filepath.Dir(customAsset), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(customJSON, []byte(`{"version":1,"style":{"theme":"menta"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(customCSS, []byte("body { letter-spacing: 0.01em; }"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(customAsset, []byte("COVER-BYTES"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// QuickDiff no debe reportar los archivos del editor como cambios pendientes.
+	qd := QuickDiff(dir, res.OutputDir, 0)
+	if qd.Count() != 0 {
+		t.Fatalf("QuickDiff reportó falsos cambios por archivos del editor: %+v", qd)
+	}
+
+	// Agregar un nuevo archivo fuente y sincronizar: custom.* deben quedar intactos.
+	createAssets(t, dir, map[string]string{"b.jpg": "JPG-B"})
+	syncRes, err := Sync(SyncOptions{SourceDir: dir, OutputDir: res.OutputDir, Apply: true})
+	if err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	if len(syncRes.Added) != 1 || len(syncRes.Removed) != 0 {
+		t.Fatalf("Sync inesperado: %+v", syncRes)
+	}
+	for _, p := range []string{customJSON, customCSS, customAsset} {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("Sync eliminó archivo del editor %s: %v", p, err)
+		}
+	}
+}

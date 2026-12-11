@@ -58,6 +58,8 @@
     if (linksItem.thumb) {
       avatarEl.src = linksItem.thumb;
       avatarEl.hidden = false;
+      var fb = document.getElementById('avatar-fallback');
+      if (fb) fb.hidden = true;
     }
 
     var res = await fetch(linksItem.entry);
@@ -73,6 +75,8 @@
     if (profile.avatar && typeof profile.avatar === 'string' && !/^[a-z]+:/i.test(profile.avatar)) {
       avatarEl.src = 'assets/' + profile.avatar.replace(/^\.?\//, '');
       avatarEl.hidden = false;
+      var fb2 = document.getElementById('avatar-fallback');
+      if (fb2) fb2.hidden = true;
     }
 
     var links = Array.isArray(profile.links) ? profile.links : [];

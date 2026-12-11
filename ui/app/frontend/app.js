@@ -3,6 +3,7 @@
   let i18n = {};
   let templates = [];
   let showAllTemplates = false;
+  let activeTemplateCategory = 'all';
   let selectedTemplate = 'audio-player';
   let suggestedTemplate = '';
   let currentFolder = '';
@@ -57,16 +58,39 @@
     setInterval(ping, 3500);
   }
 
-  // Los 6 estilos principales de la Pág. 7 del PDF (con nombres amigables en español).
-  const FEATURED_ORDER = ['audio-player', 'photo-wall', 'docs', 'landing', 'file-gallery', 'static'];
+  // Categorías y fichas de las 20 plantillas (con miniaturas SVG reales 176 × 112).
+  const TEMPLATE_CATEGORIES = [
+    { id: 'all',         label: 'Todas' },
+    { id: 'web',         label: 'Web' },
+    { id: 'files',       label: 'Archivos' },
+    { id: 'docs',        label: 'Documentos' },
+    { id: 'data',        label: 'Datos y código' },
+    { id: 'interactive', label: 'Interactivas' }
+  ];
+  const FEATURED_ORDER = ['audio-player', 'photo-wall', 'file-gallery', 'docs', 'landing', 'data-explorer'];
   const FRIENDLY_NAMES = {
-    'audio-player': { title: 'Reproductor de música', sub: 'Canciones y podcasts', sample: 'Tema 01 · 3:42' },
-    'photo-wall':   { title: 'Galería de fotos', sub: 'Álbumes e imágenes', sample: 'Álbum listo para ver' },
-    'docs':         { title: 'Documentos', sub: 'Manuales y notas', sample: 'Índice navegable' },
-    'landing':      { title: 'Página de presentación', sub: 'Tu proyecto o negocio', sample: 'Portada lista' },
-    'file-gallery': { title: 'Lista de archivos', sub: 'Para cualquier cosa', sample: 'Descargas ordenadas' },
-    'static':       { title: 'Mi web ya hecha', sub: 'Se publica tal cual', sample: 'index.html directo' }
+    'static':          { title: 'Mi web tal cual',        cat: 'web',         sub: 'Web · tu sitio sin cambios',              sample: 'index.html directo' },
+    'landing':         { title: 'Página de presentación', cat: 'web',         sub: 'Web · proyecto o producto',               sample: 'Portada lista' },
+    'link-hub':        { title: 'Página de enlaces',      cat: 'web',         sub: 'Web · tus enlaces y contacto',            sample: 'Tarjeta personal y .vcf' },
+    'file-gallery':    { title: 'Galería de archivos',    cat: 'files',       sub: 'Archivos · cómics y más',                 sample: 'Lector y descargas' },
+    'photo-wall':      { title: 'Muro de fotos',          cat: 'files',       sub: 'Archivos · galería de imágenes',          sample: 'Álbum Polaroid listo' },
+    'audio-player':    { title: 'Reproductor de audio',   cat: 'files',       sub: 'Archivos · canciones y podcasts',         sample: 'Tema 01 · 3:42' },
+    'before-after':    { title: 'Antes y después',        cat: 'files',       sub: 'Archivos · comparador de imágenes',       sample: 'Cortina y lupa' },
+    'docs':            { title: 'Documentación',          cat: 'docs',        sub: 'Documentos · manuales y apuntes',         sample: 'Índice navegable' },
+    'slides':          { title: 'Presentación',           cat: 'docs',        sub: 'Documentos · diapositivas desde Markdown', sample: 'Diapositivas en vivo' },
+    'changelog':       { title: 'Bitácora y blog',        cat: 'docs',        sub: 'Documentos · novedades por fecha',        sample: 'Entradas por fecha' },
+    'kanban':          { title: 'Tablero Kanban',         cat: 'docs',        sub: 'Documentos · tareas en columnas',         sample: 'Tablero de notas' },
+    'data-explorer':   { title: 'Explorador de datos',    cat: 'data',        sub: 'Datos · tablas y gráficos',               sample: 'Tabla y gráfico SVG' },
+    'notebook-viewer': { title: 'Visor de notebooks',     cat: 'data',        sub: 'Datos · cuadernos Jupyter',               sample: 'Celdas y salidas' },
+    'code-viewer':     { title: 'Visor de código',        cat: 'data',        sub: 'Datos · código con vista previa',         sample: 'Código + vista aislada' },
+    'api-docs':        { title: 'Documentación de API',   cat: 'data',        sub: 'Datos · endpoints y ejemplos',            sample: 'OpenAPI / Postman' },
+    'sqlite-studio':   { title: 'Explorador SQLite',      cat: 'data',        sub: 'Datos · base de datos en memoria',        sample: 'Tablas y consola SQL' },
+    '3d-viewer':       { title: 'Visor 3D',               cat: 'interactive', sub: 'Interactivas · modelos para girar',       sample: 'Modelo 3D interactivo' },
+    'wasm-games':      { title: 'Juegos WebAssembly',     cat: 'interactive', sub: 'Interactivas · arcade en el navegador',   sample: 'Arcade listo para jugar' },
+    'retro-emulator':  { title: 'Consola retro',          cat: 'interactive', sub: 'Interactivas · juegos clásicos',          sample: 'NES / GB / GBA' },
+    'app-bundle':      { title: 'App multipanel',         cat: 'interactive', sub: 'Interactivas · texto, datos y simulación', sample: 'Paneles conectados' }
   };
+  const ALL_ORDER = Object.keys(FRIENDLY_NAMES);
 
   function t(path, fallback) {
     const parts = path.split('.');
@@ -686,6 +710,7 @@
         ? 'Carpeta elegida · tus archivos no se tocan.'
         : 'La carpeta está vacía: elegí una carpeta que tenga archivos.';
 
+      activeTemplateCategory = 'all';
       renderTemplates();
       updateMiniPreview();
       syncStepper();
@@ -698,16 +723,58 @@
   }
 
   /* ================= PASO 2: ESTILO Y VISTA PREVIA ================= */
+  function renderTemplateCategories() {
+    const bar = document.getElementById('template-categories');
+    if (!bar) return;
+    bar.innerHTML = '';
+    const counts = { all: templates.length };
+    templates.forEach((tpl) => {
+      const cat = (FRIENDLY_NAMES[tpl.name] && FRIENDLY_NAMES[tpl.name].cat) || 'files';
+      counts[cat] = (counts[cat] || 0) + 1;
+    });
+    TEMPLATE_CATEGORIES.forEach((c) => {
+      const n = counts[c.id] || 0;
+      if (c.id !== 'all' && n === 0) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const active = activeTemplateCategory === c.id;
+      btn.className = 'tpl-cat-pill' + (active ? ' active' : '');
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(active));
+      btn.textContent = c.label + ' (' + n + ')';
+      btn.onclick = () => {
+        activeTemplateCategory = c.id;
+        renderTemplates();
+      };
+      bar.appendChild(btn);
+    });
+  }
+
   function renderTemplates() {
+    renderTemplateCategories();
     const grid = document.getElementById('template-grid');
     grid.innerHTML = '';
 
     let list = [];
-    if (showAllTemplates) {
+    if (activeTemplateCategory !== 'all') {
+      list = templates.filter((tpl) => {
+        const cat = (FRIENDLY_NAMES[tpl.name] && FRIENDLY_NAMES[tpl.name].cat) || 'files';
+        return cat === activeTemplateCategory;
+      });
+      list.sort((a, b) => {
+        if (a.name === suggestedTemplate) return -1;
+        if (b.name === suggestedTemplate) return 1;
+        const ia = ALL_ORDER.indexOf(a.name);
+        const ib = ALL_ORDER.indexOf(b.name);
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+      });
+    } else if (showAllTemplates) {
       list = [...templates].sort((a, b) => {
         if (a.name === suggestedTemplate) return -1;
         if (b.name === suggestedTemplate) return 1;
-        return a.name.localeCompare(b.name);
+        const ia = ALL_ORDER.indexOf(a.name);
+        const ib = ALL_ORDER.indexOf(b.name);
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
       });
     } else {
       const wanted = new Set(FEATURED_ORDER);
@@ -730,11 +797,14 @@
       btn.className = 'style-card' + (isSel ? ' selected' : '');
       btn.setAttribute('role', 'radio');
       btn.setAttribute('aria-checked', String(isSel));
+      const thumbSvg = (window.P2SThumbnails && window.P2SThumbnails.render)
+        ? window.P2SThumbnails.render(tpl.name)
+        : '';
       btn.innerHTML =
-        '<div class="style-thumb" aria-hidden="true"></div>' +
+        '<div class="style-thumb" aria-hidden="true">' + thumbSvg + '</div>' +
         '<span class="style-title">' + esc(friendlyTplTitle(tpl.name)) + '</span>' +
-        '<span class="style-sub">' + esc(friendlyTplSub(tpl)) + '</span>' +
-        (tpl.name === suggestedTemplate ? '<span class="style-rec-tag">★ Sugerida</span>' : '');
+        (tpl.name === suggestedTemplate ? '<span class="style-rec-tag">Recomendada</span>' : '') +
+        '<span class="style-sub">' + esc(friendlyTplSub(tpl)) + '</span>';
       btn.onclick = () => {
         if (selectedTemplate !== tpl.name) {
           selectedTemplate = tpl.name;
@@ -747,7 +817,12 @@
     });
 
     const toggleBtn = document.getElementById('btn-toggle-all-templates');
-    toggleBtn.textContent = showAllTemplates ? t('step2.showLessBtn') : 'Ver todos los estilos (' + templates.length + ')';
+    if (activeTemplateCategory !== 'all') {
+      toggleBtn.classList.add('hidden');
+    } else {
+      toggleBtn.classList.remove('hidden');
+      toggleBtn.textContent = showAllTemplates ? t('step2.showLessBtn') : 'Ver todos los estilos (' + templates.length + ')';
+    }
     document.getElementById('step2-footer-note').textContent = 'Elegiste: ' + friendlyTplTitle(selectedTemplate);
   }
 
@@ -756,6 +831,10 @@
     document.getElementById('mini-preview-title').textContent = title;
     const sample = (FRIENDLY_NAMES[selectedTemplate] && FRIENDLY_NAMES[selectedTemplate].sample) || friendlyTplTitle(selectedTemplate);
     document.getElementById('mini-preview-sample').textContent = sample;
+    const miniThumb = document.getElementById('mini-preview-thumb');
+    if (miniThumb && window.P2SThumbnails && window.P2SThumbnails.render) {
+      miniThumb.innerHTML = window.P2SThumbnails.render(selectedTemplate);
+    }
     document.getElementById('step2-footer-note').textContent = 'Elegiste: ' + friendlyTplTitle(selectedTemplate);
   }
 
@@ -1320,10 +1399,12 @@
           (online
             ? '<button class="pill-btn silver sm act-open" type="button"' + (s.publicUrl ? '' : ' disabled') + '>Abrir</button>' +
               '<button class="pill-btn silver sm act-copy" type="button"' + (s.publicUrl ? '' : ' disabled') + '>Copiar</button>' +
+              (s.folder ? '<button class="pill-btn silver sm act-customize" type="button">Personalizar</button>' : '') +
               (s.folder ? '<button class="' + updCls + '" type="button">' + updLabel + '</button>' : '') +
               '<button class="pill-btn silver sm act-logs" type="button">Registros</button>' +
               '<button class="pill-btn silver sm act-stop" type="button">Apagar</button>'
             : '<button class="pill-btn green sm act-start" type="button">Encender</button>' +
+              (s.folder ? '<button class="pill-btn silver sm act-customize" type="button">Personalizar</button>' : '') +
               (s.folder ? '<button class="' + updCls + '" type="button">' + updLabel + '</button>' : '') +
               '<button class="pill-btn silver sm act-logs" type="button">Registros</button>' +
               '<button class="pill-btn silver sm act-remove" type="button">Quitar</button>') +
@@ -1333,6 +1414,19 @@
       if (openBtn) openBtn.onclick = () => s.publicUrl && api('POST', '/api/open-url', { url: s.publicUrl }, 10000);
       const copyBtn = row.querySelector('.act-copy');
       if (copyBtn) copyBtn.onclick = () => s.publicUrl && navigator.clipboard.writeText(s.publicUrl).then(() => showToast(t('common.copied')));
+      const custBtn = row.querySelector('.act-customize');
+      if (custBtn && window.C2SEditor) {
+        custBtn.onclick = async () => {
+          custBtn.disabled = true;
+          custBtn.textContent = 'Abriendo...';
+          try {
+            await window.C2SEditor.open({ folder: s.folder, siteName: s.name });
+          } finally {
+            custBtn.disabled = false;
+            custBtn.textContent = 'Personalizar';
+          }
+        };
+      }
       const startBtn = row.querySelector('.act-start');
       if (startBtn) {
         startBtn.onclick = async () => {
@@ -1807,6 +1901,29 @@
       }
     };
 
+    const btnStep2Cust = document.getElementById('btn-step2-customize');
+    if (btnStep2Cust && window.C2SEditor) {
+      btnStep2Cust.onclick = async () => {
+        btnStep2Cust.disabled = true;
+        btnStep2Cust.textContent = 'Abriendo editor...';
+        try {
+          if (await ensureScaffolded()) {
+            await window.C2SEditor.open({
+              folder: currentFolder,
+              template: selectedTemplate,
+              title: document.getElementById('site-title-input').value.trim(),
+              description: document.getElementById('site-desc-input').value.trim(),
+              theme: getSelectedSiteTheme(),
+              maxFileSize: currentMaxFileSize
+            });
+          }
+        } finally {
+          btnStep2Cust.disabled = false;
+          btnStep2Cust.textContent = 'Personalizar página';
+        }
+      };
+    }
+
     document.getElementById('btn-step2-back').onclick = () => goToStep(1);
     document.getElementById('btn-step2-next').onclick = async () => {
       const btn = document.getElementById('btn-step2-next');
@@ -1911,12 +2028,38 @@
     i18n = await fetch('/i18n/es.json').then((r) => r.json()).catch(() => ({}));
     applyI18n();
     if (window.P2SIcons) window.P2SIcons.hydrate(document);
+    if (window.C2SEditor) {
+      window.C2SEditor.init({
+        api: api,
+        esc: esc,
+        formatBytes: formatBytes,
+        showToast: showToast,
+        showAlert: showAlert,
+        openModal: openModal,
+        onSaved: (cfg) => {
+          if (cfg && cfg.texts && currentFolder) {
+            if (cfg.texts.title) document.getElementById('site-title-input').value = cfg.texts.title;
+            if (cfg.texts.subtitle !== undefined) document.getElementById('site-desc-input').value = cfg.texts.subtitle;
+            generatedSignature = getDesignSignature();
+            step2Valid = true;
+            updateMiniPreview();
+            syncStepper();
+          }
+          loadSites();
+        },
+        onExit: () => {
+          const sitesView = document.getElementById('view-sites');
+          if (sitesView && !sitesView.classList.contains('hidden')) loadSites();
+        }
+      });
+    }
     bindEvents();
     showScreen('home');
 
     const [tRes] = await Promise.all([api('GET', '/api/templates'), loadBootstrap()]);
     templates = (tRes.data && tRes.data.templates) || [];
     renderTemplates();
+    updateMiniPreview();
     loadDoctor();
     loadSites();
     loadDaemonStatus();
