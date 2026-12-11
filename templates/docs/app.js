@@ -58,9 +58,14 @@
     var safeUrl = Prompt2siteUtils.escapeHtml(doc.entry);
     var safeName = Prompt2siteUtils.escapeHtml(doc.name);
 
+    var dlBar = '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px">' +
+      '<h1 style="margin:0">' + safeName + '</h1>' +
+      '<a href="' + safeUrl + '" download style="padding:6px 14px;border-radius:8px;border:1px solid var(--sh-border);text-decoration:none;font-size:.9rem">Descargar</a>' +
+    '</div>';
+
     if (type === 'pdf' || ext === '.pdf') {
       viewer.innerHTML = '<div class="dc-article">' +
-        '<h1>' + safeName + '</h1>' +
+        dlBar +
         '<iframe class="dc-pdf-frame" src="' + safeUrl + '" title="' + safeName + '"></iframe>' +
       '</div>';
       return;
@@ -73,10 +78,12 @@
       var text = await res.text();
 
       if (type === 'markdown' || ext === '.md' || ext === '.markdown') {
-        viewer.innerHTML = '<article class="dc-article">' + Prompt2siteUtils.parseMarkdown(text) + '</article>';
+        viewer.innerHTML = '<article class="dc-article">' +
+          '<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><a href="' + safeUrl + '" download style="padding:6px 14px;border-radius:8px;border:1px solid var(--sh-border);text-decoration:none;font-size:.88rem">Descargar</a></div>' +
+          Prompt2siteUtils.parseMarkdown(text) + '</article>';
       } else {
         viewer.innerHTML = '<article class="dc-article">' +
-          '<h1>' + safeName + '</h1>' +
+          dlBar +
           '<pre>' + Prompt2siteUtils.escapeHtml(text) + '</pre>' +
         '</article>';
       }

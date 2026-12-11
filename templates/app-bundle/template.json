@@ -1,0 +1,14 @@
+{
+  "name": "app-bundle",
+  "version": 1,
+  "displayName": "App interactiva multipanel (manifiesto)",
+  "description": "Combina paneles de explicación Markdown, datos tabulares y módulos WASM definidos por un manifiesto explícito app-bundle.json con bus de eventos documentado.",
+  "triggers": ["Manifiesto explícito app-bundle.json en la raíz"],
+  "requiredItemFields": ["id", "name", "entry"],
+  "prompt2siteConfig": {
+    "version": 1,
+    "spa": false,
+    "cleanUrls": false,
+    "headers": {}
+  }
+}

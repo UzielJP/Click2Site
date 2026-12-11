@@ -49,7 +49,7 @@ Agregá el servidor stdio con el comando `prompt2site` y el argumento `mcp-serve
 | `inspect_directory` | `path` *(string, req)* | Inspecciona una carpeta, clasifica archivos, sugiere el template ideal y devuelve un borrador de `content.json`. |
 | `list_templates` | *(ninguno)* | Lista los 5 templates embebidos (`docs`, `file-gallery`, `landing`, `photo-wall`, `wasm-games`) con sus metadatos. |
 | `scaffold_site` | `path` *(string, req)*, `template` *(string, opc)*, `content` *(object, opc)*, `force` *(bool, opc)* | Genera `<carpeta>/site/` completo (HTML/CSS/JS, assets copiados, `content.json`, `.prompt2site.json`) y ejecuta la validación post-scaffold. |
-| `publish_site` | `path` *(string, req)*, `name` *(string, opc)*, `mode` *(`quick`\|`named`\|`ssh`, opc)*, `confirm` *(bool, opc)* | **Con `confirm: false` (u omitido):** ejecuta el escáner de secretos y arma la release congelada localmente devolviendo el resumen sin publicar (`requiresConfirmation: true`). **Con `confirm: true`:** publica el sitio en el demonio y devuelve `localUrl` y `publicUrl`. |
+| `publish_site` | `path` *(string, req)*, `name` *(string, opc)*, `mode` *(`quick`\|`named`\|`ssh`, opc)*, `confirm` *(bool, opc)*, `releaseId` *(string, req con `confirm: true`)* | **Con `confirm: false` (u omitido):** ejecuta el escáner de secretos y prepara la release en un área aparte sin modificar `current/`, devolviendo `releaseId` y `fileList` con hashes SHA-256 (`requiresConfirmation: true`). **Con `confirm: true`:** exige el `releaseId` de la revisión previa, publica exactamente esa release en el demonio y devuelve `localUrl` y `publicUrl`. |
 | `site_status` | *(ninguno)* | Devuelve el estado en vivo de todos los sitios publicados en el demonio (`GET /status`). |
 | `stop_site` | `name` *(string, opc)*, `all` *(bool, opc)* | Detiene y despublica un sitio por nombre o todos los sitios (`all: true`). |
 
@@ -59,9 +59,9 @@ Agregá el servidor stdio con el comando `prompt2site` y el argumento `mcp-serve
 
 La tool `publish_site` respeta el principio innegociable de `prompt2site`: **nada se expone a internet sin aprobación explícita del usuario**.
 
-1. El agente llama primero a `publish_site` con `confirm: false`.
+1. El agente llama primero a `publish_site` con `confirm: false`. Esto prepara la release aparte sin tocar el sitio en línea y devuelve un `releaseId` junto con los archivos y sus hashes SHA-256.
 2. Muestra al usuario la cantidad de archivos, el tamaño total, el modo de túnel y cualquier advertencia.
-3. Solo después de que el usuario confirme, el agente invoca `publish_site` con `confirm: true`.
+3. Solo después de que el usuario confirme, el agente invoca `publish_site` con `confirm: true` y el `releaseId` exacto de la revisión (la confirmación humana final depende del cliente MCP).
 
 ---
 

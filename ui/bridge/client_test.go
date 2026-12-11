@@ -1,0 +1,80 @@
+package bridge
+
+import (
+	"context"
+	"encoding/json"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// TestUINeverImportsEngineInternal verifica BA-3: ningún archivo Go dentro de
+// ui/ importa paquetes de internal/ del motor.
+func TestUINeverImportsEngineInternal(t *testing.T) {
+	uiRoot := filepath.Join("..")
+	fset := token.NewFileSet()
+	err := filepath.WalkDir(uiRoot, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(d.Name(), ".go") {
+			return err
+		}
+		f, err := parser.ParseFile(fset, p, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		for _, imp := range f.Imports {
+			path := strings.Trim(imp.Path.Value, `"`)
+			if strings.HasPrefix(path, "prompt2site/internal/") || path == "prompt2site/internal" {
+				t.Errorf("%s importa %q del motor, violando BA-3", p, path)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCallDaemonLoopbackWithToken(t *testing.T) {
+	const tok = "test-daemon-token-123"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Prompt2site-Token") != tok {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	}))
+	defer srv.Close()
+
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stateDir := t.TempDir()
+	raw, _ := json.Marshal(DaemonInfo{PID: os.Getpid(), Port: port, Token: tok})
+	if err := os.WriteFile(filepath.Join(stateDir, "daemon.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	c := &Client{StateDir: stateDir, HTTPClient: srv.Client()}
+	var out struct {
+		OK bool `json:"ok"`
+	}
+	code, err := c.CallDaemon(context.Background(), http.MethodGet, "/health", nil, &out)
+	if err != nil || code != http.StatusOK || !out.OK {
+		t.Fatalf("CallDaemon = (%d, %v, %+v), esperaba 200 ok=true", code, err, out)
+	}
+}

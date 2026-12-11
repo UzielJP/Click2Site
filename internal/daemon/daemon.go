@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -18,17 +19,25 @@ import (
 	"sync"
 	"time"
 
+	"prompt2site/internal/release"
+	"prompt2site/internal/secrets"
 	"prompt2site/internal/server"
 	"prompt2site/internal/state"
 	"prompt2site/internal/supervisor"
 	"prompt2site/internal/tunnel"
 )
 
+// Version y APIVersion permiten a la CLI y la app detectar incompatibilidades.
+var Version = "dev"
+
+const APIVersion = 1
+
 // Options configura el demonio (tests inyectan fábricas falsas).
 type Options struct {
 	TunnelFactory func(mode string) (tunnel.Tunnel, error) // nil => túneles reales
 	ProbePublic   func(ctx context.Context, url string) bool
 	SupervisorCfg supervisor.Config // cero => DefaultConfig
+	Secrets       *secrets.Store    // nil => llavero del SO (o aislado en PROMPT2SITE_DIR)
 }
 
 // Daemon es el proceso de larga vida.
@@ -40,14 +49,26 @@ type Daemon struct {
 	pid      int
 	http     *http.Server
 
-	mu    sync.Mutex
-	st    *state.File
-	sites map[string]*site
-	logs  *logStore
+	mu       sync.Mutex
+	st       *state.File
+	sites    map[string]*site
+	previews map[string]*previewInstance
+	secrets  *secrets.Store
+	logs     *logStore
 
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
+}
+
+// previewInstance representa una vista previa local sin túnel (MC-3).
+type previewInstance struct {
+	id      string
+	folder  string
+	siteDir string
+	tempDir string
+	url     string
+	srv     *server.Server
 }
 
 // site es un sitio en ejecución dentro del demonio.
@@ -59,6 +80,7 @@ type site struct {
 	srv        *server.Server
 	sup        *supervisor.Site
 	supCancel  context.CancelFunc
+	supDone    chan struct{}
 	tunCancel  context.CancelFunc
 }
 
@@ -90,12 +112,18 @@ func New(opts Options) (*Daemon, error) {
 	if cfg.CheckInterval <= 0 {
 		cfg = supervisor.DefaultConfig()
 	}
+	secStore := opts.Secrets
+	if secStore == nil {
+		secStore = secrets.OpenForStateDir(stateDir)
+	}
 	d := &Daemon{
 		opts:     opts,
 		stateDir: stateDir,
 		token:    hex.EncodeToString(buf),
 		pid:      os.Getpid(),
 		sites:    make(map[string]*site),
+		previews: make(map[string]*previewInstance),
+		secrets:  secStore,
 		logs:     newLogStore(filepath.Join(stateDir, "logs"), 500),
 	}
 	d.opts.SupervisorCfg = cfg
@@ -111,11 +139,6 @@ func (d *Daemon) Run(ctx context.Context) error {
 		return fmt.Errorf("daemon: listen: %w", err)
 	}
 	d.port = ln.Addr().(*net.TCPAddr).Port
-	if err := d.writeDaemonInfo(); err != nil {
-		ln.Close()
-		return err
-	}
-	defer d.removeDaemonInfo()
 
 	st, err := state.Load()
 	if err != nil {
@@ -135,10 +158,18 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- d.http.Serve(ln) }()
+
+	// Publicar daemon.json solo cuando el servidor HTTP ya está aceptando
+	// peticiones y reconcile() terminó (evita bloqueos en /health al arrancar).
+	if err := d.writeDaemonInfo(); err != nil {
+		ln.Close()
+		return err
+	}
+	defer d.removeDaemonInfo()
 	d.logf("daemon escuchando en 127.0.0.1:%d", d.port)
 
 	select {
-	case <-ctx.Done():
+	case <-d.ctx.Done():
 	case err := <-serveErr:
 		return fmt.Errorf("daemon: servidor HTTP: %w", err)
 	}
@@ -155,9 +186,15 @@ func (d *Daemon) Run(ctx context.Context) error {
 	return nil
 }
 
-// reconcile mata huérfanos (túneles por PID, árbol completo) y relanza los
-// sitios que estaban corriendo (PLAN.md, sección 7).
+// reconcile migra tokens heredados de state.json al llavero, mata huérfanos
+// (túneles por PID, árbol completo) y relanza los sitios que estaban corriendo.
 func (d *Daemon) reconcile() {
+	if migrated, err := secrets.MigrateStateTokens(d.st, d.secrets); err != nil {
+		d.logs.add("", "migración de secretos: "+err.Error())
+	} else if migrated > 0 {
+		d.logs.add("", fmt.Sprintf("migrados %d token(s) desde state.json al almacén seguro (%s)", migrated, d.secrets.BackendName()))
+	}
+
 	for i := range d.st.Sites {
 		s := &d.st.Sites[i]
 		if s.TunnelPID > 0 {
@@ -166,9 +203,23 @@ func (d *Daemon) reconcile() {
 			}
 			s.TunnelPID = 0
 		}
-		if s.Status != "running" {
+		if s.Status != "running" && s.Status != "waiting_keychain" {
 			continue
 		}
+		if s.Mode == "named" {
+			ref := s.TunnelTokenRef
+			if ref == "" {
+				ref = secrets.NamedTokenKey(s.Name)
+			}
+			if _, err := d.secrets.Get(ref); errors.Is(err, secrets.ErrLocked) {
+				s.Status = "waiting_keychain"
+				s.StatusReason = "el llavero del sistema está bloqueado; desbloquealo para reanudar este sitio"
+				d.logs.add(s.Name, "en espera: "+s.StatusReason)
+				continue
+			}
+		}
+		s.Status = "running"
+		s.StatusReason = ""
 		d.logs.add(s.Name, "reconciliación: relanzando sitio")
 		if err := d.startSite(*s); err != nil {
 			d.logs.add(s.Name, "reconciliación: "+err.Error())
@@ -183,6 +234,14 @@ func (d *Daemon) reconcile() {
 
 // startSite levanta servidor + túnel + supervisor para un sitio.
 func (d *Daemon) startSite(cfg state.Site) error {
+	serverCfg, err := loadSiteConfig(cfg.SiteDir)
+	if err != nil {
+		return err
+	}
+	return d.startSiteWithConfig(cfg, serverCfg)
+}
+
+func (d *Daemon) startSiteWithConfig(cfg state.Site, serverCfg server.SiteConfig) error {
 	d.mu.Lock()
 	if _, exists := d.sites[cfg.Name]; exists {
 		d.mu.Unlock()
@@ -190,7 +249,7 @@ func (d *Daemon) startSite(cfg state.Site) error {
 	}
 	d.mu.Unlock()
 
-	releaseDir := filepath.Join(d.stateDir, "releases", cfg.Name, "current")
+	releaseDir := (&release.Store{Dir: filepath.Join(d.stateDir, "releases", cfg.Name)}).ActiveDir()
 	if fi, err := os.Stat(releaseDir); err != nil || !fi.IsDir() {
 		return fmt.Errorf("no hay release para %q (volvé a publicar)", cfg.Name)
 	}
@@ -200,21 +259,37 @@ func (d *Daemon) startSite(cfg state.Site) error {
 			return err
 		}
 		cfg.Port = p
+		d.mu.Lock()
 		d.st.Upsert(cfg)
-		d.st.Save()
-	}
-	serverCfg, err := loadSiteConfig(cfg.SiteDir)
-	if err != nil {
-		return err
+		_ = d.st.Save()
+		d.mu.Unlock()
 	}
 
 	st := &site{
 		cfg:        cfg,
 		releaseDir: releaseDir,
 		serverCfg:  serverCfg,
+		supDone:    make(chan struct{}),
 	}
 	if err := st.restartServer(); err != nil {
-		return err
+		// En modos con puerto dinámico (quick/ssh), si el puerto anterior quedó
+		// ocupado o en TIME_WAIT al encender de nuevo, asignamos un puerto libre.
+		if cfg.Mode != "named" && !cfg.FixedURL {
+			if newPort, pErr := freePort(); pErr == nil {
+				cfg.Port = newPort
+				st.cfg.Port = newPort
+				d.mu.Lock()
+				d.st.Upsert(cfg)
+				_ = d.st.Save()
+				d.mu.Unlock()
+				if err2 := st.restartServer(); err2 == nil {
+					err = nil
+				}
+			}
+		}
+		if err != nil {
+			return err
+		}
 	}
 	if len(cfg.Modes) == 0 {
 		cfg.Modes = defaultModes(cfg.Mode)
@@ -265,6 +340,7 @@ func (d *Daemon) startSite(cfg state.Site) error {
 	st.supCancel = supCancel
 	d.wg.Add(1)
 	go func() {
+		defer close(st.supDone)
 		defer d.wg.Done()
 		st.sup.Run(supCtx)
 	}()
@@ -289,6 +365,7 @@ func (d *Daemon) makeStartTunnel(st *site) func(ctx context.Context, mode string
 		d.wg.Add(1)
 		go func() {
 			defer d.wg.Done()
+			defer close(events)
 			err := t.Run(tunCtx, st.cfg.Port, events)
 			if err != nil && tunCtx.Err() == nil {
 				d.logs.add(st.cfg.Name, "túnel "+mode+": "+err.Error())
@@ -308,13 +385,25 @@ func (d *Daemon) tunnelFor(st *site, mode string) (tunnel.Tunnel, error) {
 	case "quick":
 		return &tunnel.Quick{}, nil
 	case "named":
-		if st.cfg.TunnelToken == "" {
-			return nil, fmt.Errorf("named: falta el token (publicá con --tunnel-token)")
+		ref := st.cfg.TunnelTokenRef
+		if ref == "" {
+			ref = secrets.NamedTokenKey(st.cfg.Name)
+		}
+		tok, err := d.secrets.Get(ref)
+		if err != nil {
+			if errors.Is(err, secrets.ErrLocked) {
+				return nil, err
+			}
+			if st.cfg.TunnelToken != "" {
+				tok = st.cfg.TunnelToken
+			} else {
+				return nil, fmt.Errorf("named: falta el token en el almacén seguro (publicá con --token-file o --token-stdin)")
+			}
 		}
 		if st.cfg.PublicURL == "" {
 			return nil, fmt.Errorf("named: falta la URL pública (--public-url)")
 		}
-		return &tunnel.Named{Token: st.cfg.TunnelToken, PublicURL: st.cfg.PublicURL}, nil
+		return &tunnel.Named{Token: tok, PublicURL: st.cfg.PublicURL}, nil
 	case "ssh":
 		return &tunnel.SSH{}, nil
 	}
@@ -364,7 +453,9 @@ func (d *Daemon) stopSite(name string) error {
 	defer d.mu.Unlock()
 	updated := d.currentSite(name)
 	updated.Status = "stopped"
-	updated.PublicURL = ""
+	if updated.Mode != "named" && !updated.FixedURL {
+		updated.PublicURL = ""
+	}
 	updated.TunnelPID = 0
 	d.st.Upsert(updated)
 	return d.st.Save()
@@ -393,6 +484,31 @@ func (d *Daemon) stopAll() {
 	for _, name := range names {
 		d.stopRuntime(name)
 	}
+	d.stopAllPreviews()
+}
+
+func (d *Daemon) stopAllPreviews() {
+	d.mu.Lock()
+	list := make([]*previewInstance, 0, len(d.previews))
+	for id, p := range d.previews {
+		list = append(list, p)
+		delete(d.previews, id)
+	}
+	d.mu.Unlock()
+	for _, p := range list {
+		p.stop()
+	}
+}
+
+func (p *previewInstance) stop() {
+	if p.srv != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_ = p.srv.Shutdown(ctx)
+		cancel()
+	}
+	if p.tempDir != "" {
+		_ = os.RemoveAll(p.tempDir)
+	}
 }
 
 // stop detiene túnel, supervisor y servidor del sitio.
@@ -401,6 +517,12 @@ func (st *site) stop() {
 		st.supCancel()
 	}
 	st.stopTunnel()
+	if st.supDone != nil {
+		select {
+		case <-st.supDone:
+		case <-time.After(2 * time.Second):
+		}
+	}
 	st.mu.Lock()
 	srv := st.srv
 	st.srv = nil
@@ -422,30 +544,80 @@ func (st *site) stopTunnel() {
 	}
 }
 
-// restartServer reinicia el servidor local (mismo puerto, misma release).
+// restartServer reinicia el servidor local (mismo puerto, misma release)
+// esperando a que el puerto esté escuchando antes de retornar.
 func (st *site) restartServer() error {
 	st.mu.Lock()
 	old := st.srv
+	releaseDir := st.releaseDir
+	serverCfg := st.serverCfg
 	addr := fmt.Sprintf("127.0.0.1:%d", st.cfg.Port)
-	srv, err := server.New(server.Options{Root: st.releaseDir, Addr: addr, SiteConfig: st.serverCfg})
-	if err != nil {
-		st.mu.Unlock()
-		return err
-	}
-	st.srv = srv
+	st.srv = nil
 	st.mu.Unlock()
 
 	if old != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		old.Shutdown(ctx)
+		_ = old.Shutdown(ctx)
 		cancel()
 	}
+
+	srv, err := server.New(server.Options{Root: releaseDir, Addr: addr, SiteConfig: serverCfg})
+	if err != nil {
+		return err
+	}
+	if err := srv.Listen(); err != nil {
+		return err
+	}
+
+	st.mu.Lock()
+	st.srv = srv
+	st.mu.Unlock()
+
 	go func() {
 		if err := srv.Serve(); err != nil && err != http.ErrServerClosed {
 			// El supervisor reintentará vía LocalOK.
 		}
 	}()
 	return nil
+}
+
+// updateRelease aplica una nueva release sin reiniciar el túnel. Si la
+// configuración del servidor (cabeceras, SPA, cleanUrls) no cambió, cambia el
+// root en caliente sin reiniciar siquiera el servidor HTTP; si cambió, reinicia
+// solo el servidor local en el mismo puerto.
+func (st *site) updateRelease(releaseDir string, serverCfg server.SiteConfig) (bool, error) {
+	st.mu.Lock()
+	sameCfg := siteConfigsEqual(st.serverCfg, serverCfg)
+	srv := st.srv
+	if sameCfg && srv != nil {
+		if err := srv.SetRoot(releaseDir); err != nil {
+			st.mu.Unlock()
+			return false, err
+		}
+		st.releaseDir = releaseDir
+		st.mu.Unlock()
+		return false, nil
+	}
+	st.releaseDir = releaseDir
+	st.serverCfg = serverCfg
+	st.mu.Unlock()
+
+	if err := st.restartServer(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func siteConfigsEqual(a, b server.SiteConfig) bool {
+	if a.SPA != b.SPA || a.CleanURLs != b.CleanURLs || len(a.Headers) != len(b.Headers) {
+		return false
+	}
+	for k, v := range a.Headers {
+		if bv, ok := b.Headers[k]; !ok || bv != v {
+			return false
+		}
+	}
+	return true
 }
 
 // updateSite copia la URL pública nueva al estado (el llamador tiene d.mu).

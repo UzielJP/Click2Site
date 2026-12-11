@@ -140,12 +140,30 @@ func TestQuickFallbackToHTTP2(t *testing.T) {
 }
 
 func TestQuickExitWithoutURL(t *testing.T) {
-	q, _, _ := newFakeQuick(t, "exit-always")
+	q, _, events := newFakeQuick(t, "exit-always")
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	err := q.Run(ctx, 18082, nil)
+	err := q.Run(ctx, 18082, events)
 	if err == nil || !strings.Contains(err.Error(), "sin URL pública") {
 		t.Fatalf("err = %v, esperaba error de URL", err)
+	}
+	// Debe emitir EventExit inmediatamente para que el supervisor no quede colgado 60 s.
+	select {
+	case ev := <-events:
+		if ev.Type != EventExit || ev.Err == nil {
+			t.Fatalf("evento inesperado: %+v", ev)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Quick.Run falló sin emitir EventExit en el canal de eventos")
+	}
+}
+
+func TestIsCloudflareRateLimit(t *testing.T) {
+	if !isCloudflareRateLimit(fmt.Errorf("quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed")) {
+		t.Fatal("debió detectar HTTP 429 de Cloudflare")
+	}
+	if isCloudflareRateLimit(fmt.Errorf("connection refused")) {
+		t.Fatal("no debió marcar connection refused como 429")
 	}
 }
 

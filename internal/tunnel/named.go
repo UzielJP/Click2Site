@@ -9,6 +9,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync"
 )
 
 // Named expone el puerto con un túnel nombrado de Cloudflare (URL estable,
@@ -41,7 +42,7 @@ func (n *Named) Run(ctx context.Context, localPort int, events chan<- Event) err
 		return err
 	}
 	if n.Token == "" {
-		err := errors.New("named: falta el token (usá --tunnel-token)")
+		err := errors.New("named: falta el token (usá --token-file o --token-stdin)")
 		emit(events, Event{Type: EventExit, Err: err})
 		return err
 	}
@@ -67,12 +68,58 @@ func (n *Named) Run(ctx context.Context, localPort int, events chan<- Event) err
 	if err != nil {
 		return err
 	}
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
+	stderrPipe, err := cmd.StderrPipe()
+	if err != nil {
+		return err
+	}
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("no se pudo lanzar cloudflared: %w", err)
 	}
 	pid := cmd.Process.Pid
+
+	// Drenar stdout y stderr de inmediato (antes de esperar readiness) usando
+	// un buffer acotado de últimas líneas para evitar fugas de memoria y
+	// exponer diagnósticos seguros (sin el token) si cloudflared falla.
+	var (
+		stderrMu    sync.Mutex
+		stderrLines []string
+	)
+	const maxStderrLines = 16
+	drainDone := make(chan struct{})
+	go func() {
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			sc := bufio.NewScanner(stdout)
+			sc.Buffer(make([]byte, 16*1024), 256*1024)
+			for sc.Scan() {
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			sc := bufio.NewScanner(stderrPipe)
+			sc.Buffer(make([]byte, 16*1024), 256*1024)
+			for sc.Scan() {
+				line := strings.TrimSpace(sc.Text())
+				if line == "" {
+					continue
+				}
+				if n.Token != "" {
+					line = strings.ReplaceAll(line, n.Token, "[OCULTO]")
+				}
+				stderrMu.Lock()
+				if len(stderrLines) >= maxStderrLines {
+					stderrLines = append(stderrLines[1:], line)
+				} else {
+					stderrLines = append(stderrLines, line)
+				}
+				stderrMu.Unlock()
+			}
+		}()
+		wg.Wait()
+		close(drainDone)
+	}()
 
 	stopWatch := make(chan struct{})
 	go func() {
@@ -90,18 +137,18 @@ func (n *Named) Run(ctx context.Context, localPort int, events chan<- Event) err
 		emit(events, Event{Type: EventReady, URL: n.PublicURL, PID: pid})
 	}
 
-	// Drenar stdout para que el proceso no se bloquee al llenar el pipe.
-	drainDone := make(chan struct{})
-	go func() {
-		defer close(drainDone)
-		scanner := bufio.NewScanner(stdout)
-		for scanner.Scan() {
-		}
-	}()
-
 	waitErr := cmd.Wait()
 	close(stopWatch)
 	<-drainDone
+
+	if waitErr != nil && ctx.Err() == nil {
+		stderrMu.Lock()
+		tail := strings.Join(stderrLines, " | ")
+		stderrMu.Unlock()
+		if tail != "" {
+			waitErr = fmt.Errorf("%w (%s)", waitErr, tail)
+		}
+	}
 	emit(events, Event{Type: EventExit, Err: waitErr, PID: pid})
 	if ctx.Err() != nil {
 		return ctx.Err()

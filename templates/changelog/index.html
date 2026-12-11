@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Novedades</title>
+  <link rel="stylesheet" href="reset.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div>
+      <h1 id="site-title">Novedades</h1>
+      <p id="site-description" class="subtitle"></p>
+    </div>
+    <button id="theme-toggle" class="btn" type="button">🌙 Oscuro</button>
+  </header>
+
+  <section class="filters">
+    <input id="search-box" type="search" placeholder="Buscar entradas..." aria-label="Buscar entradas">
+    <div id="tag-bar" class="tag-bar" aria-label="Filtrar por etiqueta"></div>
+  </section>
+
+  <main id="feed" class="feed"></main>
+
+  <article id="detail-view" class="detail-view" hidden>
+    <button id="btn-back" class="btn" type="button">← Volver al listado</button>
+    <div id="detail-meta" class="entry-meta"></div>
+    <div id="detail-body" class="entry-body"></div>
+    <nav class="entry-nav">
+      <button id="btn-prev-entry" class="btn" type="button">← Anterior</button>
+      <button id="btn-next-entry" class="btn" type="button">Siguiente →</button>
+    </nav>
+  </article>
+
+  <script src="utils.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

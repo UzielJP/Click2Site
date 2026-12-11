@@ -1,0 +1,1941 @@
+(function () {
+  const token = window.__P2S_UI_TOKEN__ || '';
+  let i18n = {};
+  let templates = [];
+  let showAllTemplates = false;
+  let selectedTemplate = 'audio-player';
+  let suggestedTemplate = '';
+  let currentFolder = '';
+  let currentMode = 'quick';
+  let currentMaxFileSize = '';
+  let currentPreviewId = '';
+  let currentPreviewUrl = '';
+  let preparedReleaseId = '';
+  let preparedHasSqlite = false;
+  let preparedSecretsBlocked = false;
+  let preparedFindings = [];
+  let lastPublishedUrl = '';
+  let lastPublishedMode = 'quick';
+  let knownUrls = {};
+  let currentStep = 1;
+  let modalResolve = null;
+  let toastTimer = null;
+  let appVersion = '1.0.0';
+
+  // Estado estricto de validación por paso (nunca permitir saltear ni marcar ✓ en falso).
+  let step1Valid = false;
+  let step2Valid = false;
+  let step3Valid = false;
+  let step4Valid = false;
+  let hadPreExistingSite = false;
+  let hasSiteDir = false;
+  let generatedInSession = false;
+  let generatedSignature = '';
+  let initialDesignSignature = '';
+  let daemonRunning = false;
+  let lastKnownOnlineCount = 0;
+  let pickingFolder = false;
+  let isInspecting = false;
+  let isScaffolding = false;
+  let isPreparing = false;
+  let isPublishing = false;
+
+  const SIZE_LADDER = ['256MiB', '512MiB', '1GiB', '2GiB'];
+  function nextMaxSize(cur) {
+    const idx = SIZE_LADDER.indexOf(cur || '');
+    if (idx === -1) return SIZE_LADDER[0];
+    return idx + 1 < SIZE_LADDER.length ? SIZE_LADDER[idx + 1] : '';
+  }
+  function friendlySizeLabel(code) {
+    return String(code || '').replace('MiB', ' MiB').replace('GiB', ' GiB');
+  }
+
+  // Latido (heartbeat) para que el proceso de escritorio sepa que la ventana sigue abierta.
+  function startHeartbeat() {
+    const ping = () => fetch('/healthz?hb=1', { cache: 'no-store' }).catch(() => {});
+    ping();
+    setInterval(ping, 3500);
+  }
+
+  // Los 6 estilos principales de la Pág. 7 del PDF (con nombres amigables en español).
+  const FEATURED_ORDER = ['audio-player', 'photo-wall', 'docs', 'landing', 'file-gallery', 'static'];
+  const FRIENDLY_NAMES = {
+    'audio-player': { title: 'Reproductor de música', sub: 'Canciones y podcasts', sample: 'Tema 01 · 3:42' },
+    'photo-wall':   { title: 'Galería de fotos', sub: 'Álbumes e imágenes', sample: 'Álbum listo para ver' },
+    'docs':         { title: 'Documentos', sub: 'Manuales y notas', sample: 'Índice navegable' },
+    'landing':      { title: 'Página de presentación', sub: 'Tu proyecto o negocio', sample: 'Portada lista' },
+    'file-gallery': { title: 'Lista de archivos', sub: 'Para cualquier cosa', sample: 'Descargas ordenadas' },
+    'static':       { title: 'Mi web ya hecha', sub: 'Se publica tal cual', sample: 'index.html directo' }
+  };
+
+  function t(path, fallback) {
+    const parts = path.split('.');
+    let cur = i18n;
+    for (const p of parts) {
+      if (cur && Object.prototype.hasOwnProperty.call(cur, p)) cur = cur[p];
+      else return fallback || path;
+    }
+    return typeof cur === 'string' ? cur : (fallback || path);
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function cleanPathInput(raw) {
+    let s = String(raw || '').trim();
+    while (s.length >= 2 && ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))) {
+      s = s.slice(1, -1).trim();
+    }
+    return s;
+  }
+
+  function slugifySiteName(raw) {
+    const base = String(raw || 'mi-sitio')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40);
+    return base || 'mi-sitio';
+  }
+
+  function formatBytes(b) {
+    const n = Number(b) || 0;
+    if (n < 1024) return n + ' B';
+    const units = ['KB', 'MB', 'GB'];
+    let v = n / 1024, i = 0;
+    while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+    return (v >= 10 ? Math.round(v) : v.toFixed(1)) + ' ' + units[i];
+  }
+
+  function friendlyTplTitle(name) {
+    if (FRIENDLY_NAMES[name]) return FRIENDLY_NAMES[name].title;
+    const found = templates.find((x) => x.name === name);
+    return (found && found.displayName) || name || 'Estilo';
+  }
+
+  function friendlyTplSub(tpl) {
+    if (FRIENDLY_NAMES[tpl.name]) return FRIENDLY_NAMES[tpl.name].sub;
+    return tpl.description || '';
+  }
+
+  function extractErrMsg(data, fallback) {
+    if (!data) return fallback;
+    if (typeof data.error === 'string' && data.error) return data.error;
+    if (data.error && typeof data.error.message === 'string' && data.error.message) return data.error.message;
+    if (typeof data.message === 'string' && data.message) return data.message;
+    return fallback;
+  }
+
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+  }
+
+  function showAlert(msg) {
+    const el = document.getElementById('global-alert');
+    if (!msg) { el.classList.add('hidden'); el.textContent = ''; return; }
+    el.textContent = msg;
+    el.classList.remove('hidden');
+  }
+
+  window.addEventListener('unhandledrejection', (e) => {
+    const msg = (e.reason && e.reason.message) || String(e.reason || 'Error inesperado');
+    showAlert('Error local: ' + msg);
+  });
+
+  // api() nunca cuelga indefinidamente: siempre aplica AbortController y devuelve objeto estructurado.
+  async function api(method, path, body, timeoutMs) {
+    const ctrl = new AbortController();
+    const limit = timeoutMs || 35000;
+    const timer = setTimeout(() => ctrl.abort(), limit);
+    try {
+      const opts = { method: method, headers: { 'X-UI-Token': token }, signal: ctrl.signal };
+      if (body !== undefined) {
+        opts.headers['Content-Type'] = 'application/json';
+        opts.body = JSON.stringify(body);
+      }
+      const resp = await fetch(path, opts);
+      const data = await resp.json().catch(() => ({}));
+      return { status: resp.status, ok: resp.ok, data: data };
+    } catch (err) {
+      const msg = (err && err.name === 'AbortError')
+        ? 'La operación tardó demasiado y se canceló. Volvé a intentarlo.'
+        : 'No pudimos comunicarnos con el programa local. Si cerraste la app, volvé a abrirla.';
+      return { status: 0, ok: false, data: { error: msg } };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function openModal(opts) {
+    return new Promise((resolve) => {
+      const bd = document.getElementById('modal-backdrop');
+      const dlg = document.getElementById('modal-dialog');
+      const bodyEl = document.getElementById('modal-body');
+      dlg.classList.toggle('wide', Boolean(opts.wide));
+      document.getElementById('modal-title').textContent = opts.title || 'Confirmación';
+      bodyEl.innerHTML = opts.html || '';
+
+      const confirmBtn = document.getElementById('modal-confirm');
+      const cancelBtn = document.getElementById('modal-cancel');
+      if (opts.hideConfirm) {
+        confirmBtn.classList.add('hidden');
+      } else {
+        confirmBtn.classList.remove('hidden');
+        confirmBtn.textContent = opts.confirmLabel || 'Confirmar';
+        confirmBtn.className = 'pill-btn ' + (opts.variant || 'blue');
+      }
+      cancelBtn.textContent = opts.cancelLabel || t('common.cancel', 'Cancelar');
+      bd.classList.remove('hidden');
+
+      modalResolve = (val) => {
+        bd.classList.add('hidden');
+        dlg.classList.remove('wide');
+        modalResolve = null;
+        resolve(val);
+      };
+      confirmBtn.onclick = () => modalResolve && modalResolve(true);
+      cancelBtn.onclick = () => modalResolve && modalResolve(false);
+      if (typeof opts.onOpen === 'function') {
+        opts.onOpen(bodyEl, () => modalResolve && modalResolve(false));
+      }
+      (opts.hideConfirm ? cancelBtn : confirmBtn).focus();
+    });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && modalResolve) modalResolve(false);
+  });
+
+  function applyI18n() {
+    document.querySelectorAll('[data-i18n]').forEach((el) => {
+      const val = t(el.getAttribute('data-i18n'), '');
+      if (val) el.textContent = val;
+    });
+  }
+
+  /* ================= NAVEGACIÓN Y VALIDACIÓN ESTRICTA DE PASOS ================= */
+  function isStepDone(n) {
+    if (n === 1) return step1Valid;
+    if (n === 2) return step1Valid && step2Valid;
+    if (n === 3) return step1Valid && step2Valid && step3Valid;
+    if (n === 4) return step4Valid;
+    return false;
+  }
+
+  function canAccessStep(n) {
+    if (n === 1) return true;
+    if (n === 2) return step1Valid;
+    if (n === 3) return step1Valid && step2Valid;
+    if (n === 4) return step4Valid;
+    return false;
+  }
+
+  function syncStepper() {
+    document.getElementById('stepper-counter').textContent = 'Paso ' + currentStep + ' de 4';
+    document.querySelectorAll('.stepper-node').forEach((node) => {
+      const n = Number(node.getAttribute('data-step'));
+      const isActive = n === currentStep;
+      const isDone = !isActive && isStepDone(n);
+      const allowed = canAccessStep(n);
+      node.classList.toggle('active', isActive);
+      node.classList.toggle('done', isDone);
+      const btn = node.querySelector('.stepper-btn');
+      if (btn) {
+        btn.disabled = !allowed && !isActive;
+        btn.style.opacity = (allowed || isActive) ? '1' : '0.52';
+        btn.style.cursor = (allowed || isActive) ? 'pointer' : 'not-allowed';
+      }
+      const orb = node.querySelector('.step-orb');
+      if (orb) orb.textContent = isDone ? '✓' : String(n);
+    });
+  }
+
+  function showScreen(name) {
+    const isWizard = name === 'wizard';
+    document.getElementById('view-home').classList.toggle('hidden', name !== 'home');
+    document.getElementById('view-wizard').classList.toggle('hidden', !isWizard);
+    document.getElementById('view-sites').classList.toggle('hidden', name !== 'sites');
+    document.getElementById('view-help').classList.toggle('hidden', name !== 'help');
+
+    const activeTab = isWizard ? 'home' : name;
+    document.querySelectorAll('.aero-tab').forEach((btn) => {
+      const isAct = btn.getAttribute('data-tab') === activeTab;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-selected', String(isAct));
+    });
+    showAlert('');
+    if (name === 'sites') { loadSites(); loadDaemonStatus(); }
+    if (isWizard) syncStepper();
+  }
+
+  function goToStep(step) {
+    if (!canAccessStep(step)) {
+      if (step === 2) showAlert('Primero elegí y analizá una carpeta con archivos.');
+      else if (step === 3) showAlert('Primero elegí el estilo y tocá «Siguiente: revisar ›».');
+      syncStepper();
+      return false;
+    }
+    currentStep = step;
+    for (let i = 1; i <= 4; i++) {
+      document.getElementById('wizard-step-' + i).classList.toggle('hidden', i !== step);
+    }
+    syncStepper();
+    showAlert('');
+    return true;
+  }
+
+  function getDesignSignature() {
+    return [
+      currentFolder,
+      selectedTemplate,
+      currentMaxFileSize,
+      document.getElementById('site-title-input').value.trim(),
+      document.getElementById('site-desc-input').value.trim(),
+      getSelectedSiteTheme()
+    ].join('|');
+  }
+
+  function invalidateFromStep2() {
+    step2Valid = false;
+    step3Valid = false;
+    step4Valid = false;
+    preparedReleaseId = '';
+    syncStepper();
+    updatePublishButtonState();
+  }
+
+  function resetWizardToEmpty() {
+    currentFolder = '';
+    currentMaxFileSize = '';
+    preparedReleaseId = '';
+    preparedHasSqlite = false;
+    preparedSecretsBlocked = false;
+    preparedFindings = [];
+    lastPublishedUrl = '';
+    step1Valid = false;
+    step2Valid = false;
+    step3Valid = false;
+    step4Valid = false;
+    hadPreExistingSite = false;
+    hasSiteDir = false;
+    generatedInSession = false;
+    generatedSignature = '';
+    initialDesignSignature = '';
+    const pubBox = document.getElementById('publish-progress-box');
+    if (pubBox) pubBox.classList.add('hidden');
+    const pubDone = document.getElementById('pub-done-notice');
+    if (pubDone) pubDone.classList.add('hidden');
+
+    document.getElementById('folder-input').value = '';
+    document.getElementById('dropzone-folder-name').textContent = t('step1.dropEmpty');
+    const pickBtn = document.getElementById('btn-pick-folder');
+    pickBtn.textContent = t('step1.pickBtn');
+    pickBtn.className = 'pill-btn blue';
+    document.getElementById('found-empty').classList.remove('hidden');
+    document.getElementById('inspect-summary').classList.add('hidden');
+    document.getElementById('folder-warnings').innerHTML = '';
+    document.getElementById('btn-step1-next').disabled = true;
+    document.getElementById('step1-footer-note').textContent = t('step1.footerNote');
+    document.getElementById('mini-preview-iframe').classList.add('hidden');
+    document.getElementById('mini-preview-iframe').src = 'about:blank';
+    document.getElementById('mini-preview-inner').classList.remove('hidden');
+    goToStep(1);
+  }
+
+  /* ================= MOTOR, DEMONIO LOCAL & CHEQUEO INICIAL ================= */
+  function syncDaemonUI(running, ver) {
+    daemonRunning = Boolean(running);
+    const badge = document.getElementById('home-engine-badge');
+    const heading = document.getElementById('daemon-status-heading');
+    const desc = document.getElementById('daemon-status-desc');
+    const toggleBtn = document.getElementById('daemon-toggle-btn');
+
+    if (daemonRunning) {
+      const v = ver || appVersion;
+      if (badge) {
+        badge.textContent = 'Demonio activo (v' + v + ')';
+        badge.classList.remove('err');
+      }
+      if (heading) heading.textContent = 'Demonio local: activo (v' + v + ')';
+      if (desc) desc.textContent = 'Mantiene tus páginas activas en segundo plano aunque cierres esta ventana.';
+      if (toggleBtn) {
+        toggleBtn.textContent = 'Detener';
+        toggleBtn.className = 'pill-btn silver sm';
+      }
+    } else {
+      if (badge) {
+        badge.textContent = 'Demonio apagado';
+        badge.classList.add('err');
+      }
+      if (heading) heading.textContent = 'Demonio local: apagado';
+      if (desc) desc.textContent = 'Encendelo para mantener sitios publicados o usar vistas previas.';
+      if (toggleBtn) {
+        toggleBtn.textContent = 'Encender';
+        toggleBtn.className = 'pill-btn blue sm';
+      }
+    }
+  }
+
+  async function loadDaemonStatus() {
+    const { ok, data } = await api('GET', '/api/daemon/status', undefined, 8000);
+    if (ok && data && data.running) {
+      syncDaemonUI(true, data.version);
+    } else {
+      syncDaemonUI(false, '');
+    }
+  }
+
+  async function toggleDaemon() {
+    const btn = document.getElementById('daemon-toggle-btn');
+    if (!btn) return;
+    if (daemonRunning) {
+      const msg = lastKnownOnlineCount > 0
+        ? '<p>Tenés <strong>' + lastKnownOnlineCount + (lastKnownOnlineCount === 1 ? ' sitio en línea' : ' sitios en línea') + '</strong>. Si detenés el demonio local, dejarán de verse hasta que lo vuelvas a encender.</p>'
+        : '<p>Al detener el demonio local no quedarán procesos en segundo plano. Podés volver a encenderlo cuando quieras.</p>';
+      const ok = await openModal({
+        title: '¿Detener el demonio local?',
+        html: msg,
+        confirmLabel: 'Sí, detener',
+        cancelLabel: 'Mantener activo',
+        variant: 'red'
+      });
+      if (!ok) return;
+      btn.disabled = true;
+      btn.textContent = 'Deteniendo...';
+      try {
+        await api('POST', '/api/daemon/stop', {}, 12000);
+        syncDaemonUI(false, '');
+        showToast('Demonio local detenido');
+        loadSites();
+      } finally {
+        btn.disabled = false;
+      }
+    } else {
+      btn.disabled = true;
+      btn.textContent = 'Encendiendo...';
+      try {
+        const { ok, data } = await api('POST', '/api/daemon/start', {}, 25000);
+        if (!ok || (data && !data.running)) {
+          showAlert(extractErrMsg(data, 'No se pudo iniciar el demonio local.'));
+          syncDaemonUI(false, '');
+        } else {
+          syncDaemonUI(true, data.version);
+          showToast('Demonio local activo');
+          loadSites();
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    }
+  }
+
+  async function loadBootstrap() {
+    const { ok, data } = await api('GET', '/api/bootstrap', undefined, 25000);
+    appVersion = (data && data.uiVersion) || '1.0.0';
+    if (ok && data.engine && data.engine.ok) {
+      syncDaemonUI(true, data.engine.version || appVersion);
+    } else {
+      syncDaemonUI(false, '');
+      showAlert(extractErrMsg(data && data.engine ? data.engine : data, 'No pudimos conectar con el motor local.'));
+    }
+    const autoOn = Boolean(data && data.autostart);
+    document.getElementById('autostart-toggle').checked = autoOn;
+    document.getElementById('autostart-status-heading').textContent = 'Arranque automático: ' + (autoOn ? 'prendido' : 'apagado');
+    document.getElementById('help-version-meta').textContent = 'Click2Site v' + appVersion + ' · Solo escucha en 127.0.0.1';
+  }
+
+  async function loadDoctor() {
+    const list = document.getElementById('prep-list');
+    const { ok, data } = await api('GET', '/api/doctor', undefined, 20000);
+    if (!ok) {
+      list.innerHTML = '<div class="prep-row danger"><span class="status-orb err">✕</span><div class="prep-row-body">' +
+        esc(extractErrMsg(data, 'No se pudo comprobar el estado del equipo.')) + '</div></div>';
+      return;
+    }
+    const checks = data.checks || [];
+    list.innerHTML = '';
+
+    const rowMain = document.createElement('div');
+    rowMain.className = 'prep-row';
+    rowMain.innerHTML = '<span class="status-orb ok">✓</span><div class="prep-row-body">' + esc(t('step1.engineOk')) + '</div>';
+    list.appendChild(rowMain);
+
+    const cfCheck = checks.find((c) => (c.name || '').toLowerCase() === 'cloudflared');
+    if (cfCheck && (cfCheck.status || '').toLowerCase() !== 'ok') {
+      const rowCf = document.createElement('div');
+      rowCf.className = 'prep-row';
+      rowCf.innerHTML =
+        '<span class="status-orb warn">!</span>' +
+        '<div class="prep-row-body">' + esc(t('step1.cfMissing')) + '</div>' +
+        '<button id="btn-install-cf" class="pill-btn blue sm" type="button">' + esc(t('step1.cfInstallBtn')) + '</button>';
+      list.appendChild(rowCf);
+      document.getElementById('btn-install-cf').onclick = runDoctorFix;
+    } else {
+      const rowOk = document.createElement('div');
+      rowOk.className = 'prep-row';
+      rowOk.innerHTML = '<span class="status-orb ok">✓</span><div class="prep-row-body">' + esc(t('step1.cfOk')) + '</div>';
+      list.appendChild(rowOk);
+    }
+  }
+
+  async function runDoctorFix() {
+    const ok = await openModal({
+      title: '¿Instalar herramienta de enlaces?',
+      html: '<p>Se va a descargar <strong>cloudflared</strong> desde el repositorio oficial en <code>github.com/cloudflare/cloudflared</code> y verificar su huella SHA-256 antes de usarlo.</p>',
+      confirmLabel: 'Sí, instalar',
+      cancelLabel: 'Ahora no',
+      variant: 'blue'
+    });
+    if (!ok) return;
+    const streamEl = document.getElementById('doctor-stream');
+    streamEl.classList.remove('hidden');
+    streamEl.textContent = 'Descargando y verificando...\n';
+    const { ok: fixOk, data } = await api('POST', '/api/doctor/fix', { confirm: true }, 120000);
+    if (!fixOk) {
+      streamEl.textContent = extractErrMsg(data, 'No se pudo descargar la herramienta.');
+      showAlert(extractErrMsg(data, 'No se pudo descargar cloudflared.'));
+      return;
+    }
+    const lines = (data.events || []).map((ev) => '[' + (ev.step || 'fix') + '] ' + (ev.message || ''));
+    streamEl.textContent = lines.join('\n') || 'Instalación finalizada.';
+    await loadDoctor();
+    showToast('Herramienta instalada');
+  }
+
+  /* ================= PASO 1: INSPECCIÓN DE CARPETA ================= */
+  function buildHumanSummary(ins) {
+    const ft = ins.fileTypes || {};
+    const comicN = (ft['.cbr'] || 0) + (ft['.cbz'] || 0);
+    const audioN = (ft['.mp3'] || 0) + (ft['.wav'] || 0) + (ft['.ogg'] || 0) + (ft['.flac'] || 0) + (ft['.m4a'] || 0);
+    const videoN = (ft['.mp4'] || 0) + (ft['.webm'] || 0) + (ft['.mkv'] || 0) + (ft['.mov'] || 0);
+    const imgN = (ft['.jpg'] || 0) + (ft['.jpeg'] || 0) + (ft['.png'] || 0) + (ft['.webp'] || 0) + (ft['.gif'] || 0);
+    const docN = (ft['.md'] || 0) + (ft['.txt'] || 0) + (ft['.pdf'] || 0) + (ft['.docx'] || 0) + (ft['.epub'] || 0);
+    const parts = [];
+    if (comicN) parts.push(comicN + (comicN === 1 ? ' cómic (.cbr/.cbz)' : ' cómics (.cbr/.cbz)'));
+    if (audioN) parts.push(audioN + (audioN === 1 ? ' canción' : ' canciones'));
+    if (videoN) parts.push(videoN + (videoN === 1 ? ' video' : ' videos'));
+    if (imgN) parts.push(imgN + (imgN === 1 ? ' imagen' : ' imágenes'));
+    if (docN) parts.push(docN + (docN === 1 ? ' documento' : ' documentos'));
+    const rest = Math.max(0, (ins.fileCount || 0) - comicN - audioN - videoN - imgN - docN);
+    if (rest && parts.length) parts.push(rest + (rest === 1 ? ' archivo más' : ' archivos más'));
+    if (!parts.length) return (ins.fileCount || 0) + ' archivos encontrados (' + formatBytes(ins.totalBytes || 0) + ').';
+    return parts.join(', ') + '.';
+  }
+
+  async function inspectFolder(rawFolder, opts) {
+    const folder = cleanPathInput(rawFolder);
+    if (!folder) {
+      showAlert('Elegí una carpeta con «Buscar carpeta...» o pegá una ruta válida.');
+      return false;
+    }
+    if (isInspecting) return false;
+    isInspecting = true;
+
+    const prevFolder = currentFolder;
+    const requestedMax = (opts && opts.maxFileSize !== undefined)
+      ? opts.maxFileSize
+      : (prevFolder === folder ? currentMaxFileSize : '');
+
+    // Invalidar cualquier estado previo antes de verificar la nueva carpeta.
+    currentFolder = '';
+    step1Valid = false;
+    step2Valid = false;
+    step3Valid = false;
+    step4Valid = false;
+    hadPreExistingSite = false;
+    hasSiteDir = false;
+    generatedInSession = false;
+    generatedSignature = '';
+    initialDesignSignature = '';
+    preparedReleaseId = '';
+    currentMaxFileSize = requestedMax;
+    document.getElementById('btn-step1-next').disabled = true;
+    syncStepper();
+
+    const inputEl = document.getElementById('folder-input');
+    const analyzeBtn = document.getElementById('btn-inspect-folder');
+    inputEl.value = folder;
+    showAlert('');
+    analyzeBtn.disabled = true;
+    analyzeBtn.textContent = 'Analizando...';
+
+    try {
+      const { ok, data } = await api('POST', '/api/folder/inspect', {
+        folder: folder,
+        maxFileSize: currentMaxFileSize
+      }, 45000);
+      if (!ok || data.error) {
+        const errMsg = extractErrMsg(data, 'No pudimos leer esa carpeta. Revisá que la ruta exista.');
+        document.getElementById('found-empty').classList.add('hidden');
+        document.getElementById('inspect-summary').classList.add('hidden');
+        const warnBox = document.getElementById('folder-warnings');
+        warnBox.innerHTML = '';
+
+        // Si TODOS los archivos superan el límite actual (ej. un cómic .cbr de 107 MB),
+        // ofrecemos un botón directo para subir el límite sin bloquear al usuario.
+        if (/superan el límite de tamaño/i.test(errMsg)) {
+          currentFolder = folder;
+          const nextLim = nextMaxSize(currentMaxFileSize);
+          const d = document.createElement('div');
+          d.className = 'aero-callout-yellow';
+          d.innerHTML =
+            '<strong>Archivos grandes detectados</strong><div style="margin-top:4px">' + esc(errMsg) + '</div>' +
+            (nextLim
+              ? '<div style="margin-top:10px"><button id="btn-step1-raise-size" class="pill-btn blue sm" type="button">Incluir archivos grandes (hasta ' + esc(friendlySizeLabel(nextLim)) + ')</button></div>'
+              : '');
+          warnBox.appendChild(d);
+          if (nextLim) {
+            document.getElementById('btn-step1-raise-size').onclick = () => {
+              inspectFolder(folder, { maxFileSize: nextLim });
+            };
+          }
+          document.getElementById('step1-footer-note').textContent = 'Subí el límite de tamaño para incluir archivos grandes.';
+          return false;
+        }
+
+        showAlert(errMsg);
+        document.getElementById('found-empty').classList.remove('hidden');
+        document.getElementById('step1-footer-note').textContent = 'Elegí una carpeta válida para continuar.';
+        return false;
+      }
+
+      const ins = data.inspect || {};
+      const fileCount = ins.fileCount || 0;
+      const totalBytes = ins.totalBytes || 0;
+      const baseName = folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || folder;
+
+      currentFolder = folder;
+      hasSiteDir = Boolean(data.hasSiteDir);
+      hadPreExistingSite = Boolean(data.hasExistingSite);
+
+      document.getElementById('dropzone-folder-name').textContent = baseName;
+      const pickBtn = document.getElementById('btn-pick-folder');
+      pickBtn.textContent = t('step1.changeBtn', 'Elegir otra');
+      pickBtn.className = 'pill-btn silver';
+
+      document.getElementById('found-empty').classList.add('hidden');
+      document.getElementById('inspect-summary').classList.remove('hidden');
+      document.getElementById('ins-path').textContent = folder;
+      document.getElementById('ins-human-summary').textContent = buildHumanSummary(ins);
+
+      const extSummary = Object.keys(ins.fileTypes || {}).slice(0, 6)
+        .map((ext) => ext.replace(/^\./, '') + ' ×' + ins.fileTypes[ext]).join(' · ');
+      const limTag = currentMaxFileSize ? ' · límite ' + friendlySizeLabel(currentMaxFileSize) : '';
+      document.getElementById('ins-meta-line').textContent =
+        fileCount + ' archivos · ' + formatBytes(totalBytes) + (extSummary ? ' · ' + extSummary : '') + limTag;
+
+      suggestedTemplate = ins.suggestedTemplate || 'file-gallery';
+      selectedTemplate = suggestedTemplate;
+      document.getElementById('ins-rec-title').textContent = 'Te recomendamos el estilo «' + friendlyTplTitle(suggestedTemplate) + '».';
+      document.getElementById('ins-reason').textContent = ins.reason || '';
+
+      const warnBox = document.getElementById('folder-warnings');
+      warnBox.innerHTML = '';
+      (data.uiWarnings || []).forEach((w) => {
+        const d = document.createElement('div');
+        d.className = 'aero-callout-yellow';
+        d.textContent = w;
+        warnBox.appendChild(d);
+      });
+
+      const excludedList = ins.excluded || [];
+      if (excludedList.length > 0) {
+        const nextLim = nextMaxSize(currentMaxFileSize);
+        const exBox = document.createElement('div');
+        exBox.className = 'aero-callout-yellow';
+        exBox.innerHTML =
+          '<strong>' + excludedList.length + (excludedList.length === 1 ? ' archivo grande quedó afuera: ' : ' archivos grandes quedaron afuera: ') + '</strong>' +
+          esc(excludedList.slice(0, 3).join(', ')) + (excludedList.length > 3 ? ' y ' + (excludedList.length - 3) + ' más' : '') +
+          (nextLim
+            ? '<div style="margin-top:8px"><button id="btn-step1-raise-size" class="pill-btn blue sm" type="button">Incluir archivos grandes (hasta ' + esc(friendlySizeLabel(nextLim)) + ')</button></div>'
+            : '');
+        warnBox.appendChild(exBox);
+        if (nextLim) {
+          document.getElementById('btn-step1-raise-size').onclick = () => {
+            inspectFolder(folder, { maxFileSize: nextLim });
+          };
+        }
+      }
+
+      const title = (ins.content && ins.content.title) || baseName;
+      const desc = (ins.content && ins.content.description) || '';
+      document.getElementById('site-title-input').value = title;
+      document.getElementById('site-desc-input').value = desc;
+      document.getElementById('publish-name-input').value = slugifySiteName(title);
+
+      document.getElementById('existing-site-box').classList.toggle('hidden', !hadPreExistingSite);
+      document.getElementById('update-diff-box').classList.add('hidden');
+
+      // Reiniciar la vista previa anterior al cambiar de carpeta.
+      document.getElementById('mini-preview-iframe').classList.add('hidden');
+      document.getElementById('mini-preview-iframe').src = 'about:blank';
+      document.getElementById('mini-preview-inner').classList.remove('hidden');
+
+      step1Valid = fileCount > 0;
+      initialDesignSignature = getDesignSignature();
+      document.getElementById('btn-step1-next').disabled = !step1Valid;
+      document.getElementById('step1-footer-note').textContent = step1Valid
+        ? 'Carpeta elegida · tus archivos no se tocan.'
+        : 'La carpeta está vacía: elegí una carpeta que tenga archivos.';
+
+      renderTemplates();
+      updateMiniPreview();
+      syncStepper();
+      return step1Valid;
+    } finally {
+      isInspecting = false;
+      analyzeBtn.disabled = false;
+      analyzeBtn.textContent = t('step1.inspectBtn', 'Analizar');
+    }
+  }
+
+  /* ================= PASO 2: ESTILO Y VISTA PREVIA ================= */
+  function renderTemplates() {
+    const grid = document.getElementById('template-grid');
+    grid.innerHTML = '';
+
+    let list = [];
+    if (showAllTemplates) {
+      list = [...templates].sort((a, b) => {
+        if (a.name === suggestedTemplate) return -1;
+        if (b.name === suggestedTemplate) return 1;
+        return a.name.localeCompare(b.name);
+      });
+    } else {
+      const wanted = new Set(FEATURED_ORDER);
+      if (suggestedTemplate) wanted.add(suggestedTemplate);
+      if (selectedTemplate) wanted.add(selectedTemplate);
+      list = templates.filter((tpl) => wanted.has(tpl.name));
+      list.sort((a, b) => {
+        if (a.name === suggestedTemplate) return -1;
+        if (b.name === suggestedTemplate) return 1;
+        const ia = FEATURED_ORDER.indexOf(a.name);
+        const ib = FEATURED_ORDER.indexOf(b.name);
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+      });
+    }
+
+    list.forEach((tpl) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const isSel = tpl.name === selectedTemplate;
+      btn.className = 'style-card' + (isSel ? ' selected' : '');
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', String(isSel));
+      btn.innerHTML =
+        '<div class="style-thumb" aria-hidden="true"></div>' +
+        '<span class="style-title">' + esc(friendlyTplTitle(tpl.name)) + '</span>' +
+        '<span class="style-sub">' + esc(friendlyTplSub(tpl)) + '</span>' +
+        (tpl.name === suggestedTemplate ? '<span class="style-rec-tag">★ Sugerida</span>' : '');
+      btn.onclick = () => {
+        if (selectedTemplate !== tpl.name) {
+          selectedTemplate = tpl.name;
+          invalidateFromStep2();
+          renderTemplates();
+          updateMiniPreview();
+        }
+      };
+      grid.appendChild(btn);
+    });
+
+    const toggleBtn = document.getElementById('btn-toggle-all-templates');
+    toggleBtn.textContent = showAllTemplates ? t('step2.showLessBtn') : 'Ver todos los estilos (' + templates.length + ')';
+    document.getElementById('step2-footer-note').textContent = 'Elegiste: ' + friendlyTplTitle(selectedTemplate);
+  }
+
+  function updateMiniPreview() {
+    const title = document.getElementById('site-title-input').value.trim() || 'Mi sitio';
+    document.getElementById('mini-preview-title').textContent = title;
+    const sample = (FRIENDLY_NAMES[selectedTemplate] && FRIENDLY_NAMES[selectedTemplate].sample) || friendlyTplTitle(selectedTemplate);
+    document.getElementById('mini-preview-sample').textContent = sample;
+    document.getElementById('step2-footer-note').textContent = 'Elegiste: ' + friendlyTplTitle(selectedTemplate);
+  }
+
+  function getSelectedSiteTheme() {
+    const checked = document.querySelector('input[name="site-theme"]:checked');
+    return checked ? checked.value : 'auto';
+  }
+
+  async function runScaffold(mode) {
+    if (!step1Valid || !currentFolder) {
+      showAlert('Primero elegí y analizá una carpeta válida.');
+      return false;
+    }
+    if (isScaffolding) return false;
+    isScaffolding = true;
+    showAlert('');
+    const st = document.getElementById('scaffold-status');
+    st.textContent = 'Preparando diseño y páginas...';
+
+    try {
+      const payload = {
+        folder: currentFolder,
+        template: selectedTemplate,
+        title: document.getElementById('site-title-input').value.trim(),
+        description: document.getElementById('site-desc-input').value.trim(),
+        theme: getSelectedSiteTheme(),
+        maxFileSize: currentMaxFileSize,
+        mode: mode
+      };
+      let { ok, data } = await api('POST', '/api/scaffold', payload, 190000);
+
+      // Nunca mostrar al usuario el error técnico de CLI "site/ ya existe":
+      // si ocurrió en modo generate, reintentamos automáticamente con --force (respaldo seguro).
+      if ((!ok || data.error) && mode === 'generate' && /site\/ ya existe/i.test(extractErrMsg(data, ''))) {
+        payload.mode = 'force';
+        ({ ok, data } = await api('POST', '/api/scaffold', payload, 190000));
+      }
+
+      if (!ok || data.error) {
+        showAlert(extractErrMsg(data, 'No se pudo armar el diseño del sitio.'));
+        return false;
+      }
+
+      if (mode === 'update-preview') {
+        const box = document.getElementById('update-diff-box');
+        box.classList.remove('hidden');
+        const d = data.result || {};
+        const addN = (d.added || []).length;
+        const modN = (d.modified || []).length;
+        const remN = (d.removed || []).length;
+        if (addN + modN + remN === 0) {
+          box.innerHTML = '<span>Tu sitio en <code>site/</code> ya está al día con tu carpeta.</span>';
+          step2Valid = true;
+          syncStepper();
+          return true;
+        }
+        box.innerHTML =
+          '<span><strong>Cambios detectados:</strong> +' + addN + ' nuevos · ~' + modN + ' actualizados · -' + remN + ' quitados</span>' +
+          '<button id="btn-apply-update" class="pill-btn blue sm" type="button">Aplicar cambios</button>';
+        document.getElementById('btn-apply-update').onclick = async () => {
+          if (await runScaffold('update-apply')) {
+            showToast('Sitio actualizado sin perder cambios');
+            await startLivePreview(false);
+          }
+        };
+        return true;
+      }
+
+      hasSiteDir = true;
+      generatedInSession = true;
+      generatedSignature = getDesignSignature();
+      step2Valid = true;
+      document.getElementById('existing-site-box').classList.remove('hidden');
+      syncStepper();
+      return true;
+    } finally {
+      isScaffolding = false;
+      st.textContent = '';
+    }
+  }
+
+  // ensureScaffolded genera o actualiza site/ automáticamente (con respaldo previo
+  // en el motor si ya existía site/) sin bloquear nunca con "site/ ya existe".
+  async function ensureScaffolded() {
+    if (!step1Valid || !currentFolder) {
+      showAlert('Primero elegí y analizá una carpeta válida.');
+      return false;
+    }
+    const sig = getDesignSignature();
+    if (step2Valid && generatedSignature === sig) {
+      return true;
+    }
+    const mode = (generatedInSession || hadPreExistingSite || hasSiteDir) ? 'force' : 'generate';
+    return await runScaffold(mode);
+  }
+
+  async function startLivePreview(openLargeModal) {
+    if (!step1Valid || !currentFolder) return false;
+    showAlert('');
+    if (currentPreviewId) {
+      await api('POST', '/api/preview/stop', { id: currentPreviewId }, 10000);
+      currentPreviewId = '';
+    }
+    const { ok, data } = await api('POST', '/api/preview/start', {
+      folder: currentFolder,
+      maxFileSize: currentMaxFileSize
+    }, 95000);
+    if (!ok || data.error || !data.url) {
+      showAlert(extractErrMsg(data, 'No se pudo abrir la vista previa local.'));
+      return false;
+    }
+    currentPreviewId = data.id;
+    currentPreviewUrl = data.url;
+    const miniIframe = document.getElementById('mini-preview-iframe');
+    document.getElementById('mini-preview-inner').classList.add('hidden');
+    miniIframe.src = data.url;
+    miniIframe.classList.remove('hidden');
+
+    if (openLargeModal) {
+      const openExt = await openModal({
+        title: 'Vista previa — ' + (document.getElementById('site-title-input').value.trim() || 'Tu sitio'),
+        html: '<p class="muted-note">Así se ve tu sitio en tu compu (todavía nadie más puede verlo). Podés probar el visor de cómics, PDFs y descargas acá mismo.</p>' +
+          '<iframe class="modal-preview-frame" src="' + esc(data.url) + '" title="Vista previa completa"></iframe>',
+        confirmLabel: 'Abrir en el navegador',
+        cancelLabel: 'Cerrar',
+        variant: 'blue',
+        wide: true
+      });
+      if (openExt) await api('POST', '/api/open-url', { url: data.url }, 10000);
+    }
+    return true;
+  }
+
+  /* ================= PASO 3: REVISIÓN Y PUBLICACIÓN ================= */
+  function updatePublishButtonState() {
+    const baseOk = document.getElementById('confirm-publish-check').checked;
+    const sqlOk = !preparedHasSqlite || document.getElementById('sqlite-confirm-check').checked;
+    const ready = Boolean(preparedReleaseId) && !preparedSecretsBlocked && !isPreparing && !isPublishing;
+    document.getElementById('btn-confirm-publish').disabled = !(ready && baseOk && sqlOk);
+  }
+
+  async function preparePublish() {
+    if (!step1Valid || !currentFolder) return false;
+    if (isPreparing) return false;
+    isPreparing = true;
+    showAlert('');
+
+    const rows = document.getElementById('review-rows');
+    const recheckBtn = document.getElementById('btn-recheck');
+    rows.innerHTML = '<div class="prep-row"><span class="status-orb blue">…</span><div class="prep-row-body">Revisando todos los archivos...</div></div>';
+    document.getElementById('confirm-publish-check').checked = false;
+    document.getElementById('sqlite-confirm-check').checked = false;
+    document.getElementById('sqlite-alert').classList.add('hidden');
+    const pubBox = document.getElementById('publish-progress-box');
+    if (pubBox) pubBox.classList.add('hidden');
+    const pubDone = document.getElementById('pub-done-notice');
+    if (pubDone) pubDone.classList.add('hidden');
+    preparedReleaseId = '';
+    preparedHasSqlite = false;
+    preparedSecretsBlocked = false;
+    preparedFindings = [];
+    step3Valid = false;
+    recheckBtn.disabled = true;
+    syncStepper();
+    updatePublishButtonState();
+
+    // Validar campos mínimos de Enlace Propio antes de invocar al motor.
+    if (currentMode === 'named') {
+      const u = document.getElementById('named-url-input').value.trim();
+      if (!u || !/^https?:\/\//i.test(u)) {
+        rows.innerHTML = '<div class="prep-row"><span class="status-orb warn">!</span><div class="prep-row-body">Para usar <strong>Enlace propio</strong>, escribí tu dirección web (por ejemplo <code>https://sitio.tudominio.com</code>) y tocá «Revisar de nuevo».</div></div>';
+        document.getElementById('step3-footer-note').textContent = 'Completá tu dirección web para revisar.';
+        isPreparing = false;
+        recheckBtn.disabled = false;
+        updatePublishButtonState();
+        return false;
+      }
+    }
+
+    try {
+      const nameInput = document.getElementById('publish-name-input');
+      const cleanName = slugifySiteName(nameInput.value.trim() || 'mi-sitio');
+      nameInput.value = cleanName;
+
+      const { ok, data } = await api('POST', '/api/publish/prepare', {
+        folder: currentFolder,
+        name: cleanName,
+        mode: currentMode,
+        maxFileSize: currentMaxFileSize,
+        sshFallback: document.getElementById('ssh-fallback-check').checked,
+        publicUrl: document.getElementById('named-url-input').value.trim(),
+        port: Number(document.getElementById('named-port-input').value || 0),
+        tunnelToken: document.getElementById('named-token-input').value.trim()
+      }, 95000);
+
+      rows.innerHTML = '';
+
+      // Caso 1: secretos detectados (Págs. 3 y 8 del PDF + baldosa Candado naranja)
+      if (data && data.error && data.error.code === 'secrets_found') {
+        preparedSecretsBlocked = true;
+        preparedFindings = data.findings || data.error.findings || [];
+        const first = preparedFindings[0] || {};
+        const row = document.createElement('div');
+        row.className = 'prep-row danger';
+        row.innerHTML =
+          (window.P2SIcons ? window.P2SIcons.render('lock', 34) : '<span class="status-orb err">✕</span>') +
+          '<div class="prep-row-body">' +
+            '<strong>Encontramos una contraseña o clave en ' + esc(first.file || 'un archivo') + (first.line ? ' (línea ' + first.line + ')' : '') + '.</strong> ' +
+            'Si publicás, cualquiera podría verla.' +
+            '<div class="row-actions" style="margin-top:8px">' +
+              '<button id="btn-show-secrets" class="pill-btn silver sm" type="button">Mostrame dónde</button>' +
+              '<button id="btn-publish-anyway" class="pill-btn silver sm" type="button">' + esc(t('step3.publishAnywayBtn')) + '</button>' +
+            '</div>' +
+          '</div>';
+        rows.appendChild(row);
+        document.getElementById('btn-show-secrets').onclick = () => {
+          const items = preparedFindings.map((f) =>
+            '<li><code>' + esc(f.file) + (f.line ? ':' + f.line : '') + '</code> (' + esc(f.pattern) + '): ' + esc(f.snippet || '[OCULTO]') + '</li>'
+          ).join('');
+          openModal({
+            title: 'Dónde encontramos posibles contraseñas',
+            html: '<p>Quitá o mové estas líneas fuera de tu carpeta y después tocá «Revisar de nuevo»:</p><ul class="clean-list">' + items + '</ul>',
+            hideConfirm: true,
+            cancelLabel: 'Entendido'
+          });
+        };
+        document.getElementById('btn-publish-anyway').onclick = async () => {
+          const confirmed = await openModal({
+            title: t('step3.secondConfirmTitle'),
+            html: '<p>' + esc(t('step3.secondConfirmBody')) + '</p>',
+            confirmLabel: t('step3.secondConfirmAction'),
+            cancelLabel: 'Cancelar',
+            variant: 'red'
+          });
+          if (confirmed) confirmPublish(true);
+        };
+        document.getElementById('step3-footer-note').textContent = 'Para publicar falta resolver 1 problema: la contraseña detectada.';
+        return false;
+      }
+
+      if (!ok || (data && data.error)) {
+        const msg = extractErrMsg(data, 'No se pudo completar la revisión de los archivos.');
+        rows.innerHTML = '<div class="prep-row danger"><span class="status-orb err">✕</span><div class="prep-row-body">' + esc(msg) + '</div></div>';
+        showAlert(msg);
+        document.getElementById('step3-footer-note').textContent = 'No se pudo completar la revisión.';
+        return false;
+      }
+
+      preparedReleaseId = data.releaseId || '';
+      if (!preparedReleaseId) {
+        const msg = 'No se obtuvo una revisión válida del motor. Tocá «Revisar de nuevo».';
+        rows.innerHTML = '<div class="prep-row danger"><span class="status-orb err">✕</span><div class="prep-row-body">' + esc(msg) + '</div></div>';
+        showAlert(msg);
+        return false;
+      }
+
+      const files = data.fileList || [];
+      const excluded = data.excluded || [];
+      const unreviewed = data.unreviewed || [];
+      const warnings = data.warnings || [];
+      const fileCount = data.files || files.length;
+
+      document.getElementById('step3-subtitle').textContent =
+        t('step3.subtitle') + ' Revisión n.º ' + preparedReleaseId.slice(-6) + '.';
+
+      const okRow = document.createElement('div');
+      okRow.className = 'prep-row';
+      okRow.innerHTML =
+        '<span class="status-orb ok">✓</span>' +
+        '<div class="prep-row-body">' +
+          '<strong>' + fileCount + ' archivos listos</strong> (' + esc(formatBytes(data.bytes || 0)) + '). Se van a publicar.' +
+          (files.length ? '<details style="margin-top:4px"><summary class="link-btn" style="font-size:.82rem">Ver lista de archivos</summary><ul class="clean-list">' +
+            files.slice(0, 60).map((f) => '<li><code>' + esc(f.path) + '</code> (' + esc(formatBytes(f.size)) + ')</li>').join('') + '</ul></details>' : '') +
+        '</div>';
+      rows.appendChild(okRow);
+
+      if (excluded.length) {
+        const hasBig = excluded.some((e) => /tama|size|MiB|MB|grande|límite/i.test(e));
+        const exRow = document.createElement('div');
+        exRow.className = 'prep-row';
+        exRow.innerHTML =
+          '<span class="status-orb warn">!</span>' +
+          '<div class="prep-row-body">' +
+            '<strong>' + excluded.length + (excluded.length === 1 ? ' archivo se queda afuera: ' : ' archivos se quedan afuera: ') + '</strong>' +
+            esc(excluded.slice(0, 3).join(', ')) + (excluded.length > 3 ? ' y ' + (excluded.length - 3) + ' más' : '') +
+            (hasBig ? ' <button id="btn-allow-bigger" class="link-btn inline-link" type="button">Permitir archivos más grandes</button>' : '') +
+          '</div>';
+        rows.appendChild(exRow);
+        if (hasBig) {
+          const nextLim = nextMaxSize(currentMaxFileSize);
+          document.getElementById('btn-allow-bigger').onclick = async () => {
+            currentMaxFileSize = nextLim || '2GiB';
+            showToast('Límite subido a ' + friendlySizeLabel(currentMaxFileSize) + ' · actualizando sitio...');
+            await runScaffold('force');
+            await preparePublish();
+          };
+        }
+      }
+
+      if (unreviewed.length) {
+        const unRow = document.createElement('div');
+        unRow.className = 'prep-row';
+        unRow.innerHTML =
+          '<span class="status-orb warn">!</span>' +
+          '<div class="prep-row-body"><strong>' + unreviewed.length + ' sin revisar (binarios):</strong> ' + esc(unreviewed.slice(0, 4).join(', ')) + '</div>';
+        rows.appendChild(unRow);
+      }
+
+      if (data.panelMapping) {
+        const mapBox = document.createElement('div');
+        mapBox.className = 'aero-callout-blue';
+        mapBox.innerHTML = '<strong>Mapeo en Cloudflare Public Hostnames:</strong> ' +
+          esc(data.panelMapping.hostname) + ' → ' + esc(data.panelMapping.serviceType) + ' → <code>' + esc(data.panelMapping.panelTarget) + '</code>';
+        rows.appendChild(mapBox);
+      }
+
+      if (warnings.length) {
+        const wBox = document.createElement('div');
+        wBox.className = 'aero-callout-yellow';
+        wBox.innerHTML = warnings.map((w) => '<div>• ' + esc(w) + '</div>').join('');
+        rows.appendChild(wBox);
+      }
+
+      preparedHasSqlite = files.some((f) => /\.(sqlite|sqlite3|db)$/i.test(f.path || '')) ||
+        warnings.some((w) => w.includes('SQLite'));
+      document.getElementById('sqlite-alert').classList.toggle('hidden', !preparedHasSqlite);
+
+      step3Valid = true;
+      document.getElementById('step3-footer-note').textContent = 'Todo revisado. Marcá la casilla para activar Publicar.';
+      syncStepper();
+      return true;
+    } finally {
+      isPreparing = false;
+      recheckBtn.disabled = false;
+      updatePublishButtonState();
+    }
+  }
+
+  function renderPublishProgress(pct, steps, titleText) {
+    const bar = document.getElementById('pub-pbar');
+    const role = document.getElementById('pub-pbar-role');
+    const pctEl = document.getElementById('pub-pct');
+    const titleEl = document.getElementById('pub-prog-title');
+    const stepsEl = document.getElementById('pub-steps');
+    const safePct = Math.max(8, Math.min(100, Math.round(Number(pct) || 0)));
+    if (bar) {
+      bar.style.width = safePct + '%';
+      bar.classList.toggle('done', safePct >= 100);
+    }
+    if (role) role.setAttribute('aria-valuenow', String(safePct));
+    if (pctEl) pctEl.textContent = safePct + ' %';
+    if (titleEl && titleText) titleEl.textContent = titleText;
+    if (stepsEl && Array.isArray(steps)) {
+      stepsEl.innerHTML = steps.map((st) => {
+        const cls = st.status === 'ok' ? 'ok' : (st.status === 'error' ? 'err' : (st.status === 'running' ? 'warn' : 'idle'));
+        const sym = st.status === 'ok' ? '✓' : (st.status === 'error' ? '✕' : (st.status === 'running' ? '…' : '·'));
+        return '<div class="prog-row"><span class="status-orb sm ' + cls + '">' + sym + '</span><span>' + esc(st.message || st.step) + '</span></div>';
+      }).join('');
+    }
+  }
+
+  async function confirmPublish(allowSecrets) {
+    if (!step1Valid || !currentFolder) {
+      showAlert('Primero elegí y analizá una carpeta.');
+      return;
+    }
+    if (!allowSecrets && !preparedReleaseId) {
+      showAlert('Primero tocá «Revisar de nuevo» para preparar la publicación.');
+      return;
+    }
+    if (isPublishing) return;
+    isPublishing = true;
+    showAlert('');
+
+    const btn = document.getElementById('btn-confirm-publish');
+    const recheckBtn = document.getElementById('btn-recheck');
+    const backBtn = document.getElementById('btn-step3-back');
+    const progBox = document.getElementById('publish-progress-box');
+    const doneNotice = document.getElementById('pub-done-notice');
+    btn.disabled = true;
+    recheckBtn.disabled = true;
+    backBtn.disabled = true;
+    btn.textContent = 'Subiendo...';
+    if (doneNotice) doneNotice.classList.add('hidden');
+    if (progBox) progBox.classList.remove('hidden');
+    renderPublishProgress(12, [
+      { step: 'prepare', status: 'running', message: 'Preparando archivos y verificando seguridad' },
+      { step: 'daemon', status: 'pending', message: 'Conectando con el demonio local' },
+      { step: 'publish', status: 'pending', message: 'Activando servidor local de tu página' },
+      { step: 'tunnel', status: 'pending', message: 'Creando enlace seguro en internet' }
+    ], 'Subiendo tu página...');
+    document.getElementById('step3-footer-note').textContent = 'Subiendo tu página y creando el enlace seguro...';
+
+    try {
+      const startRes = await api('POST', '/api/publish/start', {
+        folder: currentFolder,
+        name: slugifySiteName(document.getElementById('publish-name-input').value.trim() || 'mi-sitio'),
+        releaseId: allowSecrets ? '' : preparedReleaseId,
+        mode: currentMode,
+        maxFileSize: currentMaxFileSize,
+        sshFallback: document.getElementById('ssh-fallback-check').checked,
+        publicUrl: document.getElementById('named-url-input').value.trim(),
+        port: Number(document.getElementById('named-port-input').value || 0),
+        tunnelToken: document.getElementById('named-token-input').value.trim(),
+        allowSecrets: Boolean(allowSecrets),
+        confirmSecretsSecondCheck: Boolean(allowSecrets),
+        allowPublicDb: Boolean(preparedHasSqlite && document.getElementById('sqlite-confirm-check').checked)
+      }, 20000);
+
+      if (!startRes.ok || !startRes.data || !startRes.data.id) {
+        const msg = extractErrMsg(startRes.data, 'No se pudo iniciar la publicación.');
+        if (progBox) progBox.classList.add('hidden');
+        showAlert(msg);
+        document.getElementById('step3-footer-note').textContent = 'Ocurrió un problema al publicar.';
+        return;
+      }
+
+      const jobId = startRes.data.id;
+      let shownPct = startRes.data.percent || 12;
+      renderPublishProgress(shownPct, startRes.data.steps || [], 'Subiendo tu página...');
+
+      let finalSnap = null;
+      const startedAt = Date.now();
+      while (Date.now() - startedAt < 105000) {
+        await new Promise((r) => setTimeout(r, 260));
+        const pRes = await api('GET', '/api/publish/progress?id=' + encodeURIComponent(jobId), undefined, 10000);
+        if (!pRes.ok || !pRes.data) continue;
+        const snap = pRes.data;
+        if (snap.percent > shownPct) {
+          shownPct = snap.percent;
+        } else if (!snap.done && shownPct >= 74 && shownPct < 94) {
+          shownPct += 1;
+        }
+        renderPublishProgress(shownPct, snap.steps || [], snap.done && snap.ok ? '¡Página subida!' : 'Subiendo tu página...');
+        if (snap.done) {
+          finalSnap = snap;
+          break;
+        }
+      }
+
+      if (!finalSnap || !finalSnap.ok) {
+        const msg = (finalSnap && finalSnap.error) || 'No se pudo publicar el sitio. Revisá tu conexión o el estado en Mis sitios.';
+        renderPublishProgress(shownPct, (finalSnap && finalSnap.steps) || [], 'No se pudo completar la subida');
+        showAlert(msg);
+        document.getElementById('step3-footer-note').textContent = 'Ocurrió un problema al publicar.';
+        return;
+      }
+
+      renderPublishProgress(100, finalSnap.steps || [], '¡Tu página ya se subió!');
+      if (doneNotice) doneNotice.classList.remove('hidden');
+      document.getElementById('step3-footer-note').textContent = '¡Listo! Tu página ya se subió y está en línea.';
+      showToast('¡Tu página ya se subió y está en línea!');
+      syncDaemonUI(true, appVersion);
+
+      await new Promise((r) => setTimeout(r, 850));
+
+      lastPublishedUrl = finalSnap.publicUrl || '';
+      lastPublishedMode = currentMode;
+      step3Valid = true;
+      step4Valid = true;
+      document.getElementById('published-url-text').textContent = lastPublishedUrl || '(sitio activo en segundo plano)';
+      document.getElementById('step4-temp-warn').classList.toggle('hidden', lastPublishedMode !== 'quick');
+      goToStep(4);
+      loadSites();
+    } finally {
+      isPublishing = false;
+      btn.textContent = t('step3.publishBtn', 'Publicar');
+      recheckBtn.disabled = false;
+      backBtn.disabled = false;
+      updatePublishButtonState();
+    }
+  }
+
+  /* ================= MIS SITIOS (Págs. 4, 10 y 11) ================= */
+  async function loadSites() {
+    const { ok, data } = await api('GET', '/api/sites', undefined, 20000);
+    const list = document.getElementById('sites-list');
+    const banner = document.getElementById('sites-url-change-banner');
+    const badge = document.getElementById('sites-count-badge');
+    if (!ok) {
+      list.innerHTML = '<div class="aero-callout-red" style="margin:0">' + esc(extractErrMsg(data, 'No se pudo consultar Mis sitios.')) + '</div>';
+      return;
+    }
+
+    const sites = data.sites || [];
+    list.innerHTML = '';
+
+    const isSiteRunning = (s) => (s.status || s.state) === 'running';
+    const onlineCount = sites.filter(isSiteRunning).length;
+    lastKnownOnlineCount = onlineCount;
+    badge.textContent = String(onlineCount);
+    badge.classList.toggle('hidden', onlineCount === 0);
+    document.getElementById('sites-footer-note').textContent =
+      sites.length + (sites.length === 1 ? ' sitio · ' : ' sitios · ') + t('sites.footerNote');
+
+    const changed = [];
+    sites.forEach((s) => {
+      if (s.name && s.publicUrl && knownUrls[s.name] && knownUrls[s.name] !== s.publicUrl) {
+        changed.push('La dirección de «' + s.name + '» cambió. Copiá la nueva para compartirla.');
+      }
+      if (s.name && s.publicUrl) knownUrls[s.name] = s.publicUrl;
+    });
+    if (changed.length) {
+      banner.textContent = changed.join(' ');
+      banner.classList.remove('hidden');
+    } else {
+      banner.classList.add('hidden');
+    }
+
+    if (!sites.length) {
+      list.innerHTML = '<div class="aero-box" style="text-align:center;padding:28px"><strong>' +
+        esc(t('sites.emptyTitle')) + '</strong><p class="muted-note">' + esc(t('sites.emptyDesc')) + '</p></div>';
+      document.getElementById('sites-legend').classList.add('hidden');
+      return;
+    }
+    document.getElementById('sites-legend').classList.remove('hidden');
+
+    sites.forEach((s) => {
+      const st = (s.status || s.state || 'stopped').toLowerCase();
+      const online = st === 'running';
+      const warnState = st === 'waiting_keychain' || st === 'degraded' || (online && !s.publicUrl);
+      const modeTxt = s.mode === 'named' ? 'Enlace propio' : (s.mode === 'vps' ? 'Servidor propio' : 'Enlace temporal');
+      const stateTxt = online ? (s.publicUrl ? 'En línea' : 'Conectando...') : (warnState ? 'Atención' : 'Apagado');
+      const orbCls = online && s.publicUrl ? 'ok' : (warnState ? 'warn' : 'idle');
+      const orbSym = online && s.publicUrl ? '✓' : (warnState ? '!' : '·');
+      const displayUrl = (online && s.publicUrl) ? s.publicUrl.replace(/^https?:\/\//, '') : '—';
+      const pending = s.pendingChanges || null;
+      const pendingCount = pending ? (pending.count || 0) : 0;
+      const oversizedList = (pending && Array.isArray(pending.oversized)) ? pending.oversized : [];
+
+      let pendingHtml = '';
+      if (pendingCount > 0) {
+        const addedN = (pending.added || []).length;
+        const modN = (pending.modified || []).length;
+        const remN = (pending.removed || []).length;
+        const parts = [];
+        if (addedN) parts.push('+' + addedN + (addedN === 1 ? ' nuevo' : ' nuevos'));
+        if (modN) parts.push('~' + modN + (modN === 1 ? ' modificado' : ' modificados'));
+        if (remN) parts.push('-' + remN + (remN === 1 ? ' quitado' : ' quitados'));
+        const tip = []
+          .concat((pending.added || []).map((f) => '+ ' + f))
+          .concat((pending.modified || []).map((f) => '~ ' + f))
+          .concat((pending.removed || []).map((f) => '- ' + f))
+          .slice(0, 12).join('\n');
+        pendingHtml += '<div class="site-pending-badge" title="' + esc(tip) + '">● ' + esc(parts.join(' · ') + ' en tu carpeta') + '</div>';
+      }
+      if (oversizedList.length > 0) {
+        pendingHtml += ' <div class="site-pending-badge warn" title="' + esc(oversizedList.slice(0, 6).join('\n')) + '">! ' +
+          esc(oversizedList.length + (oversizedList.length === 1 ? ' archivo grande excluido' : ' archivos grandes excluidos')) + '</div>';
+      }
+
+      const updCls = (pendingCount > 0 || oversizedList.length > 0) ? 'pill-btn blue sm act-update' : 'pill-btn silver sm act-update';
+      const updLabel = pendingCount > 0 ? 'Actualizar ahora' : 'Actualizar';
+
+      const row = document.createElement('div');
+      row.className = 'site-row';
+      row.innerHTML =
+        '<span class="status-orb ' + orbCls + '" title="' + esc(stateTxt) + '" aria-label="' + esc(stateTxt) + '">' + orbSym + '</span>' +
+        '<div><div class="site-name">' + esc(s.name) + '</div><div class="site-sub">' + esc(modeTxt + ' · ' + stateTxt) + '</div>' + pendingHtml + '</div>' +
+        '<div class="site-url">' + esc(displayUrl) + '</div>' +
+        '<div class="row-actions">' +
+          (online
+            ? '<button class="pill-btn silver sm act-open" type="button"' + (s.publicUrl ? '' : ' disabled') + '>Abrir</button>' +
+              '<button class="pill-btn silver sm act-copy" type="button"' + (s.publicUrl ? '' : ' disabled') + '>Copiar</button>' +
+              (s.folder ? '<button class="' + updCls + '" type="button">' + updLabel + '</button>' : '') +
+              '<button class="pill-btn silver sm act-logs" type="button">Registros</button>' +
+              '<button class="pill-btn silver sm act-stop" type="button">Apagar</button>'
+            : '<button class="pill-btn green sm act-start" type="button">Encender</button>' +
+              (s.folder ? '<button class="' + updCls + '" type="button">' + updLabel + '</button>' : '') +
+              '<button class="pill-btn silver sm act-logs" type="button">Registros</button>' +
+              '<button class="pill-btn silver sm act-remove" type="button">Quitar</button>') +
+        '</div>';
+
+      const openBtn = row.querySelector('.act-open');
+      if (openBtn) openBtn.onclick = () => s.publicUrl && api('POST', '/api/open-url', { url: s.publicUrl }, 10000);
+      const copyBtn = row.querySelector('.act-copy');
+      if (copyBtn) copyBtn.onclick = () => s.publicUrl && navigator.clipboard.writeText(s.publicUrl).then(() => showToast(t('common.copied')));
+      const startBtn = row.querySelector('.act-start');
+      if (startBtn) {
+        startBtn.onclick = async () => {
+          startBtn.disabled = true;
+          startBtn.textContent = 'Encendiendo...';
+          showAlert('');
+          try {
+            const res = await api('POST', '/api/sites/start', { name: s.name }, 40000);
+            if (!res.ok || (res.data && res.data.error)) {
+              showAlert(extractErrMsg(res.data, 'No se pudo encender el sitio «' + s.name + '».'));
+              return;
+            }
+            syncDaemonUI(true, appVersion);
+            showToast(res.data && res.data.publicUrl
+              ? 'Sitio «' + s.name + '» encendido y en línea'
+              : 'Sitio «' + s.name + '» encendido · conectando enlace...');
+            await loadSites();
+            if (!res.data || !res.data.publicUrl) {
+              setTimeout(() => loadSites(), 3500);
+            }
+          } finally {
+            startBtn.disabled = false;
+            startBtn.textContent = 'Encender';
+          }
+        };
+      }
+      const updBtn = row.querySelector('.act-update');
+      if (updBtn) {
+        const runQuickSiteUpdate = async (extraOpts) => {
+          updBtn.disabled = true;
+          const prevLabel = updBtn.textContent;
+          updBtn.textContent = 'Actualizando...';
+          showAlert('');
+          try {
+            const payload = Object.assign({ name: s.name }, extraOpts || {});
+            // Si había archivos grandes excluidos y el usuario no pidió otro límite, incluir hasta 1 GiB si confirma.
+            const res = await api('POST', '/api/sites/update', payload, 190000);
+            if (!res.ok && res.data && res.data.code === 'secrets_found') {
+              const finds = res.data.findings || [];
+              const items = finds.map((f) =>
+                '<li><code>' + esc(f.file) + (f.line ? ':' + f.line : '') + '</code> (' + esc(f.pattern) + '): ' + esc(f.snippet || '[OCULTO]') + '</li>'
+              ).join('');
+              const forceSec = await openModal({
+                title: 'Posible contraseña detectada al actualizar',
+                html: '<p>Se encontraron posibles claves en los archivos nuevos o modificados de <strong>' + esc(s.name) + '</strong>. Si actualizás, cualquiera con el enlace podría verlas:</p><ul class="clean-list">' + items + '</ul>',
+                confirmLabel: 'Entiendo y actualizar igual',
+                cancelLabel: 'Cancelar',
+                variant: 'red'
+              });
+              if (forceSec) {
+                await runQuickSiteUpdate({ allowSecrets: true, confirmSecretsSecondCheck: true, maxFileSize: payload.maxFileSize });
+              }
+              return;
+            }
+            if (!res.ok || (res.data && res.data.error)) {
+              showAlert(extractErrMsg(res.data, 'No se pudo actualizar el sitio «' + s.name + '».'));
+              return;
+            }
+            const d = res.data || {};
+            const totalChg = ((d.added || []).length) + ((d.modified || []).length) + ((d.removed || []).length);
+            const chgTxt = totalChg > 0 ? ' (' + totalChg + (totalChg === 1 ? ' cambio' : ' cambios') + ')' : '';
+            showToast(d.hotUpdated
+              ? '¡Página «' + s.name + '» actualizada' + chgTxt + ' · mismo enlace!'
+              : '¡Página «' + s.name + '» actualizada' + chgTxt + '! Tocá «Encender» para verla en línea');
+            await loadSites();
+          } finally {
+            updBtn.disabled = false;
+            updBtn.textContent = prevLabel;
+          }
+        };
+
+        updBtn.onclick = async () => {
+          if (oversizedList.length > 0) {
+            const incBig = await openModal({
+              title: 'Incluir archivos grandes al actualizar',
+              html: '<p>Detectamos archivos mayores al límite actual en la carpeta de <strong>' + esc(s.name) + '</strong>:</p>' +
+                '<ul class="clean-list">' + oversizedList.slice(0, 6).map((e) => '<li>' + esc(e) + '</li>').join('') + '</ul>' +
+                '<p>¿Querés ampliar el límite hasta <strong>1 GiB</strong> e incluirlos al actualizar?</p>',
+              confirmLabel: 'Sí, incluir y actualizar',
+              cancelLabel: 'Actualizar sin ellos',
+              variant: 'blue'
+            });
+            await runQuickSiteUpdate(incBig ? { maxFileSize: '1GiB' } : {});
+            return;
+          }
+          await runQuickSiteUpdate({});
+        };
+      }
+      row.querySelector('.act-logs').onclick = async () => {
+        const res = await api('GET', '/api/sites/logs?name=' + encodeURIComponent(s.name), undefined, 15000);
+        const events = (res.data && res.data.events) || [];
+        const lines = events.length
+          ? events.map((ev) => (ev.ts ? '[' + ev.ts + '] ' : '') + (ev.msg || ''))
+          : ((res.data && res.data.lines) || []);
+        const text = lines.length ? lines.join('\n') : 'Sin registros recientes para este sitio.';
+        openModal({
+          title: 'Registros de «' + s.name + '»',
+          html: '<pre class="code-log" style="max-height:360px">' + esc(text) + '</pre>',
+          hideConfirm: true,
+          cancelLabel: 'Cerrar',
+          wide: true
+        });
+      };
+      const rmBtn = row.querySelector('.act-remove');
+      if (rmBtn) {
+        rmBtn.onclick = async () => {
+          const confirmed = await openModal({
+            title: '¿Quitar «' + s.name + '» de la lista?',
+            html: '<p>Solo se quita este registro de <strong>Mis sitios</strong>. Tu carpeta y tus archivos originales en la compu nunca se borran.</p>',
+            confirmLabel: 'Sí, quitar de la lista',
+            cancelLabel: 'Cancelar',
+            variant: 'red'
+          });
+          if (!confirmed) return;
+          const res = await api('POST', '/api/sites/remove', { name: s.name }, 15000);
+          if (!res.ok) { showAlert(extractErrMsg(res.data, 'No se pudo quitar el sitio de la lista.')); return; }
+          showToast('Sitio «' + s.name + '» quitado de la lista');
+          loadSites();
+        };
+      }
+      const stopBtn = row.querySelector('.act-stop');
+      if (stopBtn) {
+        stopBtn.onclick = async () => {
+          const powerIcon = window.P2SIcons ? window.P2SIcons.render('power', 42) : '';
+          const confirmed = await openModal({
+            title: t('sites.stopModalTitle').replace('{name}', s.name),
+            html: '<div class="title-with-tile">' + powerIcon + '<p style="margin:0">' + t('sites.stopModalBody') + '</p></div>',
+            confirmLabel: t('sites.stopConfirm'),
+            cancelLabel: t('sites.stopCancel'),
+            variant: 'red'
+          });
+          if (!confirmed) return;
+          const res = await api('POST', '/api/sites/stop', { name: s.name }, 20000);
+          if (!res.ok) { showAlert(extractErrMsg(res.data, 'No se pudo apagar el sitio.')); return; }
+          showToast('Sitio «' + s.name + '» apagado');
+          loadSites();
+        };
+      }
+      list.appendChild(row);
+    });
+  }
+
+  /* ================= HERRAMIENTAS AVANZADAS ("Más cosas", Pág. 4) ================= */
+  async function openAdvancedTool(tool) {
+    if (tool === 'connections') {
+      const [cRes, gRes] = await Promise.all([api('GET', '/api/connections'), api('GET', '/api/cloudflare/guide')]);
+      const conns = (cRes.data && cRes.data.connections) || [];
+      const steps = ((gRes.data && gRes.data.guide && gRes.data.guide.steps) || []);
+      let html = '<h3>Credenciales en el llavero seguro</h3>';
+      if (!conns.length) {
+        html += '<p class="muted-note">No hay credenciales guardadas todavía.</p>';
+      } else {
+        html += conns.map((c) =>
+          '<div class="prep-row"><div class="prep-row-body"><strong>' + esc(c.name) + '</strong> <span class="muted-note">(' + esc(c.type) + ')</span></div>' +
+          '<button class="pill-btn silver sm del-conn" data-name="' + esc(c.name) + '" type="button">Borrar</button></div>'
+        ).join('');
+      }
+      html += '<h3 style="margin-top:8px">Cómo conectar tu dominio propio con Cloudflare</h3>' +
+        steps.map((st, idx) => '<div class="aero-box"><strong>' + (idx + 1) + '. ' + esc(st.title) + '</strong><p class="muted-note">' + esc(st.body) + '</p></div>').join('');
+
+      await openModal({
+        title: 'Conexiones y dominio propio',
+        html: html,
+        hideConfirm: true,
+        cancelLabel: 'Cerrar',
+        wide: true,
+        onOpen: (bodyEl, closeCur) => {
+          bodyEl.querySelectorAll('.del-conn').forEach((b) => {
+            b.onclick = async () => {
+              const name = b.getAttribute('data-name');
+              closeCur();
+              const ok = await openModal({
+                title: '¿Borrar «' + name + '»?',
+                html: '<p>Si un sitio usa este token, dejará de poder reconectarse hasta guardar uno nuevo.</p>',
+                confirmLabel: 'Sí, borrar',
+                cancelLabel: 'Cancelar',
+                variant: 'red'
+              });
+              if (ok) {
+                await api('POST', '/api/connections/delete', { name: name, confirm: true });
+                showToast('Conexión borrada');
+              }
+              openAdvancedTool('connections');
+            };
+          });
+        }
+      });
+      return;
+    }
+
+    if (tool === 'vps') {
+      const [vRes, aRes] = await Promise.all([api('GET', '/api/vps/list'), api('GET', '/api/vps/audit')]);
+      const servers = (vRes.data && vRes.data.servers) || [];
+      const audit = (aRes.data && aRes.data.entries) || [];
+      const html =
+        '<div class="two-col">' +
+          '<label class="aero-field"><span>Nombre</span><input id="m-vps-name" type="text" placeholder="mi-servidor"></label>' +
+          '<label class="aero-field"><span>IP o host</span><input id="m-vps-host" type="text" placeholder="203.0.113.10"></label>' +
+          '<label class="aero-field"><span>Puerto SSH</span><input id="m-vps-port" type="number" value="22"></label>' +
+          '<label class="aero-field"><span>Usuario</span><input id="m-vps-user" type="text" value="deploy"></label>' +
+        '</div>' +
+        '<div><button id="m-vps-save" class="pill-btn blue sm" type="button">Guardar servidor</button></div>' +
+        '<div id="m-vps-err" class="aero-callout-red hidden" style="margin:0"></div>' +
+        '<h3>Servidores guardados</h3>' +
+        (servers.length
+          ? servers.map((sv) => '<div class="prep-row"><div class="prep-row-body"><strong>' + esc(sv.name) + '</strong> · ' + esc(sv.user + '@' + sv.host + ':' + sv.port) + '</div>' +
+              '<button class="pill-btn silver sm m-vps-key" data-name="' + esc(sv.name) + '" type="button">Generar llave SSH</button></div>').join('')
+          : '<p class="muted-note">Todavía no guardaste ningún servidor VPS.</p>') +
+        '<h3>Últimos comandos remotos (sin contraseñas)</h3>' +
+        (audit.length
+          ? '<pre class="code-log">' + esc(audit.slice(-15).map((e) => '[' + e.timestamp + '] ' + e.server + ' ' + e.action + ': ' + e.command).join('\n')) + '</pre>'
+          : '<p class="muted-note">Sin actividad registrada.</p>');
+
+      await openModal({
+        title: 'Servidores propios (VPS)',
+        html: html,
+        hideConfirm: true,
+        cancelLabel: 'Cerrar',
+        wide: true,
+        onOpen: (bodyEl, closeCur) => {
+          const saveBtn = bodyEl.querySelector('#m-vps-save');
+          if (saveBtn) {
+            saveBtn.onclick = async () => {
+              const r = await api('POST', '/api/vps/add', {
+                name: bodyEl.querySelector('#m-vps-name').value.trim(),
+                host: bodyEl.querySelector('#m-vps-host').value.trim(),
+                port: Number(bodyEl.querySelector('#m-vps-port').value || 22),
+                user: bodyEl.querySelector('#m-vps-user').value.trim()
+              });
+              if (r.ok) { closeCur(); showToast('Servidor guardado'); openAdvancedTool('vps'); }
+              else {
+                const er = bodyEl.querySelector('#m-vps-err');
+                er.textContent = extractErrMsg(r.data, 'Datos inválidos');
+                er.classList.remove('hidden');
+              }
+            };
+          }
+          bodyEl.querySelectorAll('.m-vps-key').forEach((b) => {
+            b.onclick = async () => {
+              const name = b.getAttribute('data-name');
+              const r = await api('POST', '/api/vps/keygen', { server: name });
+              if (r.ok && r.data.publicKey) {
+                closeCur();
+                await openModal({
+                  title: 'Llave SSH pública para «' + name + '»',
+                  html: '<p>Copiá esta línea en <code>~/.ssh/authorized_keys</code> de tu servidor. La clave privada quedó guardada en el llavero seguro:</p><pre class="code-log">' + esc(r.data.publicKey) + '</pre>',
+                  hideConfirm: true,
+                  cancelLabel: 'Cerrar'
+                });
+              }
+            };
+          });
+        }
+      });
+      return;
+    }
+
+    if (tool === 'dns') {
+      const html =
+        '<div class="two-col">' +
+          '<label class="aero-field"><span>Tu dominio</span><input id="m-dns-domain" type="text" placeholder="sitio.tudominio.com"></label>' +
+          '<label class="aero-field"><span>IPv4 del servidor</span><input id="m-dns-ipv4" type="text" placeholder="203.0.113.10"></label>' +
+        '</div>' +
+        '<div class="row-actions">' +
+          '<button id="m-dns-guide" class="pill-btn silver sm" type="button">Ver registro exacto</button>' +
+          '<button id="m-dns-check" class="pill-btn blue sm" type="button">Comprobar propagación</button>' +
+        '</div>' +
+        '<div id="m-dns-out" class="stack-sm"></div>';
+
+      await openModal({
+        title: 'Dominio y registros DNS',
+        html: html,
+        hideConfirm: true,
+        cancelLabel: 'Cerrar',
+        wide: true,
+        onOpen: (bodyEl) => {
+          const gBtn = bodyEl.querySelector('#m-dns-guide');
+          const cBtn = bodyEl.querySelector('#m-dns-check');
+          const out = bodyEl.querySelector('#m-dns-out');
+          if (gBtn) {
+            gBtn.onclick = async () => {
+              const r = await api('POST', '/api/dns/guide', {
+                domain: bodyEl.querySelector('#m-dns-domain').value.trim(),
+                ipv4: bodyEl.querySelector('#m-dns-ipv4').value.trim()
+              });
+              if (!r.ok) { out.innerHTML = '<div class="aero-callout-red" style="margin:0">' + esc(extractErrMsg(r.data, 'Completá dominio e IPv4')) + '</div>'; return; }
+              const g = r.data.guide || {};
+              out.innerHTML = (g.records || []).map((rec) =>
+                '<div class="prep-row"><span class="status-orb ok">✓</span><div class="prep-row-body"><strong>' + esc(rec.type) + ' ' + esc(rec.name) + ' → ' + esc(rec.value) + '</strong> (TTL ' + esc(rec.ttl) + ')</div></div>'
+              ).join('') + (g.cloudflareProxyTip ? '<div class="aero-callout-blue">' + esc(g.cloudflareProxyTip) + '</div>' : '');
+            };
+          }
+          if (cBtn) {
+            cBtn.onclick = async () => {
+              out.innerHTML = '<div class="prep-row"><span class="status-orb blue">…</span><div class="prep-row-body">Consultando propagación DNS...</div></div>';
+              const r = await api('POST', '/api/dns/check', {
+                domain: bodyEl.querySelector('#m-dns-domain').value.trim(),
+                expectedIp: bodyEl.querySelector('#m-dns-ipv4').value.trim(),
+                allowExternal: true
+              });
+              const prop = (r.data && r.data.propagation) || {};
+              out.innerHTML =
+                '<div class="' + (prop.status === 'ok' ? 'aero-callout-blue' : 'aero-callout-yellow') + '"><strong>' + esc(prop.status || 'aviso') + ':</strong> ' + esc(prop.message || extractErrMsg(r.data, '')) + '</div>';
+            };
+          }
+        }
+      });
+      return;
+    }
+
+    if (tool === 'updates') {
+      const ok = await openModal({
+        title: 'Buscar nueva versión',
+        html: '<p>Esta acción consulta las versiones públicas en <code>api.github.com</code>. Nunca se hace automáticamente.</p>',
+        confirmLabel: 'Consultar ahora',
+        cancelLabel: 'Cancelar',
+        variant: 'blue'
+      });
+      if (!ok) return;
+      const { data } = await api('POST', '/api/updates/check', { confirmExternal: true });
+      await openModal({
+        title: 'Actualizaciones',
+        html: '<p>' + esc(extractErrMsg(data, 'Sin novedades.')) + '</p>',
+        hideConfirm: true,
+        cancelLabel: 'Cerrar'
+      });
+    }
+  }
+
+  /* ================= EVENTOS ================= */
+  function bindEvents() {
+    document.getElementById('brand-home-btn').onclick = () => showScreen('home');
+    document.querySelectorAll('.aero-tab').forEach((b) => {
+      b.onclick = () => showScreen(b.getAttribute('data-tab'));
+    });
+
+    // Pantalla Inicio
+    document.getElementById('btn-home-publish').onclick = () => { showScreen('wizard'); goToStep(1); loadDoctor(); };
+    document.getElementById('btn-home-sites').onclick = () => showScreen('sites');
+    document.getElementById('btn-home-help').onclick = () => showScreen('help');
+    document.getElementById('btn-help-home').onclick = () => showScreen('home');
+
+    // Stepper: validación estricta — nunca permite saltear pasos incompletos.
+    document.querySelectorAll('.stepper-btn').forEach((b) => {
+      b.onclick = async () => {
+        const n = Number(b.getAttribute('data-step'));
+        if (n === currentStep) return;
+        if (!canAccessStep(n)) {
+          if (n === 2) showAlert('Primero elegí y analizá una carpeta válida.');
+          else if (n === 3) showAlert('Primero elegí tu estilo y tocá «Siguiente: revisar ›».');
+          return;
+        }
+        if (n === 3) {
+          if (goToStep(3)) await preparePublish();
+          return;
+        }
+        goToStep(n);
+      };
+    });
+
+    // Paso 1: Selector nativo con guarda single-flight (imposible apilar ventanas)
+    document.getElementById('btn-pick-folder').onclick = async (e) => {
+      e.stopPropagation();
+      if (pickingFolder) {
+        showToast('El selector de carpetas ya está abierto');
+        return;
+      }
+      pickingFolder = true;
+      const btn = document.getElementById('btn-pick-folder');
+      const prevText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Abriendo selector...';
+      try {
+        const { ok, data } = await api('POST', '/api/folder/pick', {}, 300000);
+        if (!ok) {
+          showAlert(extractErrMsg(data, 'No se pudo abrir el selector de carpetas.'));
+        } else if (data && data.folder) {
+          await inspectFolder(data.folder);
+        }
+      } finally {
+        pickingFolder = false;
+        btn.disabled = false;
+        if (!step1Valid) btn.textContent = prevText;
+      }
+    };
+
+    document.getElementById('btn-inspect-folder').onclick = (e) => {
+      e.stopPropagation();
+      inspectFolder(document.getElementById('folder-input').value);
+    };
+    const folderInput = document.getElementById('folder-input');
+    folderInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') inspectFolder(e.target.value);
+    });
+    folderInput.addEventListener('input', () => {
+      const typed = cleanPathInput(folderInput.value);
+      if (typed !== currentFolder) {
+        step1Valid = false;
+        step2Valid = false;
+        step3Valid = false;
+        document.getElementById('btn-step1-next').disabled = true;
+        syncStepper();
+      }
+    });
+    folderInput.addEventListener('paste', () => {
+      setTimeout(() => {
+        const val = cleanPathInput(folderInput.value);
+        if (val) inspectFolder(val);
+      }, 100);
+    });
+
+    const dz = document.getElementById('dropzone');
+    dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('dragover'); });
+    dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
+    dz.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dz.classList.remove('dragover');
+      const txt = cleanPathInput(e.dataTransfer.getData('text/plain') || '');
+      if (txt && !txt.startsWith('http')) inspectFolder(txt);
+      else showAlert(t('step1.dropBrowserNote'));
+    });
+
+    document.getElementById('btn-step1-back').onclick = () => showScreen('home');
+    document.getElementById('btn-step1-next').onclick = () => {
+      if (!step1Valid) {
+        showAlert('Primero elegí y analizá una carpeta con archivos.');
+        return;
+      }
+      goToStep(2);
+    };
+
+    // Paso 2: Estilo y vista previa
+    document.getElementById('btn-toggle-all-templates').onclick = () => {
+      showAllTemplates = !showAllTemplates;
+      renderTemplates();
+    };
+    document.getElementById('site-title-input').addEventListener('input', () => {
+      invalidateFromStep2();
+      updateMiniPreview();
+    });
+    document.getElementById('site-desc-input').addEventListener('input', invalidateFromStep2);
+    document.querySelectorAll('input[name="site-theme"]').forEach((r) => {
+      r.addEventListener('change', invalidateFromStep2);
+    });
+
+    document.getElementById('btn-update-diff').onclick = () => runScaffold('update-preview');
+    document.getElementById('btn-replace-site').onclick = async () => {
+      const ok = await openModal({
+        title: '¿Reemplazar el sitio actual?',
+        html: '<p>Se guardará una copia de respaldo automática antes de volver a generar <code>site/</code>.</p>',
+        confirmLabel: 'Sí, reemplazar',
+        cancelLabel: 'Cancelar',
+        variant: 'blue'
+      });
+      if (ok && await runScaffold('force')) {
+        showToast('Sitio regenerado con respaldo');
+        await startLivePreview(false);
+      }
+    };
+
+    document.getElementById('btn-preview-large').onclick = async () => {
+      const btn = document.getElementById('btn-preview-large');
+      btn.disabled = true;
+      btn.textContent = 'Abriendo vista previa...';
+      try {
+        if (await ensureScaffolded()) {
+          await startLivePreview(true);
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = t('step2.previewLargeBtn', 'Ver en grande');
+      }
+    };
+
+    document.getElementById('btn-step2-back').onclick = () => goToStep(1);
+    document.getElementById('btn-step2-next').onclick = async () => {
+      const btn = document.getElementById('btn-step2-next');
+      btn.disabled = true;
+      btn.textContent = 'Preparando...';
+      try {
+        if (await ensureScaffolded()) {
+          if (goToStep(3)) {
+            await preparePublish();
+          }
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = t('step2.nextBtn', 'Siguiente: revisar ›');
+      }
+    };
+
+    // Paso 3: Revisar
+    document.querySelectorAll('.mode-box').forEach((b) => {
+      b.onclick = () => {
+        const nextMode = b.getAttribute('data-mode');
+        if (nextMode === currentMode) return;
+        currentMode = nextMode;
+        document.querySelectorAll('.mode-box').forEach((x) => {
+          const sel = x === b;
+          x.classList.toggle('selected', sel);
+          x.setAttribute('aria-checked', String(sel));
+        });
+        document.getElementById('named-fields').classList.toggle('hidden', currentMode !== 'named');
+        preparedReleaseId = '';
+        step3Valid = false;
+        syncStepper();
+        updatePublishButtonState();
+        preparePublish();
+      };
+    });
+    document.getElementById('confirm-publish-check').onchange = updatePublishButtonState;
+    document.getElementById('sqlite-confirm-check').onchange = updatePublishButtonState;
+    document.getElementById('btn-step3-back').onclick = () => goToStep(2);
+    document.getElementById('btn-recheck').onclick = preparePublish;
+    document.getElementById('btn-confirm-publish').onclick = () => confirmPublish(false);
+
+    // Paso 4: ¡Listo!
+    document.getElementById('btn-copy-published').onclick = () =>
+      lastPublishedUrl && navigator.clipboard.writeText(lastPublishedUrl).then(() => showToast(t('common.copied')));
+    document.getElementById('btn-open-published').onclick = () =>
+      lastPublishedUrl && api('POST', '/api/open-url', { url: lastPublishedUrl }, 10000);
+    document.getElementById('btn-share-whatsapp').onclick = () =>
+      lastPublishedUrl && api('POST', '/api/open-url', { url: 'https://wa.me/?text=' + encodeURIComponent('Mirá el sitio que publiqué: ' + lastPublishedUrl) }, 10000);
+    document.getElementById('btn-share-email').onclick = () =>
+      lastPublishedUrl && api('POST', '/api/open-url', { url: 'mailto:?subject=' + encodeURIComponent('Te comparto mi sitio') + '&body=' + encodeURIComponent(lastPublishedUrl) }, 10000);
+    document.getElementById('btn-howto-named').onclick = () => openAdvancedTool('connections');
+    document.getElementById('btn-goto-sites').onclick = () => showScreen('sites');
+    document.getElementById('btn-publish-another').onclick = resetWizardToEmpty;
+
+    // Mis sitios y Demonio local
+    document.getElementById('btn-sites-refresh').onclick = () => { loadSites(); loadDaemonStatus(); };
+    // Al volver a enfocar la ventana estando en "Mis sitios", refrescar automáticamente
+    // para detectar archivos recién agregados a tus carpetas.
+    let lastFocusRefresh = 0;
+    window.addEventListener('focus', () => {
+      const sitesView = document.getElementById('view-sites');
+      if (!sitesView || sitesView.classList.contains('hidden')) return;
+      const now = Date.now();
+      if (now - lastFocusRefresh > 2000) {
+        lastFocusRefresh = now;
+        loadSites();
+      }
+    });
+    const daemonBtn = document.getElementById('daemon-toggle-btn');
+    if (daemonBtn) daemonBtn.onclick = toggleDaemon;
+    const engineBadge = document.getElementById('home-engine-badge');
+    if (engineBadge) {
+      engineBadge.onclick = () => showScreen('sites');
+      engineBadge.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showScreen('sites'); }
+      });
+    }
+    document.getElementById('btn-sites-add').onclick = () => {
+      resetWizardToEmpty();
+      showScreen('wizard');
+      loadDoctor();
+    };
+    document.getElementById('autostart-toggle').onchange = async (e) => {
+      const enabled = e.target.checked;
+      const res = await api('POST', '/api/autostart', { enabled: enabled }, 15000);
+      if (!res.ok || res.data.error) {
+        e.target.checked = !enabled;
+        showAlert(extractErrMsg(res.data, 'No se pudo cambiar el arranque automático.'));
+      } else {
+        document.getElementById('autostart-status-heading').textContent = 'Arranque automático: ' + (enabled ? 'prendido' : 'apagado');
+        showToast(enabled ? 'Arranque automático prendido' : 'Arranque automático apagado');
+      }
+    };
+    document.querySelectorAll('[data-tool]').forEach((b) => {
+      b.onclick = () => openAdvancedTool(b.getAttribute('data-tool'));
+    });
+  }
+
+  async function init() {
+    startHeartbeat();
+    i18n = await fetch('/i18n/es.json').then((r) => r.json()).catch(() => ({}));
+    applyI18n();
+    if (window.P2SIcons) window.P2SIcons.hydrate(document);
+    bindEvents();
+    showScreen('home');
+
+    const [tRes] = await Promise.all([api('GET', '/api/templates'), loadBootstrap()]);
+    templates = (tRes.data && tRes.data.templates) || [];
+    renderTemplates();
+    loadDoctor();
+    loadSites();
+    loadDaemonStatus();
+
+    if (new URLSearchParams(window.location.search).get('guide') === '1') {
+      openModal({
+        title: 'Guía rápida en 3 pasos',
+        html:
+          '<div class="stack-sm">' +
+            '<div class="prep-row"><span class="num-orb green">1</span><div class="prep-row-body"><strong>Elegís una carpeta</strong> de tu compu con fotos, música, documentos o tu web.</div></div>' +
+            '<div class="prep-row"><span class="num-orb green">2</span><div class="prep-row-body"><strong>Elegís cómo se ve</strong> y mirás la vista previa antes de publicar.</div></div>' +
+            '<div class="prep-row"><span class="num-orb green">3</span><div class="prep-row-body"><strong>Confirmás y recibís tu enlace</strong> para compartir por WhatsApp o correo.</div></div>' +
+          '</div>',
+        confirmLabel: 'Empezar ahora',
+        cancelLabel: 'Cerrar',
+        variant: 'green'
+      }).then((go) => { if (go) { showScreen('wizard'); goToStep(1); loadDoctor(); } });
+    }
+  }
+
+  init();
+})();

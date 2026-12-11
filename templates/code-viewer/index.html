@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Visor de código</title>
+  <link rel="stylesheet" href="reset.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div>
+      <h1 id="site-title">Visor de código</h1>
+      <p id="site-description" class="subtitle"></p>
+    </div>
+    <div class="header-actions">
+      <button id="preview-toggle" class="btn hidden" type="button">▶ Vista previa HTML/CSS/JS</button>
+      <button id="theme-toggle" class="btn" type="button">🌙 Oscuro</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside class="tree-pane" aria-label="Árbol de archivos">
+      <input id="file-filter" type="search" placeholder="Filtrar archivos..." aria-label="Filtrar archivos">
+      <div id="file-tree" class="file-tree" role="tree"></div>
+    </aside>
+
+    <main class="editor-pane">
+      <div class="file-bar">
+        <div class="file-meta">
+          <strong id="current-path">Seleccioná un archivo</strong>
+          <span id="current-lang" class="badge"></span>
+        </div>
+        <button id="copy-code" class="btn" type="button">Copiar código</button>
+      </div>
+
+      <section id="preview-pane" class="preview-pane hidden" aria-label="Vista previa aislada">
+        <div class="preview-bar">
+          <span>Vista previa aislada en entorno seguro</span>
+          <button id="refresh-preview" class="btn" type="button">Recargar</button>
+        </div>
+        <iframe id="preview-frame" class="preview-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" title="Vista previa HTML/CSS/JS aislada"></iframe>
+      </section>
+
+      <div class="code-container">
+        <pre id="code-view" class="code-view"><code></code></pre>
+      </div>
+    </main>
+  </div>
+
+  <script src="utils.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

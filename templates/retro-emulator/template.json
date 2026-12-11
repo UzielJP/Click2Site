@@ -1,0 +1,14 @@
+{
+  "name": "retro-emulator",
+  "version": 1,
+  "displayName": "Consola Retro (NES, Game Boy, GBA)",
+  "description": "Reproductor para juegos caseros y ROMs libres de NES, Game Boy y GBA con controles táctiles, teclado, guardado en navegador y núcleos cargados únicamente desde paquetes opcionales verificados (PL-13).",
+  "triggers": ["≥70% ROMs reconocidas (.nes, .gb, .gbc, .gba); .md nunca cuenta como ROM"],
+  "requiredItemFields": ["id", "name", "entry"],
+  "prompt2siteConfig": {
+    "version": 1,
+    "spa": false,
+    "cleanUrls": false,
+    "headers": {}
+  }
+}

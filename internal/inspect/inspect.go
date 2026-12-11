@@ -10,14 +10,25 @@ import (
 	"strings"
 )
 
+// DefaultMaxFileSize es el límite de tamaño por archivo por defecto (64 MiB),
+// coherente con internal/release.
+const DefaultMaxFileSize int64 = 64 << 20
+
+// Options configura la inspección de una carpeta.
+type Options struct {
+	MaxFileSize int64 // 0 => DefaultMaxFileSize
+}
+
 // Result es el resultado de inspeccionar una carpeta.
 type Result struct {
 	SuggestedTemplate string         `json:"suggestedTemplate"`
 	Confidence        string         `json:"confidence"` // "high", "medium", "low"
+	Reason            string         `json:"reason,omitempty"`
 	FileCount         int            `json:"fileCount"`
 	TotalBytes        int64          `json:"totalBytes"`
 	FileTypes         map[string]int `json:"fileTypes"` // extensión -> cantidad
 	Items             []Item         `json:"items"`
+	Excluded          []string       `json:"excluded,omitempty"`
 	Warnings          []string       `json:"warnings,omitempty"`
 	Content           Content        `json:"content"` // content.json propuesto
 }
@@ -34,9 +45,18 @@ type Item struct {
 	Description string `json:"description,omitempty"`
 }
 
-// Inspect recorre una carpeta, clasifica sus archivos, sugiere el template más
-// adecuado y genera un content.json borrador.
+// Inspect recorre una carpeta con las opciones por defecto (64 MiB), clasifica
+// sus archivos, sugiere el template más adecuado y genera un content.json borrador.
 func Inspect(dir string) (*Result, error) {
+	return InspectWithOptions(dir, Options{})
+}
+
+// InspectWithOptions recorre una carpeta aplicando opts (como el límite de tamaño).
+func InspectWithOptions(dir string, opts Options) (*Result, error) {
+	maxFileSize := opts.MaxFileSize
+	if maxFileSize <= 0 {
+		maxFileSize = DefaultMaxFileSize
+	}
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, fmt.Errorf("inspect: %w", err)
@@ -101,6 +121,12 @@ func Inspect(dir string) (*Result, error) {
 		}
 
 		relSlash := filepath.ToSlash(rel)
+		if info.Size() > maxFileSize {
+			res.Excluded = append(res.Excluded, fmt.Sprintf("%s (%s, límite %s)", relSlash, formatBytes(info.Size()), formatBytes(maxFileSize)))
+			res.Warnings = append(res.Warnings, fmt.Sprintf("%s supera el límite de tamaño (%s > %s) y quedará excluido; usá --max-file-size para subir el límite", relSlash, formatBytes(info.Size()), formatBytes(maxFileSize)))
+			return nil
+		}
+
 		ext := strings.ToLower(filepath.Ext(name))
 		fileType := classifyExtension(ext)
 
@@ -134,6 +160,9 @@ func Inspect(dir string) (*Result, error) {
 	}
 
 	if res.FileCount == 0 {
+		if len(res.Excluded) > 0 {
+			return nil, fmt.Errorf("inspect: todos los archivos de %q superan el límite de tamaño (%s); usá --max-file-size para subir el límite", dir, formatBytes(maxFileSize))
+		}
 		return nil, fmt.Errorf("inspect: la carpeta %q está vacía o no contiene archivos válidos", dir)
 	}
 
@@ -141,118 +170,32 @@ func Inspect(dir string) (*Result, error) {
 		return res.Items[i].RelPath < res.Items[j].RelPath
 	})
 
-	tmpl, conf := detectTemplate(res.Items)
+	dctx := NewDetectContext(absDir, res.Items)
+	tmpl, conf, reason := DetectTemplateWithReason(dctx)
 	res.SuggestedTemplate = tmpl
 	res.Confidence = conf
+	res.Reason = reason
+
+	// Aviso PL-2: si la carpeta parece un proyecto web sin compilar (package.json).
+	if _, hasPkg := dctx.HasFile("package.json"); hasPkg {
+		res.Warnings = append(res.Warnings, "se detectó package.json (proyecto sin compilar): si tu proyecto necesita compilación, apuntá a la carpeta compilada (p. ej. dist/ o build/)")
+	}
 
 	folderTitle := humanTitle(filepath.Base(absDir))
-	res.Content = BuildContent(folderTitle, res.Items, tmpl)
+	res.Content = BuildContentWithRoot(folderTitle, res.Items, tmpl, absDir)
 
 	return res, nil
-}
-
-// detectTemplate aplica las heurísticas deterministas de detección (Paso 1.2).
-func detectTemplate(items []Item) (template string, confidence string) {
-	total := len(items)
-	if total == 0 {
-		return "file-gallery", "low"
-	}
-
-	var (
-		wasmCount    int
-		imageCount   int
-		mdOrTxtCount int
-		pdfCount     int
-		docCount     int
-		archiveCount int
-		audioCount   int
-		videoCount   int
-		dataCount    int
-	)
-
-	for _, it := range items {
-		switch it.Type {
-		case "wasm":
-			wasmCount++
-		case "image":
-			imageCount++
-		case "pdf":
-			pdfCount++
-		case "markdown":
-			mdOrTxtCount++
-			docCount++
-		case "doc":
-			docCount++
-			if it.Extension == ".txt" {
-				mdOrTxtCount++
-			}
-		case "audio":
-			audioCount++
-		case "video":
-			videoCount++
-		case "data":
-			dataCount++
-		default:
-			if isArchiveExt(it.Extension) {
-				archiveCount++
-			}
-		}
-	}
-
-	// 1. ≥1 archivo .wasm -> wasm-games (high)
-	if wasmCount >= 1 {
-		return "wasm-games", "high"
-	}
-
-	// 2. ≥80% imágenes -> photo-wall (high)
-	if float64(imageCount)/float64(total) >= 0.8 {
-		return "photo-wall", "high"
-	}
-
-	// 3. ≥80% archivos .md o .txt -> docs (high)
-	if float64(mdOrTxtCount)/float64(total) >= 0.8 {
-		return "docs", "high"
-	}
-
-	// 4. ≤5 archivos totales con imágenes + texto -> landing (medium)
-	if total <= 5 && imageCount >= 1 && mdOrTxtCount >= 1 && (imageCount+mdOrTxtCount == total) {
-		return "landing", "medium"
-	}
-
-	// 5. Mezcla de PDFs + imágenes + docs + zips (u otros tipos de galería) -> file-gallery (high)
-	categories := 0
-	if pdfCount > 0 {
-		categories++
-	}
-	if imageCount > 0 {
-		categories++
-	}
-	if docCount > 0 {
-		categories++
-	}
-	if archiveCount > 0 {
-		categories++
-	}
-	if audioCount > 0 {
-		categories++
-	}
-	if videoCount > 0 {
-		categories++
-	}
-	if dataCount > 0 {
-		categories++
-	}
-	if categories >= 2 {
-		return "file-gallery", "high"
-	}
-
-	// 6. Caso por defecto -> file-gallery (low)
-	return "file-gallery", "low"
 }
 
 // BuildContent construye un objeto Content válido para el template indicado a
 // partir de los items detectados en la carpeta.
 func BuildContent(title string, items []Item, templateName string) Content {
+	return BuildContentWithRoot(title, items, templateName, "")
+}
+
+// BuildContentWithRoot construye Content usando el registro de plantillas y
+// permitiendo a las plantillas leer metadatos del comienzo de los archivos en rootDir.
+func BuildContentWithRoot(title string, items []Item, templateName, rootDir string) Content {
 	if title == "" {
 		title = "Mi Sitio"
 	}
@@ -265,37 +208,20 @@ func BuildContent(title string, items []Item, templateName string) Content {
 		Items:       []ContentItem{},
 	}
 
-	switch templateName {
-	case "wasm-games":
-		c.Theme = "dark"
-		c.Items = buildWasmItems(items)
-	case "photo-wall":
-		c.Items = buildPhotoItems(items)
-	case "docs":
-		c.Items = buildDocItems(items)
-	default:
-		// file-gallery, landing, o cualquier otro template
-		for _, it := range items {
-			entry := "assets/" + it.RelPath
-			thumb := ""
-			if it.Type == "image" {
-				thumb = entry
-			}
-			c.Items = append(c.Items, ContentItem{
-				ID:          it.ID,
-				Name:        it.Name,
-				Description: it.Description,
-				Entry:       entry,
-				Thumb:       thumb,
-				Type:        it.Type,
-				Extra: map[string]any{
-					"size":      it.Size,
-					"extension": it.Extension,
-				},
-			})
+	if spec, ok := LookupTemplate(templateName); ok {
+		if spec.DefaultTheme != "" {
+			c.Theme = spec.DefaultTheme
+		}
+		if spec.DefaultDescription != nil {
+			c.Description = spec.DefaultDescription(len(items))
+		}
+		if spec.BuildItems != nil {
+			c.Items = spec.BuildItems(items, rootDir)
+			return c
 		}
 	}
 
+	c.Items = buildDefaultAssetItems(items, "assets")
 	return c
 }
 
@@ -470,6 +396,8 @@ func classifyExtension(ext string) string {
 		return "image"
 	case ".pdf":
 		return "pdf"
+	case ".cbz", ".cbr":
+		return "comic"
 	case ".md", ".markdown":
 		return "markdown"
 	case ".txt", ".doc", ".docx", ".odt", ".rtf", ".epub", ".ppt", ".pptx", ".xls", ".xlsx":
@@ -554,18 +482,10 @@ func humanTitle(s string) string {
 }
 
 func defaultDescription(templateName string, count int) string {
-	switch templateName {
-	case "wasm-games":
-		return "Colección de juegos y demos WebAssembly"
-	case "photo-wall":
-		return fmt.Sprintf("Galería fotográfica (%d elementos)", count)
-	case "docs":
-		return "Documentación y notas"
-	case "landing":
-		return "Página de presentación"
-	default:
-		return fmt.Sprintf("Galería de archivos (%d elementos)", count)
+	if spec, ok := LookupTemplate(templateName); ok && spec.DefaultDescription != nil {
+		return spec.DefaultDescription(count)
 	}
+	return fmt.Sprintf("Galería de archivos (%d elementos)", count)
 }
 
 func formatBytes(b int64) string {

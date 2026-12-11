@@ -1,6 +1,35 @@
-# Guía de Pruebas End-to-End (E2E) con Agentes Reales
+# Guía de Pruebas End-to-End (E2E)
 
-Esta guía detalla el procedimiento paso a paso para probar `prompt2site` en un entorno real con dos agentes de IA de código: **Claude Code** y **Codex CLI** (o Cursor / Gemini CLI), abarcando dos escenarios representativos:
+Esta guía incluye:
+1. **Lista de verificación con una persona nueva sin terminal (LA-6, objetivo: < 2 minutos siguiendo solo el README).**
+2. **Pruebas técnicas con agentes de IA reales (opcional) y resiliencia del supervisor.**
+
+---
+
+## Prueba 0 (LA-6): Persona nueva sin terminal (< 2 minutos)
+
+Objetivo: validar que una persona sin conocimientos previos ni uso de terminal puede descargar, abrir la app de escritorio (`prompt2site-ui`) y publicar una carpeta siguiendo únicamente [README.es.md](../README.es.md).
+
+### Lista de verificación
+
+- [ ] **Instalación y apertura:** Descargó el paquete, verificó el checksum y abrió `prompt2site-ui` (siguiendo el aviso de SmartScreen/Gatekeeper si apareció).
+- [ ] **Chequeo inicial (AP-2):** Entendió los resultados de `doctor` en español y pudo confirmar "Reparar" si faltaba `cloudflared`.
+- [ ] **Elegir carpeta (AP-3):** Seleccionó una carpeta con el botón nativo y vio la cantidad de archivos y la plantilla sugerida.
+- [ ] **Estilo y vista previa (AP-4 y AP-5):** Generó el sitio en `site/` sin alterar sus archivos originales y lo abrió en vista previa local (`127.0.0.1`).
+- [ ] **Confirmar y publicar (AP-6):** Revisó el resumen, entendió que el sitio sería público y que el modo `quick` es temporal, marcó la casilla y obtuvo el enlace público en menos de **2 minutos desde que abrió la app**.
+- [ ] **Gestión y cierre (AP-7 y AP-9):** Copió/abrió el enlace, verificó "Mis sitios", entendió el aviso de que cerrar la ventana no detiene sitios y pudo detener el sitio con confirmación.
+
+### Registro de fricciones detectadas
+
+| Fecha | Evaluador / SO | Tiempo total | Paso donde se trabó | Acción correctiva |
+|---|---|---|---|---|
+| *(completar en prueba real)* | | | | |
+
+---
+
+## Pruebas con Agentes Reales (opcional)
+
+Esta sección detalla el procedimiento paso a paso para probar `prompt2site` en un entorno real con dos agentes de IA de código: **Claude Code** y **Codex CLI** (o Cursor / Gemini CLI), abarcando dos escenarios representativos:
 1. **Escenario 1:** Carpeta con contenido mixto (imágenes, documentos, notas).
 2. **Escenario 2:** Juego o aplicación WebAssembly (WASM) multihilo que requiere aislamiento de origen cruzado (`SharedArrayBuffer`).
 

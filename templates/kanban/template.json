@@ -1,0 +1,14 @@
+{
+  "name": "kanban",
+  "version": 1,
+  "displayName": "Tablero Kanban (TODO.md)",
+  "description": "Convierte TODO.md, ROADMAP.md o BOARD.md en un tablero Kanban de solo lectura con progreso, filtro por etiqueta y línea de tiempo por fechas.",
+  "triggers": ["TODO.md, ROADMAP.md o BOARD.md con columnas ## y tareas - [ ]"],
+  "requiredItemFields": ["id", "name", "entry"],
+  "prompt2siteConfig": {
+    "version": 1,
+    "spa": false,
+    "cleanUrls": false,
+    "headers": {}
+  }
+}

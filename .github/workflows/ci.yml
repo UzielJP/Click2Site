@@ -19,11 +19,17 @@ jobs:
         with:
           go-version: '1.27'
 
-      - name: Build
+      - name: Build (engine)
         run: go build ./...
 
-      - name: Vet
+      - name: Vet (engine)
         run: go vet ./...
+
+      - name: Build & Vet (ui)
+        working-directory: ui
+        run: |
+          go build ./...
+          go vet ./...
 
       - name: Format check
         shell: bash
@@ -35,5 +41,22 @@ jobs:
             exit 1
           fi
 
-      - name: Test
-        run: go test ./...
+      - name: Test (engine + Hito 0 regression)
+        run: go test -count=1 ./...
+
+      - name: Test (ui)
+        working-directory: ui
+        run: go test -count=1 ./...
+
+  vps-ssh-e2e:
+    name: VPS SSH deploy + rollback E2E (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+
+      - name: Run VPS SSH E2E against container
+        run: bash scripts/ci-vps-ssh-e2e.sh

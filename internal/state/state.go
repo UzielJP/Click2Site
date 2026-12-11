@@ -14,23 +14,26 @@ import (
 
 // Site describe un sitio publicado.
 type Site struct {
-	Name         string            `json:"name"`
-	Folder       string            `json:"folder"`
-	SiteDir      string            `json:"siteDir"`
-	Mode         string            `json:"mode"`
-	Port         int               `json:"port"`
-	PublicURL    string            `json:"publicURL,omitempty"`
-	TunnelToken  string            `json:"tunnelToken,omitempty"` // named; 0600, nunca en logs
-	Status       string            `json:"status"`                // "running" | "stopped"
-	ReleaseDir   string            `json:"releaseDir,omitempty"`
-	CreatedAt    string            `json:"createdAt,omitempty"`
-	LastRecovery string            `json:"lastRecovery,omitempty"`
-	TunnelPID    int               `json:"tunnelPID,omitempty"`
-	SPA          bool              `json:"spa,omitempty"`
-	CleanURLs    bool              `json:"cleanUrls,omitempty"`
-	Headers      map[string]string `json:"headers,omitempty"`
-	Modes        []string          `json:"modes,omitempty"` // orden de respaldo
-	FixedURL     bool              `json:"fixedURL,omitempty"`
+	Name           string            `json:"name"`
+	Folder         string            `json:"folder"`
+	SiteDir        string            `json:"siteDir"`
+	Mode           string            `json:"mode"`
+	Port           int               `json:"port"`
+	PublicURL      string            `json:"publicURL,omitempty"`
+	TunnelToken    string            `json:"tunnelToken,omitempty"`    // heredado; CS-1 lo migra al llavero y lo borra de aquí
+	TunnelTokenRef string            `json:"tunnelTokenRef,omitempty"` // referencia en internal/secrets (sin valor)
+	Status         string            `json:"status"`                   // "running" | "stopped" | "waiting_keychain"
+	StatusReason   string            `json:"statusReason,omitempty"`
+	ReleaseDir     string            `json:"releaseDir,omitempty"`
+	CreatedAt      string            `json:"createdAt,omitempty"`
+	LastRecovery   string            `json:"lastRecovery,omitempty"`
+	TunnelPID      int               `json:"tunnelPID,omitempty"`
+	SPA            bool              `json:"spa,omitempty"`
+	CleanURLs      bool              `json:"cleanUrls,omitempty"`
+	Headers        map[string]string `json:"headers,omitempty"`
+	Modes          []string          `json:"modes,omitempty"` // orden de respaldo
+	FixedURL       bool              `json:"fixedURL,omitempty"`
+	MaxFileSize    int64             `json:"maxFileSize,omitempty"`
 }
 
 // File es el contenido de state.json.
@@ -104,6 +107,9 @@ func Load() (*File, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	if len(data) >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF {
+		data = data[3:]
 	}
 	if err := json.Unmarshal(data, f); err != nil {
 		return nil, fmt.Errorf("state.json inválido: %w", err)

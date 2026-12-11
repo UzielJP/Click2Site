@@ -28,11 +28,16 @@ var forbiddenHeaders = map[string]bool{
 
 // LoadSiteConfig lee y valida de forma estricta un .prompt2site.json.
 func LoadSiteConfig(path string) (SiteConfig, error) {
-	var cfg SiteConfig
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return cfg, err
+		return SiteConfig{}, err
 	}
+	return ParseSiteConfig(data)
+}
+
+// ParseSiteConfig valida de forma estricta el contenido JSON de .prompt2site.json.
+func ParseSiteConfig(data []byte) (SiteConfig, error) {
+	var cfg SiteConfig
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&cfg); err != nil {

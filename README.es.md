@@ -4,20 +4,24 @@
   <b>Español</b> | <a href="README.md">Read in English</a>
 </p>
 
-> Dale un prompt a tu agente de IA (o ejecutá un comando) para convertir cualquier carpeta local en un sitio web público y seguro — alojado directamente desde tu PC.
+> Convertí cualquier carpeta de tu computadora en un sitio web en línea en menos de 2 minutos — sin terminal, sin IA y sin cuentas obligatorias.
 
-`prompt2site` es una herramienta ligera (binario único en Go, sin dependencias externas) diseñada para agentes de IA y desarrolladores:
-1. **Inspecciona y genera** un sitio web listo para publicar a partir de cualquier carpeta usando **5 templates embebidos** (`wasm-games`, `photo-wall`, `docs`, `landing`, `file-gallery`) o el HTML creado por tu agente.
-2. Crea una **copia congelada y segura** (release) del directorio `site/` de tu proyecto y **escanea automáticamente en busca de secretos**, claves privadas o variables de entorno para evitar filtraciones accidentales.
-3. Sirve el contenido únicamente en `127.0.0.1` con cabeceras de seguridad estrictas, soporte SPA, clean URLs y WebAssembly (`application/wasm`).
-4. Lo expone a internet mediante túneles seguros (`quick`, `named` con dominio propio en Cloudflare, o `ssh` como respaldo).
-5. Un demonio en segundo plano supervisa la conexión, reinicia el servidor o el túnel si fallan, rota URLs ante caídas y levanta los sitios tras reiniciar la PC.
+`prompt2site` es una aplicación de escritorio y una CLI en Go de código abierto, sin telemetría y sin dependencias externas en el motor:
+1. **Pensada para cualquier persona (sin IA ni terminal):** Elegí una carpeta desde la app (`prompt2site-ui`), elegí un estilo, mirá la vista previa local en `127.0.0.1`, revisá qué archivos se van a exponer y publicá con una confirmación.
+2. **16 plantillas integradas:** Detecta automáticamente webs ya hechas (`static`), galerías de fotos (`photo-wall`), documentación (`docs`), presentaciones (`slides`), reproductor de audio (`audio-player`), explorador de datos CSV/TSV/JSON (`data-explorer`), blogs/bitácoras (`changelog`), tableros Kanban (`kanban`), páginas de enlaces (`link-hub`), notebooks Jupyter (`notebook-viewer`), visor de código (`code-viewer`), comparador antes/después y diffs (`before-after`), docs OpenAPI/Postman (`api-docs`), juegos WebAssembly (`wasm-games`), páginas de presentación (`landing`) y galerías de archivos (`file-gallery`).
+3. **Seguridad por defecto:** Revisar el resumen jamás modifica un sitio en línea (`pending/<releaseId>`), el escáner de secretos bloquea posibles claves ocultando su valor (`[OCULTO]`), todo servidor local escucha solo en `127.0.0.1` y las credenciales se guardan en el llavero del sistema operativo.
+4. **Integración opcional con agentes:** Si además usás agentes de código, las skills (`prompt2site-publish`, `prompt2site-make-page`) y el servidor MCP (`prompt2site mcp-serve`) siguen funcionando de forma opcional.
+
+> **Recorrido de 30 segundos (app de escritorio):** Abrí `prompt2site-ui` → Chequeo inicial → Elegí tu carpeta → Elegí un estilo → Vista previa local (`127.0.0.1`) → Revisá el resumen y confirmá → Copiá tu enlace. *(Espacio reservado para `docs/demo-30s.gif` al publicar la primera etiqueta.)*
 
 ---
 
-## ⚡ Instalación en 3 pasos
+## ⬇️ Descarga e instalación
 
-### 1. Descargá e instalá `prompt2site`
+### App de escritorio (recomendada — sin terminal)
+Descargá `prompt2site-app_<sistema>_<arquitectura>.zip` (Windows) o `.tar.gz` (macOS / Linux) desde [GitHub Releases](https://github.com/UzielJP/prompt2site/releases), verificá el checksum SHA-256, descomprimí y abrí `prompt2site-ui`.
+
+### Instalador CLI en un comando (verifica checksum SHA-256)
 
 **En Linux / macOS:**
 ```bash
@@ -29,136 +33,77 @@ curl -fsSL https://raw.githubusercontent.com/UzielJP/prompt2site/main/install.sh
 irm https://raw.githubusercontent.com/UzielJP/prompt2site/main/install.ps1 | iex
 ```
 
-*(O compilalo desde el código fuente con `go install ./cmd/prompt2site`)*
+*(Los instaladores siempre preguntan antes de descargar `cloudflared`, instalar skills o activar arranque automático; por defecto todo viene en **No**.)*
 
-### 2. Registrá las skills para tus agentes de IA
+### Cómo verificar el checksum y abrir la app si el sistema muestra advertencias (SmartScreen / Gatekeeper)
 
+Mientras los binarios no cuenten con firma de código comercial, Windows y macOS pueden mostrar una advertencia de editor desconocido. Verificá primero el checksum SHA-256 contra `checksums.txt` de la release:
+
+**Windows (PowerShell):**
+```powershell
+Get-FileHash .\prompt2site-app_windows_amd64.zip -Algorithm SHA256
+# Compará el hash con la línea correspondiente en checksums.txt
+```
+Si aparece **Windows SmartScreen** ("Windows protegió su PC") después de confirmar el checksum: hacé clic en **Más información** → **Ejecutar de todas formas**.
+
+**macOS (Terminal):**
 ```bash
-prompt2site install-skill
+shasum -a 256 prompt2site-app_darwin_arm64.tar.gz
+# Compará con checksums.txt
 ```
-*Detecta automáticamente agentes como Claude Code, Codex CLI, Cursor o Gemini CLI y les enseña a usar `prompt2site`.*
+Si **macOS Gatekeeper** bloquea la apertura después de confirmar el checksum: clic derecho sobre el binario → **Abrir** → **Abrir** (o en **Configuración del Sistema → Privacidad y seguridad → Abrir de todos modos**).
 
-### 3. Verificá y corregí requisitos con `doctor`
-
+**Linux:**
 ```bash
-prompt2site doctor --fix
-```
-*Verifica permisos, puertos, cliente SSH y descarga la versión oficial de `cloudflared` si no está presente en tu PATH.*
-
----
-
-## 🚀 Uso rápido
-
-### Con un agente de IA (Prompt → Site)
-Simplemente pedile a tu agente:
-> *"Armá una página para presentar los documentos de esta carpeta y publicala con prompt2site."*
-
-El agente inspeccionará la carpeta, generará el contenido en `<carpeta>/site/`, te mostrará el resumen de archivos a exponer, esperará tu confirmación y te devolverá la URL pública.
-
-### Desde la terminal
-
-1. Colocá tu sitio estático en `./mi-sitio/site/index.html` (o generalo con `prompt2site scaffold ./mi-sitio`).
-2. Hacé una previsualización de lo que se publicará (código 2):
-   ```bash
-   prompt2site publish ./mi-sitio --name demo
-   ```
-3. Publicalo con confirmación explícita (`--yes`):
-   ```bash
-   prompt2site publish ./mi-sitio --name demo --yes
-   ```
-4. Consultá el estado de tus sitios:
-   ```bash
-   prompt2site status
-   ```
-
----
-
-## 🎨 Generación de sitios con templates
-
-No necesitás escribir HTML a mano ni usar IA para armar una página a partir de una carpeta con archivos:
-
-```bash
-# 1. Analizar una carpeta y ver qué template se recomienda
-prompt2site inspect ./mi-carpeta
-
-# 2. Generar automáticamente ./mi-carpeta/site/ con el template sugerido
-prompt2site scaffold ./mi-carpeta
-
-# 3. Previsualizar y publicar
-prompt2site publish ./mi-carpeta --name mi-sitio
-prompt2site publish ./mi-carpeta --name mi-sitio --yes
+sha256sum prompt2site-app_linux_amd64.tar.gz
 ```
 
-`prompt2site` incluye **5 templates embebidos** (`wasm-games`, `photo-wall`, `docs`, `landing`, `file-gallery`) que consumen un contrato unificado `site/content.json`. Consultá el detalle completo en [docs/TEMPLATES.md](docs/TEMPLATES.md).
+---
+
+## 🌐 Tabla de modos de publicación
+
+| Modo | Estabilidad de la URL | Requisitos | Ideal para | Limitación clave |
+|---|---|---|---|---|
+| **`quick`** *(por defecto)* | Temporal (`*.trycloudflare.com`, cambia si se reinicia el túnel) | Gratis, sin cuenta (`cloudflared`) | Pruebas rápidas y compartir al instante | **Solo para pruebas:** sin garantía de uptime, hasta 200 pedidos simultáneos, la PC debe quedar encendida. |
+| **`named`** | Permanente con tu propio dominio (`https://app.tudominio.com`) | Cuenta gratuita de Cloudflare + dominio | Sitios personales desde tu PC | La PC debe quedar encendida; token guardado en el llavero del SO. |
+| **`ssh`** *(respaldo opcional)* | Temporal (`*.lhr.life`) | Cliente `ssh` nativo | Respaldo automático (desactivable con `--fallback none`) | El tráfico pasa por `localhost.run`; la URL puede rotar. |
+| **`vps`** | Permanente con dominio propio y HTTPS automático (`Caddy`) | Tu propio VPS Ubuntu/Debian LTS | Sitios 24/7 sin dejar tu PC encendida | Vos contratás y administrás tu VPS; el proyecto no toca facturación. |
 
 ---
 
-## 🤖 Integración MCP (Model Context Protocol)
+## ⚖️ Limitaciones honestas y responsabilidades
 
-`prompt2site` expone sus operaciones como servidor MCP nativo sobre `stdio` (JSON-RPC 2.0) mediante `prompt2site mcp-serve`, ofreciendo las tools `inspect_directory`, `list_templates`, `scaffold_site`, `publish_site`, `site_status` y `stop_site`.
-
-Ejemplo de configuración para Claude Desktop o Cursor:
-```json
-{
-  "mcpServers": {
-    "prompt2site": {
-      "command": "prompt2site",
-      "args": ["mcp-serve"]
-    }
-  }
-}
-```
-Consultá la guía completa en [docs/MCP.md](docs/MCP.md).
+- **Tu PC debe quedar encendida** para los modos `quick`, `named` y `ssh`. Si necesitás disponibilidad 24/7, usá el modo `vps`.
+- **Modo `quick` es solo para pruebas:** Cloudflare Quick Tunnels no tiene garantía de disponibilidad, limita a ~200 solicitudes simultáneas y cambia de dirección si el túnel cae (republicar cambios en caliente conserva la URL mientras el túnel siga vivo).
+- **Archivos grandes:** Los archivos mayores a `64 MiB` se excluyen por defecto (configurable con `--max-file-size`) y no quedan como enlaces rotos.
+- **Cero telemetría y sin servicios centrales:** La app nunca hace llamadas de red sin que se lo pidas (incluso buscar actualizaciones es un botón manual que avisa antes de consultar GitHub).
+- **Uso aceptable y descargo:** Prohibidos el phishing, malware y contenido ilegal ([ACCEPTABLE_USE.md](ACCEPTABLE_USE.md), [PRIVACY.md](PRIVACY.md), [SECURITY.md](SECURITY.md)). Este software se distribuye bajo **Apache-2.0** **"tal cual", sin soporte ni garantía de ningún tipo**. **Cada persona responde por lo que publica.**
 
 ---
 
-## 🌐 Modos de túnel
-
-- **`quick` (por defecto):** Utiliza los Quick Tunnels gratuitos de Cloudflare (`*.trycloudflare.com`). **La URL es temporal y está pensada únicamente para pruebas, demostraciones y desarrollo.** No requiere registro ni cuenta.
-- **`named` (producción / permanente):** Para una URL permanente con tu propio dominio en Cloudflare. Requiere cuenta gratuita de Cloudflare Zero Trust. Seguí la guía paso a paso en [docs/NAMED-TUNNEL.md](docs/NAMED-TUNNEL.md).
-- **`ssh` (respaldo):** Conexión vía `localhost.run` mediante el cliente SSH nativo del sistema operativo. Se activa de forma automática si `cloudflared` falla repetidamente.
-
----
-
-## 🔒 Privacidad y arquitectura: Qué es y qué NO es
-
-- **Tu PC es el servidor:** `prompt2site` corre en tu computadora local. El contenido estático se sirve directamente desde tu máquina hacia el túnel.
-- **Sin servidores intermedios:** El proyecto `prompt2site` **no opera ningún servicio de hosting, servidor relay, base de datos en la nube ni recopila telemetría de ningún tipo.**
-- **Sin telemetría:** Cero llamadas analíticas, cero rastreo, cero tokens de suscripciones de IA.
-- **Aislamiento seguro:** El servidor local escucha **exclusivamente en `127.0.0.1`** (nunca en `0.0.0.0`).
-- **Defensa contra filtraciones:** La release congelada excluye automáticamente `node_modules`, `.git`, `.env*`, `.prompt2site*`, archivos ocultos y symlinks.
-
----
-
-## ⚠️ Aviso de uso aceptable y descargo de responsabilidad
-
-### Aviso de uso aceptable
-`prompt2site` fue diseñado para compartir prototipos, sitios estáticos personales, dashboards locales y proyectos generados con IA. No utilices esta herramienta para servir contenido malicioso, phishing, distribución de malware, spam ni ningún material que infrinja los términos de servicio de los proveedores de túneles (Cloudflare y localhost.run) ni las leyes aplicables de tu jurisdicción.
-
-### Descargo de garantía (Disclaimer)
-Este software se distribuye bajo la licencia **Apache License, Version 2.0 (Apache-2.0)** "tal cual", sin garantías de ningún tipo, expresas o implícitas. Los autores no se hacen responsables de ninguna interrupción del servicio, pérdida de datos, exposición accidental por mala configuración del usuario ni del uso indebido que terceros hagan de esta herramienta.
-
----
-
-## 📖 Comandos disponibles
+## 📖 Comandos CLI principales
 
 | Comando | Descripción |
 |---|---|
-| `prompt2site inspect <carpeta> [--json]` | Inspecciona una carpeta, clasifica archivos y sugiere el template ideal. |
-| `prompt2site scaffold <carpeta> [--template T] [--force]` | Genera `<carpeta>/site/` completo usando un template embebido y valida rutas. |
-| `prompt2site publish <carpeta>` | Crea release, escanea secretos y expone el sitio (requiere `--yes`). |
-| `prompt2site status [--json]` | Muestra el estado, URLs activas y salud de todos los sitios. |
-| `prompt2site logs <sitio>` | Muestra los últimos eventos de conexión, salud y supervisor. |
-| `prompt2site stop <sitio> \| --all` | Detiene y despublica un sitio o todos los sitios. |
-| `prompt2site autostart on\|off` | Configura el demonio para iniciar automáticamente con tu sesión de usuario. |
-| `prompt2site doctor [--fix]` | Diagnostica dependencias del sistema y repara lo necesario. |
-| `prompt2site install-skill [--project <dir>]` | Instala las skills en agentes de IA y crea `AGENTS.md` opcional. |
-| `prompt2site mcp-serve` | Inicia el servidor MCP sobre stdio (JSON-RPC 2.0) para agentes de IA. |
-| `prompt2site daemon` | Proceso en segundo plano para supervisión y ciclo de vida. |
+| `prompt2site inspect <carpeta> [--json]` | Inspecciona una carpeta y sugiere la plantilla con su motivo. |
+| `prompt2site templates [--json]` | Lista las 16 plantillas disponibles en el motor. |
+| `prompt2site scaffold <carpeta> [--template T] [--update [--yes]] [--force]` | Genera o actualiza `<carpeta>/site/` sin perder cambios editados. |
+| `prompt2site preview <carpeta> [--json]` | Vista previa local exacta en `127.0.0.1` sin abrir túnel. |
+| `prompt2site publish <carpeta> [--yes] [--release ID] [--json-stream]` | Prepara y escanea la release (código 2 sin `--yes`) y publica. |
+| `prompt2site status [--json]` | Estado de sitios, salud en caché y estado del arranque automático. |
+| `prompt2site logs <sitio> [--json]` | Últimos eventos de un sitio (sin secretos). |
+| `prompt2site stop <sitio> \| --all` | Detiene y despublica uno o todos los sitios. |
+| `prompt2site connections list\|save\|delete` | Gestiona conexiones en el llavero del sistema (nunca muestra valores). |
+| `prompt2site cloudflare guide\|validate-token\|verify\|create-tunnel` | Guía, validación y verificación de dominio propio en Cloudflare. |
+| `prompt2site dns guide\|check\|diagnose\|cf-create\|cf-delete` | Registros DNS exactos, propagación y diagnóstico de problemas. |
+| `prompt2site vps add\|keygen\|trust\|bootstrap\|deploy\|rollback\|status\|remove\|audit` | Despliegue 24/7 en VPS propio con Caddy, HTTPS, rollback y auditoría. |
+| `prompt2site doctor [--fix] [--json-stream]` | Verifica requisitos y descarga `cloudflared` con SHA-256 si se pide. |
+| `prompt2site autostart on\|off` | Activa o desactiva el inicio automático (apagado por defecto). |
+| `prompt2site install-skill` / `mcp-serve` | Integración opcional con agentes de IA (ver [docs/MCP.md](docs/MCP.md)). |
 
 ---
 
-## 📄 Licencia
+## 📄 Licencia y comunidad
 
-Apache-2.0. Consultá [LICENSE](LICENSE) y [NOTICE](NOTICE).
+Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)). Para colaborar consultá [CONTRIBUTING.md](CONTRIBUTING.md) y [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 English documentation available at [README.md](README.md).

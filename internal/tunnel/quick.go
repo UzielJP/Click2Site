@@ -8,11 +8,24 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
 // quickURLRe captura la URL de un Quick Tunnel (PLAN.md, sección 3).
 var quickURLRe = regexp.MustCompile(`https://[a-z0-9-]+\.trycloudflare\.com`)
+
+// isCloudflareRateLimit detecta cuando Cloudflare rechaza temporalmente la
+// creación de un Quick Tunnel con HTTP 429 (demasiadas solicitudes recientes).
+func isCloudflareRateLimit(err error) bool {
+	if err == nil {
+		return false
+	}
+	low := strings.ToLower(err.Error())
+	return strings.Contains(low, "status 429") ||
+		strings.Contains(low, "too many requests") ||
+		strings.Contains(low, "tunnelstore request failed")
+}
 
 // Quick expone el puerto con un Quick Tunnel de Cloudflare. La URL es
 // temporal y Cloudflare lo ofrece solo para pruebas y desarrollo.
@@ -29,6 +42,8 @@ type Quick struct {
 	Client *http.Client
 	// URLPattern reemplaza el patrón de URL pública (tests).
 	URLPattern *regexp.Regexp
+	// RateLimitDelay controla la pausa antes de reintentar tras un HTTP 429 (por defecto 3 s).
+	RateLimitDelay time.Duration
 }
 
 // Mode implementa Tunnel.
@@ -49,8 +64,25 @@ func (q *Quick) Run(ctx context.Context, localPort int, events chan<- Event) err
 	}
 	urlSeen, err := q.runOnce(ctx, bin, localPort, events, proto)
 	if err != nil && ctx.Err() == nil && !urlSeen && q.Protocol == "" {
-		// La red puede bloquear QUIC; reintentamos con http2.
-		_, err = q.runOnce(ctx, bin, localPort, events, "http2")
+		if isCloudflareRateLimit(err) {
+			// Cloudflare devolvió 429: esperar brevemente antes de reintentar para no
+			// agravar el límite de solicitudes en lugar de reintentar al instante.
+			delay := q.RateLimitDelay
+			if delay <= 0 {
+				delay = 3 * time.Second
+			}
+			select {
+			case <-ctx.Done():
+				emit(events, Event{Type: EventExit, Err: ctx.Err()})
+				return ctx.Err()
+			case <-time.After(delay):
+			}
+		}
+		// La red puede bloquear QUIC o haber sufrido un límite temporal; reintentamos con http2.
+		urlSeen, err = q.runOnce(ctx, bin, localPort, events, "http2")
+	}
+	if !urlSeen {
+		emit(events, Event{Type: EventExit, Err: err})
 	}
 	return err
 }
@@ -61,7 +93,7 @@ func (q *Quick) binary() (string, error) {
 	}
 	bin, err := EnsureBinary()
 	if err != nil {
-		return "", fmt.Errorf("cloudflared no disponible (%v; probá `prompt2site doctor --fix`)", err)
+		return "", fmt.Errorf("cloudflared no disponible (%v; probá `click2site doctor --fix`)", err)
 	}
 	return bin, nil
 }
@@ -102,6 +134,8 @@ func (q *Quick) runOnce(ctx context.Context, bin string, localPort int, events c
 		}
 	}()
 
+	readyCtx, cancelReady := context.WithCancel(ctx)
+	var readyWG sync.WaitGroup
 	urlSeen := false
 	var stderr strings.Builder
 	urlRe := q.URLPattern
@@ -112,26 +146,35 @@ func (q *Quick) runOnce(ctx context.Context, bin string, localPort int, events c
 	go func() {
 		defer close(scannerDone)
 		scanner := bufio.NewScanner(stdout)
+		scanner.Buffer(make([]byte, 16*1024), 256*1024)
 		for scanner.Scan() {
 			line := scanner.Text()
 			if m := urlRe.FindString(line); m != "" && !urlSeen {
 				urlSeen = true
 				emit(events, Event{Type: EventURLReady, URL: m, PID: pid})
-				if waitURLReady(ctx, m, q.Client) {
-					emit(events, Event{Type: EventReady, URL: m, PID: pid})
-				}
+				readyWG.Add(1)
+				go func(targetURL string) {
+					defer readyWG.Done()
+					if waitURLReady(readyCtx, targetURL, q.Client) {
+						emit(events, Event{Type: EventReady, URL: targetURL, PID: pid})
+					}
+				}(m)
 			} else if !urlSeen {
-				if stderr.Len() > 0 {
-					stderr.WriteByte('\n')
+				if stderr.Len() < 4096 {
+					if stderr.Len() > 0 {
+						stderr.WriteByte('\n')
+					}
+					stderr.WriteString(line)
 				}
-				stderr.WriteString(line)
 			}
 		}
 	}()
 
 	waitErr := cmd.Wait()
 	close(stopWatch)
+	cancelReady()
 	<-scannerDone
+	readyWG.Wait()
 
 	if !urlSeen {
 		errText := strings.TrimSpace(stderr.String())

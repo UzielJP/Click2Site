@@ -179,3 +179,104 @@ menores, decidir y registrar acá.
 
 - **Nombre único de extremo a extremo**: el módulo Go, el binario CLI (`cmd/prompt2site`), el archivo de configuración por sitio (`.prompt2site.json`), las skills (`prompt2site-publish` y `prompt2site-make-page`), el servidor MCP y los instaladores se unificaron bajo el nombre `prompt2site` para coincidir con el repositorio `UzielJP/prompt2site`.
 
+## Hito 0 — MS-1: Revisar sin tocar lo publicado
+
+- **Área aparte `pending/<releaseId>`**: `Store.Prepare` congela y escanea la release en `<releases>/<sitio>/pending/<releaseId>/` con metadatos en `<releaseId>.json` (hermano fuera del directorio para no filtrar metadatos en `current/`). Nunca modifica `current/` ni crea/poda archivos `r-*`. Se conservan hasta 10 revisiones pendientes sin afectar el historial de publicaciones.
+- **Lista de archivos y hashes**: `Summary` mantiene `files` (conteo entero) por compatibilidad y suma `releaseId` y `fileList` (`path`, `size`, `sha256` en hexadecimal). `Store.Activate` verifica todos los hashes SHA-256 antes de hacer el swap atómico a `current/`.
+- **Congelado de `.prompt2site.json`**: los bytes crudos de `.prompt2site.json` (si existía al preparar) se guardan en los metadatos de `pending/<releaseId>.json` y el demonio los valida con `server.ParseSiteConfig`, asegurando que `--yes --release <id>` publique exactamente lo revisado incluso si la carpeta cambia después.
+- **Sin doble archivado**: en `publish --yes` sin `--release`, la CLI prepara la release en `pending/<id>` (validando secretos antes de iniciar el demonio) y envía ese `releaseId` al demonio para una única activación (`Activate`), dejando una sola release archivada por publicación confirmada.
+- **MCP `publish_site` exige `releaseId`**: con `confirm: false` llama a `Prepare`; con `confirm: true` exige `releaseId` de la revisión previa y aclara que la confirmación humana final depende del cliente MCP.
+
+## Hito 0 — MS-2: Escáner de secretos confiable
+
+- **Reglas ampliadas sin falsos positivos**: la regla de asignación reconoce identificadores con prefijo o camelCase (`DB_PASSWORD`, `client_secret`, `dbPassword`) y claves entre comillas simples/dobles en JSON y YAML, filtrando llamadas a función (`getPassword()`), referencias de entorno (`process.env.*`, `${...}`), URLs sin credenciales y placeholders conocidos (`changeme`, `YOUR_API_KEY`, `****`, etc.).
+- **Escaneo en streaming sin tope de 1 MiB**: `ScanDirDetailed` inspecciona los primeros 8 KiB para detectar binarios (byte NUL) y lee archivos de texto de cualquier tamaño (dentro de `MaxFileSize`) línea por línea con ventanas de 256 KiB y solapamiento de 256 bytes para líneas minificadas.
+- **Archivos sin revisar**: los binarios presentes en la release se reportan en `Summary.Unreviewed` (`unreviewed` en JSON/MCP y `Sin revisar (binario): ...` en texto CLI).
+- **Redacción obligatoria de valores**: `Finding.Snippet` reemplaza toda coincidencia de secreto por `[OCULTO]` antes de salir del escáner, garantizando que el valor crudo nunca aparezca en texto, JSON, API del demonio ni errores MCP.
+
+## Hito 0 — MS-3: Republicar sin cambiar la URL
+
+- **Releases inmutables + archivo puntero `active`**: en Windows no es posible renombrar un directorio (`current/`) mientras existe un descriptor de archivo abierto por una descarga HTTP en curso. `Store.Activate` promueve cada release a un directorio inmutable `r-YYYYMMDD-HHMMSS.000000` (nunca renombrado una vez vivo) y actualiza el puntero `active`, manteniendo la release activa más las últimas 3 archivadas. `Store.ActiveDir()` mantiene compatibilidad con directorios heredados `current/`.
+- **Cambio de root en caliente en `internal/server`**: `Server.SetRoot` intercambia el directorio raíz bajo `sync.RWMutex` y cada petición captura el root una sola vez al inicio, permitiendo que las descargas en curso terminen íntegras mientras las nuevas peticiones sirven la release actualizada sin reiniciar el servidor ni el túnel.
+- **Republicación sin corte en el demonio**: `POST /publish` valida y prepara la release antes de tocar el sitio activo; si el sitio ya corre con modo/puerto/respaldo compatibles, conserva el túnel (y la URL quick). Si cambian cabeceras, SPA o cleanUrls, reinicia únicamente el servidor local en el mismo puerto (con `Server.Listen()` síncrono antes de servir).
+
+## Hito 0 — MS-4: Token fuera de la línea de comandos
+
+- **Fuentes seguras de token (`--token-file` y `--token-stdin`)**: `publish` lee el token con tope de 64 KiB y recorte de espacios/saltos de línea sin exponerlo jamás en argumentos, logs ni salidas. Se agregó `cli.RunWithInput` para inyectar `stdin` en pruebas manteniendo `cli.Run` compatible.
+- **Deprecación temporal de `--tunnel-token`**: sigue operativo durante una versión emitiendo una advertencia clara en `stderr` que dirige a `--token-file`/`--token-stdin`; se rechaza combinar más de una fuente de token.
+- **Transparencia sobre persistencia**: hasta implementar el llavero del sistema en CS-1, la documentación (`docs/NAMED-TUNNEL.md`) y la skill explican explícitamente que el token queda almacenado en `state.json` (`0600`).
+
+## Hito 0 — MS-5: Arranque automático solo si lo pido
+
+- **Sin activación silenciosa**: `publish --yes` ya no registra `autostart` automáticamente. En `install.sh` e `install.ps1`, los pasos opcionales (`install-skill`, `doctor --fix`, `autostart on`) preguntan explícitamente y toman "No" por defecto en ejecuciones no interactivas.
+- **Visibilidad en `status`**: `prompt2site status` informa en texto si el inicio automático está activo junto con el comando exacto para desactivarlo (`prompt2site autostart off`), y expone `"autostart": bool` en `--json`.
+
+## Hito 0 — MS-6: Actualizar el sitio sin perder cambios
+
+- **Sincronización no destructiva (`scaffold --update`)**: `scaffold.Sync` compara por SHA-256 la carpeta origen contra `site/assets/` (o `site/games/`) y mezcla `content.json` preservando título, descripción, tema, `extra` y nombres/descripciones editados por elemento, sin tocar jamás `index.html`, `style.css`, `app.js` ni `.prompt2site.json`. Sin `--yes` muestra el diff y sale con código `2`; con `--yes` aplica los cambios y valida el sitio.
+- **Respaldo previo en `scaffold --force`**: antes de borrar un `site/` existente se guarda una copia completa en `<estado>/backups/<sitio>-<timestamp>` (fuera de `site/` y de la carpeta del proyecto para que nunca se publique ni ensucie los archivos originales).
+- **Aviso de desincronización en `publish`**: `scaffold.DetectUnsyncedSourceFiles` detecta archivos en la carpeta origen que faltan en `site/` y los reporta como advertencia en el resumen de `publish`.
+
+## Hito 0 — MS-7: Archivos grandes coherentes
+
+- **Límite coherente en `inspect`, `scaffold` y `publish`**: `inspect.DefaultMaxFileSize` (64 MiB) y el flag `--max-file-size` se aplican ya desde `inspect` y `scaffold`. Los archivos que superan el límite no se copian a `site/` ni se enlazan en `content.json` (evitando enlaces rotos), y aparecen en `excluded`/`warnings` junto con la indicación de cómo subir el límite con `--max-file-size`.
+- **Sugerencia en el resumen de `publish`**: cuando `release.Store` excluye archivos por tamaño, `publish` añade una sugerencia explícita con `--max-file-size` tanto en texto como en JSON (`hint`).
+
+## Hito 1 — BA-1 a BA-4: Base legal, CI, módulo `ui/` y empaquetado
+
+- **Licencia unificada en Apache-2.0 (BA-1)**: se reemplazó `LICENSE` por Apache License 2.0 (coincidiendo con `NOTICE`, `README.md`, `README.es.md` y `CITATION.cff`, según la decisión base del plan; reversible si el mantenedor decide otra licencia) y se crearon `ACCEPTABLE_USE.md`, `PRIVACY.md` y `SECURITY.md`.
+- **Separación estricta motor/interfaz (BA-3)**: la interfaz de escritorio vive en el módulo Go independiente `ui/` (`module prompt2site-ui`) que se comunica exclusivamente mediante CLI `--json` y la API local `127.0.0.1` del demonio (`ui/bridge`), sin importar jamás `prompt2site/internal/` (asegurado por prueba automática y CI).
+- **CI multi-módulo (BA-2)**: `.github/workflows/ci.yml` compila, verifica `vet`/`gofmt` y ejecuta las pruebas de ambos módulos (`.` y `ui/`) en Linux, macOS y Windows.
+- **Empaquetado y verificación de checksums (BA-4)**: `.goreleaser.yaml` usa `name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"` para coincidir con `install.sh` e `install.ps1`, ambos descargan `checksums.txt` y validan SHA-256 antes de extraer, y `.github/workflows/release.yml` automatiza la publicación al crear etiquetas `v*`.
+
+## Hito 1 — MC-1 a MC-4: Contrato JSON, API del demonio, `preview` y `--json-stream`
+
+- **Contrato JSON v1 (MC-1)**: todos los subcomandos con `--json` incluyen `"schemaVersion": 1` y devuelven errores estructurados `{"schemaVersion":1,"error":{"code","message"}}` en `stdout` con códigos estables documentados en `docs/CLI-JSON.md`. `scaffold` suma `--title`, `--description` y `--theme`.
+- **Salud cacheada y versión del demonio (MC-2)**: `GET /status` lee la salud ya medida por `supervisor.Site.Healthy()` sin disparar sondeos públicos en cada petición; se agregó `GET /version` y la especificación completa en `docs/DAEMON-API.md`.
+- **Vista previa aislada (MC-3)**: `prompt2site preview <carpeta>` y `POST /preview` + `POST /preview/stop` usan `release.StagePreview` en un directorio temporal servido en `127.0.0.1:0` con las mismas cabeceras y exclusiones, sin abrir túnel ni tocar sitios publicados.
+- **Progreso en streaming y timeout real (MC-4)**: `publish` y `doctor --fix` aceptan `--json-stream` (NDJSON con `step`, `status`, `message`). Si en 60 s no hay URL pública, `publish` informa `tunnel_timeout` y termina con código `1` en lugar de reportar éxito completo.
+
+## Hito 3 — PL-1 a PL-8: Registro de plantillas y ola 1
+
+- **Registro declarativo de plantillas (PL-1)**: `internal/inspect/registry.go` centraliza prioridad, detección con lectura de encabezado (`DetectContext.PeekHead`), motivo legible (`Result.Reason`), carpeta de assets, armado de items y avisos de discrepancia. Reemplaza los `switch` fijos de `inspect` y `scaffold` sin alterar el contrato `content.json` versión 1.
+- **Markdown compartido seguro (PL-1)**: `templates/_shared/utils.js` añade soporte de tablas GFM y saneamiento `sanitizeUrl` que bloquea enlaces/imágenes `javascript:`, `vbscript:` y `data:text/html`.
+- **Plantilla `static` (PL-2)**: prioridad 1 (`index.html` en raíz sin `.wasm`), copia directa sin envolver, soporte `--spa`/`--clean-urls` y aviso si detecta `package.json`.
+- **Plantillas ola 1 (PL-3 a PL-8)**: `audio-player`, `data-explorer`, `slides`, `changelog`, `kanban` y `link-hub` implementadas en HTML/CSS/JS vanilla embebido (cero dependencias externas, tema claro/oscuro, accesibilidad por teclado, aviso de privacidad en `data-explorer` y notas públicas en `slides`).
+
+## Hito 4 — CS-1: Almacén de secretos en el llavero del sistema
+
+- **Sin dependencias externas ni secretos en argumentos (`internal/secrets`)**: Windows usa la API nativa `advapi32.dll` (`CredWriteW`/`CredReadW`/`CredDeleteW`/`CredEnumerateW` vía `syscall`), macOS usa `security -i` leyendo el comando por `stdin` y Linux usa `secret-tool` entregando el secreto por `stdin`. Ningún backend recibe valores secretos en `argv`.
+- **Fallback `0600` solo con consentimiento explícito**: sin llavero disponible, `Store` devuelve `ErrConsentRequired` salvo que `AllowFileFallback` (o `<estado>/secrets-file-consent`) esté habilitado explícitamente. En pruebas con `PROMPT2SITE_DIR` definido se usa un almacén aislado en ese directorio temporal para no ensuciar el llavero real del sistema.
+- **Migración automática y llavero bloqueado**: al arrancar el demonio, `secrets.MigrateStateTokens` mueve tokens heredados de `state.json` al almacén seguro y los borra de `state.json` dejando únicamente `tunnelTokenRef`. Si el llavero está bloqueado al arrancar, el sitio queda en estado `waiting_keychain` con `statusReason` explicativo.
+
+## Hito 4 — CS-2 a CS-6: Conexiones, Cloudflare, verificación y respaldo
+
+- **Gestión transparente de conexiones (`prompt2site connections` y `/connections`)**: solo expone nombre, tipo, fecha de actualización y sitios afectados (`secrets.AffectedSites`); eliminar exige confirmación (`--yes` / `confirm: true`) e informa qué sitios dejarán de funcionar.
+- **Validación y verificación Cloudflare (`internal/cloudflare`)**: rechaza explícitamente el formato de Global API Key (37 caracteres hexadecimales) y comandos completos pegados por error; valida tokens de túnel (base64 JSON `{a, t, s}`); muestra el mapeo exacto `hostname -> HTTP -> 127.0.0.1:PUERTO` y al verificar distingue entre `token`, `panel_route`, `dns` y `ok`.
+- **Orden de respaldo configurable (CS-5)**: admite `--fallback none` o lista ordenada y advierte antes de confirmar cuando pasar de `named` a `ssh`/`quick` cambiará la URL pública o enrutará tráfico por `localhost.run`.
+- **Creación por API acotada (CS-6)**: muestra el plan exacto de recursos (túnel, ingreso, CNAME) antes de pedir confirmación, verifica el API Token antes de operar y devuelve los recursos creados parcialmente junto a `cleanup-tunnel` si falla a mitad de camino.
+
+## Hito 6 — PL-9 a PL-12: Plantillas ola 2
+
+- **Aislamiento de contenido de terceros**: `notebook-viewer` renderiza salidas `text/html` exclusivamente dentro de `<iframe sandbox="">` con CSP `default-src 'none'` (cero scripts); `code-viewer` renderiza vistas previas HTML/CSS/JS dentro de `<iframe sandbox="allow-scripts">` sin `allow-same-origin`; `api-docs` trae "Probar endpoint" apagado por defecto con aviso CORS y sin persistir credenciales en `localStorage`/`sessionStorage`.
+- **Escáner en colecciones Postman**: `internal/release/scanner.go` añade detección de tokens `Bearer` y pares JSON `{"key": "token|Authorization|apikey|...", "value": "..."}` con redacción `[OCULTO]` y filtrado de placeholders (`{{var}}`, `YOUR_...`).
+
+## Hito 5 — VP-1 a VP-11 y DN-1 a DN-4: VPS y DNS
+
+- **Pure Go stdlib + utilidades nativas SSH**: `internal/dns` (guía A/AAAA/CNAME + proxy Cloudflare, propagación con resolver de sistema y público configurable bajo consentimiento explícito, diagnóstico de 5 fallas comunes) e `internal/vps` (perfiles sin secretos, claves `ed25519` en CS-1, `vps_known_hosts` propio que bloquea ante cambios de huella sin botón de ignorar, bootstrap idempotente con usuario `deploy` y sudo acotado a validar/recargar Caddy, UFW opt-in manteniendo SSH abierto, Caddyfile resistente a inyección validado con `caddy validate`, subida por `rsync` o `tar` sobre SSH para Windows con verificación SHA-256, swap atómico `ln -sfn` + `mv -T`, conservación de últimas 3 releases, rollback, comprobación HTTPS/TLS, retiro exigiendo escribir el nombre exacto del sitio y auditoría `vps-audit.jsonl`).
+
+## Hito 2 — AP-1 a AP-10 y LA-1 a LA-6: App de escritorio sin IA y lanzamiento
+
+- **App de escritorio sin IA en módulo independiente `ui/`**: para cumplir simultáneamente con BA-3 (módulo separado sin importar `internal/`), R6 (cero IA, dirigida a personas sin terminal), R1 (estrictamente `127.0.0.1` con token aleatorio de sesión) y compilación limpia sin CGo en Windows, macOS y Linux en este entorno (donde `wails3` y toolchains nativos GTK/WebView2 no están instalados; ver `docs/BLOCKERS.md`), `ui/cmd/prompt2site-ui` implementa la interfaz completa embebida (`ui/app/frontend/` con textos externalizados en `i18n/es.json`), selector nativo de carpetas por SO (`picker_*.go`), instalación estable del motor (`<estado>/bin/prompt2site`), chequeo `doctor` con confirmación, vista previa, resumen + doble confirmación de secretos, gestión de sitios/conexiones y botón manual de búsqueda de actualizaciones (LA-5, sin actualizador automático).
+- **Empaquetado y comunidad (LA-1 a LA-6)**: `.goreleaser.yaml` genera paquetes CLI y paquetes completos de app de escritorio (`prompt2site-app_<os>_<arch>`) con `checksums.txt`; `README.md` y `README.es.md` incorporan guía de SmartScreen/Gatekeeper + verificación SHA-256, tabla de modos y limitaciones honestas; se crearon `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` y plantillas de issues/PR.
+
+## Hito 7 — PL-13: Política sobre código JS/WASM de terceros
+
+- **Política decidida ANTES de implementar PL-14 a PL-17**:
+  1. **Nunca se carga código desde un CDN.** Todo recurso debe ser local, versionado y verificado.
+  2. **Binario del motor libre de dependencias externas y de núcleos copyleft**: las librerías pesadas o con licencias copyleft (como núcleos emuladores GPL/MPL para `retro-emulator` o el runtime `sql.js` WASM para consultas SQL completas en `sqlite-studio`) **no se incrustan** en el binario principal; se distribuyen como **paquetes opcionales descargados solo a pedido del usuario** en `<estado>/packs/<nombre>@<versión>/` con verificación obligatoria de **checksum SHA-256** (`internal/packs`).
+  3. **Licencias aceptadas y atribución**: en el binario principal solo entra código propio Apache-2.0 o dependencias compatibles permisivas (Apache-2.0, MIT, BSD-2/3-Clause, ISC) con atribución explícita en `NOTICE`. Los paquetes opcionales copyleft (GPL/MPL) permanecen estrictamente fuera del binario y se documentan con su licencia original.
+  4. **Versión fija y tamaño máximo**: cada paquete opcional declara versión exacta (inmutable), hash SHA-256 por archivo, licencia, atribución y un **tamaño máximo de 15 MiB** por paquete.
+  5. **Plantillas avanzadas sin bloat**: `3d-viewer` (OBJ/STL/GLTF/GLB con renderizador 3D propio en Canvas/JS) y `app-bundle` (manifiesto explícito `app-bundle.json` + bus `window.P2SBundle`) funcionan sin binarios de terceros; `sqlite-studio` exige confirmación separada (`--allow-public-db`) al publicar porque la base completa queda pública y los binarios no se escanean; `retro-emulator` excluye explícitamente `.md`, limita a NES/GB/GBC/GBA y exige paquete opcional verificado según PL-13.
+
+

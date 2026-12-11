@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"flag"
 	"fmt"
 )
 
@@ -10,34 +9,30 @@ func (c *ctx) cmdStop(args []string) int {
 	all := false
 	fs := c.newFlagSet("stop")
 	fs.BoolVar(&all, "all", false, "detener todos los sitios")
-	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
-		if err == flag.ErrHelp {
-			return ExitOK
-		}
-		return ExitError
+	if ok, code := c.parseFlags(fs, args); !ok {
+		return code
 	}
 	name := ""
 	if fs.NArg() > 0 {
 		name = fs.Arg(0)
 	}
 	if !all && name == "" {
-		fmt.Fprintln(c.errOut, "prompt2site stop: se espera un sitio o --all")
-		return ExitError
+		return c.fail("invalid_args", "prompt2site stop: se espera un sitio o --all")
 	}
 	client, err := c.ensureDaemon()
 	if err != nil {
-		fmt.Fprintf(c.errOut, "prompt2site stop: %v\n", err)
-		return ExitError
+		return c.fail("daemon_error", "prompt2site stop: %v", err)
 	}
 	var resp struct {
 		Stopped []string `json:"stopped"`
 	}
 	if _, err := client.do("POST", "/stop", map[string]any{"name": name, "all": all}, &resp); err != nil {
-		fmt.Fprintf(c.errOut, "prompt2site stop: %v\n", err)
-		return ExitError
+		return c.fail("daemon_error", "prompt2site stop: %v", err)
 	}
 	if c.json {
-		c.outputJSON(resp)
+		_ = c.outputJSON(map[string]any{
+			"stopped": resp.Stopped,
+		})
 		return ExitOK
 	}
 	for _, n := range resp.Stopped {

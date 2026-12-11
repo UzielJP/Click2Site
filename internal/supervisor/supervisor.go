@@ -73,6 +73,7 @@ type Site struct {
 	mu             sync.Mutex
 	mode           string
 	publicURL      string
+	healthy        bool
 	publicFails    int
 	tunnelFails    int
 	backoffN       int
@@ -107,6 +108,14 @@ func (s *Site) PublicURL() string {
 	return s.publicURL
 }
 
+// Healthy devuelve la última salud medida por el supervisor (local + pública)
+// sin realizar nuevos sondeos de red.
+func (s *Site) Healthy() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.healthy
+}
+
 // Run supervisa hasta que ctx se cancela.
 func (s *Site) Run(ctx context.Context) {
 	if len(s.Modes) > 0 {
@@ -117,6 +126,12 @@ func (s *Site) Run(ctx context.Context) {
 		s.check(ctx)
 		if ctx.Err() != nil {
 			return
+		}
+		// Si todavía no conseguimos URL pública en el arranque, el siguiente
+		// reintento ya aplica su propio backoff exponencial (evitamos sumar
+		// además una espera innecesaria de CheckInterval de 20 s).
+		if s.PublicURL() == "" && s.LocalOK(ctx, s.Port) {
+			continue
 		}
 		if !s.sleep(ctx, s.cfg.CheckInterval) {
 			return
@@ -143,14 +158,21 @@ func (s *Site) check(ctx context.Context) {
 	switch {
 	case local && public:
 		s.mu.Lock()
+		s.healthy = true
 		s.publicFails = 0
 		s.tunnelFails = 0
 		s.backoffN = 0
 		s.pruneServerRestartsLocked(now)
 		s.mu.Unlock()
 	case !local:
+		s.mu.Lock()
+		s.healthy = false
+		s.mu.Unlock()
 		s.handleLocalDown(now)
 	case local && !public:
+		s.mu.Lock()
+		s.healthy = false
+		s.mu.Unlock()
 		s.handlePublicDown(ctx, url)
 	}
 }
@@ -216,6 +238,9 @@ func (s *Site) startTunnel(ctx context.Context, withBackoff bool) {
 	if s.StopTunnel != nil {
 		s.StopTunnel()
 	}
+	s.mu.Lock()
+	s.healthy = false
+	s.mu.Unlock()
 	events, err := s.StartTunnel(ctx, mode)
 	if err != nil {
 		s.log("no se pudo arrancar el túnel %s: %v", mode, err)
@@ -239,13 +264,14 @@ func (s *Site) startTunnel(ctx context.Context, withBackoff bool) {
 			case tunnel.EventURLReady, tunnel.EventReady:
 				s.setURL(ev.URL)
 				if s.PublicOK(ctx, ev.URL) {
-					if s.OnURL != nil {
-						s.OnURL(ev.URL)
-					}
 					s.mu.Lock()
+					s.healthy = s.LocalOK(ctx, s.Port)
 					s.tunnelFails = 0
 					s.backoffN = 0
 					s.mu.Unlock()
+					if s.OnURL != nil {
+						s.OnURL(ev.URL)
+					}
 					s.log("túnel %s listo: %s", mode, ev.URL)
 					return
 				}

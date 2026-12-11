@@ -1,0 +1,14 @@
+{
+  "name": "api-docs",
+  "version": 1,
+  "displayName": "Documentación de API (OpenAPI / Postman)",
+  "description": "Muestra especificaciones OpenAPI en JSON y colecciones Postman agrupadas por etiqueta con esquemas desplegables, ejemplos curl y fetch, y prueba opcional apagada por defecto.",
+  "triggers": ["openapi.json, swagger.json o colección Postman en JSON"],
+  "requiredItemFields": ["id", "name", "entry"],
+  "prompt2siteConfig": {
+    "version": 1,
+    "spa": false,
+    "cleanUrls": false,
+    "headers": {}
+  }
+}

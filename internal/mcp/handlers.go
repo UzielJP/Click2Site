@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -72,7 +73,7 @@ func toolDefinitions() []ToolDefinition {
 		},
 		{
 			Name:        "publish_site",
-			Description: "Publica un sitio web. Sin confirm=true solo muestra el resumen de lo que se va a exponer (modo dry-run). Con confirm=true publica efectivamente.",
+			Description: "Publica un sitio web. Con confirm=false prepara la release aparte sin tocar lo publicado y devuelve releaseId + archivos con hashes. Con confirm=true exige ese releaseId y publica exactamente esa revisión.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -91,7 +92,15 @@ func toolDefinitions() []ToolDefinition {
 					},
 					"confirm": map[string]any{
 						"type":        "boolean",
-						"description": "true = publicar de verdad; false = solo mostrar resumen",
+						"description": "true = publicar la release revisada (requiere releaseId); false = solo preparar y mostrar resumen",
+					},
+					"releaseId": map[string]any{
+						"type":        "string",
+						"description": "ID de release devuelto por confirm=false (obligatorio cuando confirm=true)",
+					},
+					"allowPublicDb": map[string]any{
+						"type":        "boolean",
+						"description": "Confirmación aparte obligatoria cuando el sitio contiene bases de datos SQLite (se publican completas sin escaneo binario)",
 					},
 				},
 				"required": []string{"path"},
@@ -138,10 +147,12 @@ type scaffoldSiteArgs struct {
 
 // PublishSiteParams representa los argumentos de la tool publish_site.
 type PublishSiteParams struct {
-	Path    string `json:"path"`
-	Name    string `json:"name,omitempty"`
-	Mode    string `json:"mode,omitempty"`
-	Confirm bool   `json:"confirm,omitempty"`
+	Path          string `json:"path"`
+	Name          string `json:"name,omitempty"`
+	Mode          string `json:"mode,omitempty"`
+	Confirm       bool   `json:"confirm,omitempty"`
+	ReleaseID     string `json:"releaseId,omitempty"`
+	AllowPublicDB bool   `json:"allowPublicDb,omitempty"`
 }
 
 // StopSiteParams representa los argumentos de la tool stop_site.
@@ -251,17 +262,6 @@ func (s *Server) handlePublishSite(args PublishSiteParams) (any, error) {
 		return nil, err
 	}
 	siteDir := filepath.Join(abs, "site")
-	if fi, err := os.Stat(siteDir); err != nil || !fi.IsDir() {
-		if _, scErr := scaffold.Run(scaffold.Options{SourceDir: abs}); scErr != nil {
-			return nil, fmt.Errorf("no existe %s y falló el scaffold automático (%w)", siteDir, scErr)
-		}
-	}
-	cfgPath := filepath.Join(siteDir, ".prompt2site.json")
-	if _, err := os.Stat(cfgPath); err == nil {
-		if _, err := server.LoadSiteConfig(cfgPath); err != nil {
-			return nil, err
-		}
-	}
 
 	name := args.Name
 	if name == "" {
@@ -275,25 +275,58 @@ func (s *Server) handlePublishSite(args PublishSiteParams) (any, error) {
 		return nil, err
 	}
 
-	sum, err := (&release.Store{Dir: releasesDir}).Publish(siteDir, release.Options{})
-	if err != nil {
-		return nil, err
-	}
-
-	// Sin confirm=true: devolvemos únicamente el resumen sin exponer a internet.
+	// Sin confirm=true: preparamos en pending/ sin tocar current ni el historial.
 	if !args.Confirm {
+		if fi, err := os.Stat(siteDir); err != nil || !fi.IsDir() {
+			if _, scErr := scaffold.Run(scaffold.Options{SourceDir: abs}); scErr != nil {
+				return nil, fmt.Errorf("no existe %s y falló el scaffold automático (%w)", siteDir, scErr)
+			}
+		}
+		cfgPath := filepath.Join(siteDir, ".prompt2site.json")
+		if _, err := os.Stat(cfgPath); err == nil {
+			if _, err := server.LoadSiteConfig(cfgPath); err != nil {
+				return nil, err
+			}
+		}
+
+		sum, err := (&release.Store{Dir: releasesDir}).Prepare(siteDir, release.Options{})
+		if err != nil {
+			return nil, err
+		}
+
 		return map[string]any{
 			"requiresConfirmation": true,
 			"published":            false,
+			"releaseId":            sum.ReleaseID,
 			"site":                 sum.Site,
 			"folder":               sum.Folder,
 			"files":                sum.Files,
 			"bytes":                sum.Bytes,
+			"fileList":             sum.FileList,
 			"excluded":             sum.Excluded,
+			"unreviewed":           sum.Unreviewed,
 			"warnings":             sum.Warnings,
 			"mode":                 args.Mode,
-			"message":              "Previsualización lista. Mostrá este resumen al usuario y pedí confirmación explícita antes de volver a llamar con confirm=true.",
+			"message":              "Previsualización lista sin modificar el sitio publicado. Mostrá este resumen al usuario y pedí confirmación explícita antes de volver a llamar con confirm=true y este releaseId (la confirmación final depende del cliente MCP).",
 		}, nil
+	}
+
+	// Con confirm=true exigimos el releaseId de la revisión previa.
+	if strings.TrimSpace(args.ReleaseID) == "" {
+		return nil, fmt.Errorf("publish_site con confirm=true requiere el parámetro 'releaseId' obtenido de una revisión previa (confirm=false)")
+	}
+
+	// PL-15: exigir confirmación aparte si la release preparada contiene bases SQLite.
+	if prep, loadErr := (&release.Store{Dir: releasesDir}).LoadPrepared(args.ReleaseID); loadErr == nil {
+		if hasSQLiteInFiles(siteDir, prep.FileList) && !args.AllowPublicDB {
+			return map[string]any{
+				"requiresConfirmation":       true,
+				"requiresSqliteConfirmation": true,
+				"published":                  false,
+				"releaseId":                  args.ReleaseID,
+				"message":                    "Esta publicación incluye una base de datos SQLite completa que quedará pública y el escáner no revisa binarios; confirmá explícitamente con allowPublicDb=true.",
+			}, nil
+		}
 	}
 
 	if s.PublishFunc != nil {
@@ -301,25 +334,31 @@ func (s *Server) handlePublishSite(args PublishSiteParams) (any, error) {
 	}
 
 	req := map[string]any{
-		"name":    name,
-		"folder":  abs,
-		"siteDir": siteDir,
-		"mode":    args.Mode,
-		"modes":   defaultFallbackModes(args.Mode),
+		"name":      name,
+		"folder":    abs,
+		"siteDir":   siteDir,
+		"releaseId": args.ReleaseID,
+		"mode":      args.Mode,
+		"modes":     defaultFallbackModes(args.Mode),
 	}
 	var resp struct {
-		Site     string `json:"site"`
-		Mode     string `json:"mode"`
-		LocalURL string `json:"localUrl"`
+		Site      string `json:"site"`
+		ReleaseID string `json:"releaseId,omitempty"`
+		Mode      string `json:"mode"`
+		LocalURL  string `json:"localUrl"`
 	}
 	if err := callDaemonAPI(http.MethodPost, "/publish", req, &resp); err != nil {
 		return nil, err
 	}
 
 	publicURL := waitDaemonPublicURL(name)
+	if publicURL == "" {
+		return nil, fmt.Errorf("tunnel_timeout: el sitio está activo localmente en %s, pero el túnel no devolvió URL pública en 60 s", resp.LocalURL)
+	}
 	return map[string]any{
 		"published": true,
 		"site":      resp.Site,
+		"releaseId": resp.ReleaseID,
 		"mode":      resp.Mode,
 		"localUrl":  resp.LocalURL,
 		"publicUrl": publicURL,
@@ -352,7 +391,38 @@ func (s *Server) handleStopSite(args StopSiteParams) (any, error) {
 	return resp, nil
 }
 
+func hasSQLiteInFiles(siteDir string, files []release.FileEntry) bool {
+	if data, err := os.ReadFile(filepath.Join(siteDir, "content.json")); err == nil {
+		if strings.Contains(string(data), `"template": "sqlite-studio"`) {
+			return true
+		}
+	}
+	for _, f := range files {
+		ext := strings.ToLower(filepath.Ext(f.Path))
+		if ext == ".sqlite" || ext == ".sqlite3" || ext == ".db" {
+			return true
+		}
+	}
+	return false
+}
+
 func callDaemonAPI(method, path string, reqBody, respBody any) error {
+	if err := callDaemonOnce(method, path, reqBody, respBody); err == nil {
+		return nil
+	}
+	// Si el demonio estaba detenido, intentar arrancarlo vía el mismo binario (`status --json`).
+	if exe, err := os.Executable(); err == nil {
+		base := filepath.Base(exe)
+		if !strings.HasSuffix(base, ".test") && !strings.HasSuffix(base, ".test.exe") {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			_ = exec.CommandContext(ctx, exe, "--json", "status").Run()
+			cancel()
+		}
+	}
+	return callDaemonOnce(method, path, reqBody, respBody)
+}
+
+func callDaemonOnce(method, path string, reqBody, respBody any) error {
 	dir, err := state.Dir()
 	if err != nil {
 		return err

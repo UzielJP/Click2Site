@@ -21,23 +21,78 @@ builds:
       - amd64
       - arm64
     ldflags:
-      - -s -w -X main.version={{.Version}}
+      - -s -w -X prompt2site/internal/cli.Version={{.Version}} -X prompt2site/internal/daemon.Version={{.Version}}
+
+  - id: prompt2site-ui
+    dir: ui
+    main: ./cmd/prompt2site-ui
+    binary: prompt2site-ui
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X prompt2site-ui/app.Version={{.Version}}
+
+  - id: prompt2site-ui-windows
+    dir: ui
+    main: ./cmd/prompt2site-ui
+    binary: prompt2site-ui
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -H=windowsgui -X prompt2site-ui/app.Version={{.Version}}
 
 archives:
-  - id: default
+  - id: cli
+    builds:
+      - prompt2site
     format: tar.gz
     format_overrides:
       - goos: windows
         format: zip
-    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    # Coincide exactamente con los nombres que descargan install.sh e install.ps1 (BA-4).
+    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
     files:
       - LICENSE
       - NOTICE
+      - ACCEPTABLE_USE.md
+      - PRIVACY.md
+      - SECURITY.md
       - README.md
       - README.es.md
       - skills/prompt2site-publish/SKILL.md
       - skills/prompt2site-make-page/SKILL.md
       - docs/NAMED-TUNNEL.md
+
+  - id: desktop-app
+    builds:
+      - prompt2site
+      - prompt2site-ui
+      - prompt2site-ui-windows
+    format: tar.gz
+    format_overrides:
+      - goos: windows
+        format: zip
+    # Paquete completo de la app de escritorio junto al motor para ruta estable (AP-1, LA-1).
+    name_template: "{{ .ProjectName }}-app_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - NOTICE
+      - ACCEPTABLE_USE.md
+      - PRIVACY.md
+      - SECURITY.md
+      - README.md
+      - README.es.md
 
 checksum:
   name_template: "checksums.txt"
@@ -49,4 +104,3 @@ changelog:
     exclude:
       - "^docs:"
       - "^test:"
-

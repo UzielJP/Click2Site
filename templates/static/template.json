@@ -1,0 +1,14 @@
+{
+  "name": "static",
+  "version": 1,
+  "displayName": "Mi web tal cual (static)",
+  "description": "Publica un sitio web ya hecho (index.html, CSS, JS y recursos) conservando su estructura exacta, con soporte opcional para SPA y URLs limpias.",
+  "triggers": ["index.html en raíz sin .wasm"],
+  "requiredItemFields": [],
+  "prompt2siteConfig": {
+    "version": 1,
+    "spa": false,
+    "cleanUrls": false,
+    "headers": {}
+  }
+}

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Visor de Notebooks</title>
+  <link rel="stylesheet" href="reset.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div>
+      <h1 id="site-title">Visor de Notebooks</h1>
+      <p id="site-description" class="subtitle"></p>
+    </div>
+    <div class="header-actions">
+      <button id="toggle-all-outputs" class="btn" type="button">Colapsar salidas</button>
+      <button id="theme-toggle" class="btn" type="button">🌙 Oscuro</button>
+    </div>
+  </header>
+
+  <div class="privacy-banner" role="note">
+    <strong>Aviso de privacidad:</strong> las salidas guardadas dentro de un archivo <code>.ipynb</code> pueden contener datos sensibles o claves expuestas al ejecutar el cuaderno.
+  </div>
+
+  <div class="layout">
+    <aside class="sidebar" aria-label="Navegación del notebook">
+      <div class="sidebar-section">
+        <label class="sidebar-label" for="notebook-select">Cuaderno</label>
+        <select id="notebook-select"></select>
+      </div>
+      <div class="sidebar-section">
+        <h2 class="sidebar-title">Índice</h2>
+        <nav id="toc-list" class="toc-list"></nav>
+      </div>
+    </aside>
+
+    <main id="notebook-cells" class="cells" tabindex="-1" aria-live="polite"></main>
+  </div>
+
+  <script src="utils.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

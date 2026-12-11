@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Enlaces</title>
+  <link rel="stylesheet" href="reset.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="top-bar">
+    <button id="theme-toggle" class="btn-ghost" type="button">🌙 Oscuro</button>
+  </div>
+
+  <main class="card">
+    <img id="avatar" class="avatar" alt="Avatar de perfil" hidden>
+    <h1 id="site-title">Mis enlaces</h1>
+    <p id="site-description" class="bio"></p>
+    <nav id="links-list" class="links-list" aria-label="Enlaces destacados"></nav>
+    <button id="btn-vcard" class="btn-vcard" type="button" hidden>Descargar tarjeta de contacto (.vcf)</button>
+  </main>
+
+  <script src="utils.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

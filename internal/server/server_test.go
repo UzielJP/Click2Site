@@ -281,6 +281,14 @@ func TestDirRedirect(t *testing.T) {
 	if rr.Code != 301 || rr.Header().Get("Location") != "/docs/" {
 		t.Fatalf("redirect = %d %q", rr.Code, rr.Header().Get("Location"))
 	}
+	// Regresión: un path con doble barra inicial nunca debe emitir redirect protocol-relative (//docs/).
+	reqDouble := httptest.NewRequest("GET", "http://127.0.0.1/", nil)
+	reqDouble.URL.Path = "//docs"
+	rrDouble := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rrDouble, reqDouble)
+	if rrDouble.Code != 301 || rrDouble.Header().Get("Location") != "/docs/" {
+		t.Fatalf("redirect //docs = %d %q (esperaba 301 /docs/)", rrDouble.Code, rrDouble.Header().Get("Location"))
+	}
 	rr = do(t, s.Handler(), "GET", "/docs/", nil)
 	if rr.Code != 200 || !strings.Contains(rr.Body.String(), "docs") {
 		t.Fatalf("docs/ = %d %q", rr.Code, rr.Body.String())

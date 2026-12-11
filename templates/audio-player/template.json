@@ -1,0 +1,14 @@
+{
+  "name": "audio-player",
+  "version": 1,
+  "displayName": "Reproductor de audio",
+  "description": "Lista de reproducción interactiva con portada, barra de progreso, forma de onda (Web Audio), atajos de teclado y descarga opcional.",
+  "triggers": ["≥70% archivos de audio (.mp3, .wav, .ogg, .flac, .m4a)"],
+  "requiredItemFields": ["id", "name", "entry"],
+  "prompt2siteConfig": {
+    "version": 1,
+    "spa": false,
+    "cleanUrls": false,
+    "headers": {}
+  }
+}

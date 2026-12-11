@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Click2Site</title>
+  <link rel="icon" type="image/x-icon" href="/icon.ico">
+  <link rel="icon" type="image/png" sizes="256x256" href="/icon-256.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Saltar al contenido principal</a>
+
+  <div class="aero-backdrop">
+    <div class="aero-window" role="application" aria-label="Click2Site">
+      <!-- Barra superior estilo Frutiger Aero / Aqua -->
+      <header class="aero-header">
+        <div class="aero-brand" id="brand-home-btn" role="button" tabindex="0" title="Ir a Inicio">
+          <img class="aero-logo-img" src="/icon-256.png" alt="" width="34" height="34">
+          <span class="aero-brand-name">Click<span class="brand-two">2</span><span class="brand-site">Site</span></span>
+        </div>
+
+        <nav class="aero-tabs" role="tablist" aria-label="Secciones principales">
+          <button class="aero-tab active" role="tab" aria-selected="true" data-tab="home" data-i18n="nav.home">Inicio</button>
+          <button class="aero-tab" role="tab" aria-selected="false" data-tab="sites">
+            <span data-i18n="nav.sites">Mis sitios</span>
+            <span id="sites-count-badge" class="tab-badge hidden">0</span>
+          </button>
+          <button class="aero-tab" role="tab" aria-selected="false" data-tab="help" data-i18n="nav.help">Ayuda</button>
+        </nav>
+      </header>
+
+      <!-- Cuerpo blanco redondeado -->
+      <main id="main-content" class="aero-body" tabindex="-1">
+        <div id="global-alert" class="aero-callout-red hidden" role="alert"></div>
+
+        <!-- ============ VISTA: INICIO (Pág. 5 del PDF) ============ -->
+        <section id="view-home" class="screen">
+          <div class="screen-content">
+            <div class="screen-head">
+              <h1 data-i18n="home.title">¡Hola! ¿Qué querés hacer hoy?</h1>
+              <p class="lead" data-i18n="home.subtitle"></p>
+            </div>
+
+            <div class="home-cards">
+              <article class="home-card">
+                <div class="home-tile" data-icon="folder" data-size="68"></div>
+                <h2 data-i18n="home.cardPublishTitle">Publicar una carpeta</h2>
+                <p data-i18n="home.cardPublishDesc"></p>
+                <button id="btn-home-publish" class="pill-btn green lg" type="button" data-i18n="home.cardPublishBtn">Empezar</button>
+              </article>
+
+              <article class="home-card">
+                <div class="home-tile" data-icon="online" data-size="68"></div>
+                <h2 data-i18n="home.cardSitesTitle">Ver mis sitios</h2>
+                <p data-i18n="home.cardSitesDesc"></p>
+                <button id="btn-home-sites" class="pill-btn blue lg" type="button" data-i18n="home.cardSitesBtn">Abrir</button>
+              </article>
+
+              <article class="home-card">
+                <div class="home-tile" data-icon="help" data-size="68"></div>
+                <h2 data-i18n="home.cardHelpTitle">Necesito ayuda</h2>
+                <p data-i18n="home.cardHelpDesc"></p>
+                <button id="btn-home-help" class="pill-btn silver lg" type="button" data-i18n="home.cardHelpBtn">Ver ayuda</button>
+              </article>
+            </div>
+
+            <div class="simple-section">
+              <h3 data-i18n="home.simpleTitle">Así de simple</h3>
+              <div class="simple-strip">
+                <div class="simple-step"><span class="num-orb green">1</span><span data-i18n="home.simple1"></span></div>
+                <div class="simple-step"><span class="num-orb green">2</span><span data-i18n="home.simple2"></span></div>
+                <div class="simple-step"><span class="num-orb green">3</span><span data-i18n="home.simple3"></span></div>
+              </div>
+              <p class="muted-note" data-i18n="home.trustNote"></p>
+            </div>
+          </div>
+
+          <footer class="aero-footer">
+            <span class="footer-left" data-i18n="home.footerTip"></span>
+            <span class="footer-right-meta">
+              <span id="home-engine-badge" class="engine-mini clickable" role="button" tabindex="0" title="Ver o controlar el demonio local en Mis sitios">Conectando...</span>
+              <span class="sep">·</span>
+              <span data-i18n="common.onlyLocalhost">Solo escucha en 127.0.0.1</span>
+            </span>
+          </footer>
+        </section>
+
+        <!-- ============ VISTA: ASISTENTE EN 4 PASOS (Págs. 1–3 y 6–9 del PDF) ============ -->
+        <section id="view-wizard" class="screen hidden">
+          <!-- Stepper horizontal superior -->
+          <div class="aero-stepper-wrap">
+            <span id="stepper-counter" class="stepper-counter">Paso 1 de 4</span>
+            <ol class="aero-stepper" aria-label="Pasos para publicar">
+              <li class="stepper-node active" data-step="1">
+                <button type="button" class="stepper-btn" data-step="1">
+                  <span class="step-orb">1</span>
+                  <span class="step-label" data-i18n="steps.folder">Carpeta</span>
+                </button>
+              </li>
+              <li class="stepper-line" aria-hidden="true"></li>
+              <li class="stepper-node" data-step="2">
+                <button type="button" class="stepper-btn" data-step="2">
+                  <span class="step-orb">2</span>
+                  <span class="step-label" data-i18n="steps.style">Estilo</span>
+                </button>
+              </li>
+              <li class="stepper-line" aria-hidden="true"></li>
+              <li class="stepper-node" data-step="3">
+                <button type="button" class="stepper-btn" data-step="3">
+                  <span class="step-orb">3</span>
+                  <span class="step-label" data-i18n="steps.review">Revisar</span>
+                </button>
+              </li>
+              <li class="stepper-line" aria-hidden="true"></li>
+              <li class="stepper-node" data-step="4">
+                <button type="button" class="stepper-btn" data-step="4">
+                  <span class="step-orb">4</span>
+                  <span class="step-label" data-i18n="steps.done">¡Listo!</span>
+                </button>
+              </li>
+            </ol>
+          </div>
+
+          <!-- PASO 1: CARPETA -->
+          <div id="wizard-step-1" class="wizard-pane">
+            <div class="screen-content">
+              <div class="screen-head">
+                <h1 data-i18n="step1.title">Elegí la carpeta que querés compartir</h1>
+                <p class="lead" data-i18n="step1.subtitle"></p>
+              </div>
+
+              <div class="step1-grid">
+                <!-- Izquierda: recuadro punteado -->
+                <div id="dropzone" class="aero-dropzone" tabindex="0">
+                  <div class="dropzone-tile" data-icon="folder" data-size="62"></div>
+                  <div id="dropzone-folder-name" class="dropzone-name" data-i18n="step1.dropEmpty">Soltá tu carpeta acá</div>
+                  <button id="btn-pick-folder" class="pill-btn blue" type="button" data-i18n="step1.pickBtn">Buscar carpeta...</button>
+                  <div class="manual-path-row">
+                    <input id="folder-input" type="text" aria-label="Ruta de la carpeta" placeholder="O pegá la ruta acá...">
+                    <button id="btn-inspect-folder" class="pill-btn silver sm" type="button" data-i18n="step1.inspectBtn">Analizar</button>
+                  </div>
+                </div>
+
+                <!-- Centro: Esto es lo que encontramos -->
+                <div class="aero-box" id="found-box">
+                  <h3 data-i18n="step1.foundTitle">Esto es lo que encontramos</h3>
+                  <div id="found-empty" class="muted-note" data-i18n="step1.foundEmpty"></div>
+                  <div id="inspect-summary" class="hidden">
+                    <div id="ins-path" class="path-sub"></div>
+                    <p id="ins-human-summary" class="found-text"></p>
+                    <div id="ins-meta-line" class="found-meta"></div>
+                    <div id="ins-rec-banner" class="aero-callout-yellow">
+                      <strong id="ins-rec-title"></strong>
+                      <div id="ins-reason" class="rec-reason"></div>
+                    </div>
+                  </div>
+                  <div id="folder-warnings" class="stack-sm"></div>
+                </div>
+
+                <!-- Derecha: ¿Es seguro? -->
+                <aside class="aero-callout-blue side-tip">
+                  <div class="title-with-tile"><span data-icon="review" data-size="28"></span><h3 data-i18n="step1.safeTitle">¿Es seguro?</h3></div>
+                  <p data-i18n="step1.safeBody"></p>
+                </aside>
+              </div>
+
+              <!-- Preparando tu compu -->
+              <div class="prep-section">
+                <h3 data-i18n="step1.prepTitle">Preparando tu compu</h3>
+                <div id="prep-list" class="stack-sm">
+                  <div class="prep-row">
+                    <span class="status-orb ok">✓</span>
+                    <span>Revisando requisitos...</span>
+                  </div>
+                </div>
+                <pre id="doctor-stream" class="code-log hidden"></pre>
+              </div>
+            </div>
+
+            <footer class="aero-footer">
+              <span id="step1-footer-note" class="footer-left" data-i18n="step1.footerNote">Todavía no se publicó nada.</span>
+              <div class="footer-actions">
+                <button id="btn-step1-back" class="pill-btn silver" type="button" data-i18n="common.back">‹ Atrás</button>
+                <button id="btn-step1-next" class="pill-btn blue" type="button" disabled data-i18n="step1.nextBtn">Siguiente: elegir estilo ›</button>
+              </div>
+            </footer>
+          </div>
+
+          <!-- PASO 2: ESTILO (Págs. 2 y 7 del PDF) -->
+          <div id="wizard-step-2" class="wizard-pane hidden">
+            <div class="screen-content">
+              <div class="screen-head title-with-tile">
+                <span data-icon="style" data-size="38"></span>
+                <div>
+                  <h1 data-i18n="step2.title">Elegí cómo se va a ver tu sitio</h1>
+                  <p class="lead" data-i18n="step2.subtitle"></p>
+                </div>
+              </div>
+
+              <div id="existing-site-box" class="aero-callout-yellow hidden">
+                <div class="existing-row">
+                  <span data-i18n="step2.existingNotice"></span>
+                  <div class="row-actions">
+                    <button id="btn-update-diff" class="pill-btn blue sm" type="button" data-i18n="step2.updateBtn">Actualizar sin perder cambios</button>
+                    <button id="btn-replace-site" class="pill-btn silver sm" type="button" data-i18n="step2.replaceBtn">Reemplazar (guarda respaldo)</button>
+                  </div>
+                </div>
+                <div id="update-diff-box" class="diff-box hidden"></div>
+              </div>
+
+              <div class="step2-grid">
+                <div class="step2-left">
+                  <div id="template-grid" class="style-grid" role="radiogroup" aria-label="Estilos disponibles"></div>
+
+                  <div class="show-more-row">
+                    <button id="btn-toggle-all-templates" class="link-btn" type="button" data-i18n="step2.showAllBtn">Ver todos los estilos (20)</button>
+                    <span id="scaffold-status" class="muted-note" aria-live="polite"></span>
+                  </div>
+
+                  <div class="title-field-wrap">
+                    <label class="aero-field">
+                      <span data-i18n="step2.titleLabel">Título que verá la gente</span>
+                      <input id="site-title-input" type="text" placeholder="Ej. Mis fotos de viaje">
+                    </label>
+                  </div>
+
+                  <details class="tweaks-details">
+                    <summary data-i18n="step2.tweaksSummary">Retoques opcionales (descripción y tema del sitio)</summary>
+                    <div class="tweaks-body">
+                      <label class="aero-field">
+                        <span data-i18n="step2.descLabel">Descripción corta</span>
+                        <input id="site-desc-input" type="text" placeholder="Breve texto para mostrar arriba">
+                      </label>
+                      <div class="aero-field">
+                        <span data-i18n="step2.themeLabel">Tema del sitio</span>
+                        <div class="radio-inline">
+                          <label><input type="radio" name="site-theme" value="auto" checked> Automático</label>
+                          <label><input type="radio" name="site-theme" value="light"> Claro</label>
+                          <label><input type="radio" name="site-theme" value="dark"> Oscuro</label>
+                        </div>
+                      </div>
+                      <p class="muted-note">Solo se escribe dentro de <code>site/</code>. Tus archivos originales no se modifican.</p>
+                    </div>
+                  </details>
+                </div>
+
+                <!-- Derecha: Así se va a ver + Ver en grande -->
+                <aside class="step2-preview-col">
+                  <h3 data-i18n="step2.previewTitle">Así se va a ver</h3>
+                  <div class="mini-preview-card" id="mini-preview-card">
+                    <div class="mini-preview-bar"></div>
+                    <div class="mini-preview-inner" id="mini-preview-inner">
+                      <div id="mini-preview-title" class="mini-title">Mi sitio</div>
+                      <div class="mini-line w75"></div>
+                      <div class="mini-line w55"></div>
+                      <div id="mini-preview-badge" class="mini-badge">
+                        <span class="status-orb ok sm">▶</span>
+                        <span id="mini-preview-sample">Listo para ver</span>
+                      </div>
+                    </div>
+                    <iframe id="mini-preview-iframe" class="mini-iframe hidden" title="Vista previa en vivo"></iframe>
+                  </div>
+                  <button id="btn-preview-large" class="pill-btn silver full" type="button" data-i18n="step2.previewLargeBtn">Ver en grande</button>
+                </aside>
+              </div>
+            </div>
+
+            <footer class="aero-footer">
+              <span id="step2-footer-note" class="footer-left">Elegiste: —</span>
+              <div class="footer-actions">
+                <button id="btn-step2-back" class="pill-btn silver" type="button" data-i18n="common.back">‹ Atrás</button>
+                <button id="btn-step2-next" class="pill-btn blue" type="button" data-i18n="step2.nextBtn">Siguiente: revisar ›</button>
+              </div>
+            </footer>
+          </div>
+
+          <!-- PASO 3: REVISAR (Págs. 3 y 8 del PDF) -->
+          <div id="wizard-step-3" class="wizard-pane hidden">
+            <div class="screen-content">
+              <div class="screen-head">
+                <h1 data-i18n="step3.title">Revisemos todo antes de publicar</h1>
+                <p id="step3-subtitle" class="lead" data-i18n="step3.subtitle"></p>
+              </div>
+
+              <div class="step3-grid">
+                <div class="step3-left">
+                  <div id="review-rows" class="stack-sm">
+                    <div class="prep-row">
+                      <span class="status-orb blue">…</span>
+                      <span>Revisando archivos de tu carpeta...</span>
+                    </div>
+                  </div>
+
+                  <!-- Confirmación extra para bases SQLite (PL-15) -->
+                  <div id="sqlite-alert" class="aero-callout-yellow hidden">
+                    <strong>Base de datos SQLite incluida</strong>
+                    <p>El archivo SQLite se descarga completo al navegador de quien visite el sitio.</p>
+                    <label class="aero-check">
+                      <input id="sqlite-confirm-check" type="checkbox">
+                      <span data-i18n="step3.sqliteCheck"></span>
+                    </label>
+                  </div>
+
+                  <!-- Tipo de enlace -->
+                  <div class="link-type-block">
+                    <h3 data-i18n="step3.linkTypeTitle">¿Qué tipo de enlace querés?</h3>
+                    <div class="mode-grid" role="radiogroup" aria-label="Tipo de enlace">
+                      <button type="button" class="mode-box selected" data-mode="quick" role="radio" aria-checked="true">
+                        <div class="title-with-tile"><span data-icon="link" data-size="26"></span><strong data-i18n="step3.quickTitle">Enlace temporal</strong></div>
+                        <span data-i18n="step3.quickDesc"></span>
+                      </button>
+                      <button type="button" class="mode-box" data-mode="named" role="radio" aria-checked="false">
+                        <div class="title-with-tile"><span data-icon="web" data-size="26"></span><strong data-i18n="step3.namedTitle">Enlace propio</strong></div>
+                        <span data-i18n="step3.namedDesc"></span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Opciones avanzadas de Enlace Propio -->
+                  <div id="named-fields" class="aero-box hidden">
+                    <div class="two-col">
+                      <label class="aero-field">
+                        <span>Tu dirección web (URL)</span>
+                        <input id="named-url-input" type="url" placeholder="https://sitio.tudominio.com">
+                      </label>
+                      <label class="aero-field">
+                        <span>Puerto local fijo</span>
+                        <input id="named-port-input" type="number" min="1024" max="65535" value="8080">
+                      </label>
+                    </div>
+                    <label class="aero-field">
+                      <span>Token del túnel de Cloudflare (se guarda en el llavero seguro; vacío si ya está guardado)</span>
+                      <input id="named-token-input" type="password" autocomplete="off" placeholder="Pegá el token del túnel (opcional si ya lo guardaste)">
+                    </label>
+                  </div>
+
+                  <!-- Nombre corto + respaldo -->
+                  <details class="tweaks-details">
+                    <summary>Opciones de publicación (nombre del sitio y respaldo)</summary>
+                    <div class="tweaks-body">
+                      <label class="aero-field">
+                        <span>Nombre del sitio</span>
+                        <input id="publish-name-input" type="text" placeholder="mi-sitio">
+                      </label>
+                      <label class="aero-check">
+                        <input id="ssh-fallback-check" type="checkbox" checked>
+                        <span>Usar respaldo SSH (localhost.run) si Cloudflare no conecta</span>
+                      </label>
+                    </div>
+                  </details>
+
+                  <label id="confirm-check-wrap" class="aero-check confirm-main">
+                    <input id="confirm-publish-check" type="checkbox">
+                    <span data-i18n="step3.confirmCheck">Entiendo qué se publica y quiero seguir</span>
+                  </label>
+
+                  <!-- Barra de progreso verde rayada estilo instalador al subir la página -->
+                  <div id="publish-progress-box" class="pub-progress-box hidden" aria-live="polite">
+                    <div class="pub-prog-head">
+                      <span id="pub-prog-title">Subiendo tu página...</span>
+                      <span id="pub-pct" class="pub-prog-pct">12 %</span>
+                    </div>
+                    <div class="pbar-wrap" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="12" id="pub-pbar-role">
+                      <div id="pub-pbar" class="pbar-green"></div>
+                    </div>
+                    <div id="pub-steps" class="prog-steps"></div>
+                    <div id="pub-done-notice" class="aero-callout-green hidden">✓ ¡Listo! Tu página ya se subió y está en línea.</div>
+                  </div>
+                </div>
+
+                <!-- Derecha: ¿Por qué revisamos? -->
+                <aside class="aero-callout-blue side-tip">
+                  <div class="title-with-tile"><span data-icon="review" data-size="28"></span><h3 data-i18n="step3.whyTitle">¿Por qué revisamos?</h3></div>
+                  <p data-i18n="step3.whyBody"></p>
+                </aside>
+              </div>
+            </div>
+
+            <footer class="aero-footer">
+              <span id="step3-footer-note" class="footer-left">Revisando tu carpeta...</span>
+              <div class="footer-actions">
+                <button id="btn-step3-back" class="pill-btn silver" type="button" data-i18n="common.back">‹ Atrás</button>
+                <button id="btn-recheck" class="pill-btn silver" type="button" data-i18n="step3.recheckBtn">Revisar de nuevo</button>
+                <button id="btn-confirm-publish" class="pill-btn green" type="button" disabled data-i18n="step3.publishBtn">Publicar</button>
+              </div>
+            </footer>
+          </div>
+
+          <!-- PASO 4: ¡LISTO! (Pág. 9 del PDF) -->
+          <div id="wizard-step-4" class="wizard-pane hidden">
+            <div class="screen-content">
+              <div class="screen-head">
+                <h1 data-i18n="step4.title">¡Listo! Tu sitio ya está en línea</h1>
+                <p class="lead" data-i18n="step4.subtitle"></p>
+              </div>
+
+              <div class="step4-grid">
+                <div class="step4-left">
+                  <div class="published-link-box">
+                    <span data-icon="online" data-size="40"></span>
+                    <span id="published-url-text" class="published-url">https://...</span>
+                    <div class="row-actions">
+                      <button id="btn-copy-published" class="pill-btn silver" type="button"><span data-icon="copy" data-size="18"></span><span data-i18n="step4.copyBtn">Copiar enlace</span></button>
+                      <button id="btn-open-published" class="pill-btn green" type="button"><span data-icon="open" data-size="18"></span><span data-i18n="step4.openBtn">Abrir</span></button>
+                    </div>
+                  </div>
+
+                  <div class="share-row">
+                    <strong data-i18n="step4.shareLabel">Compartir por:</strong>
+                    <button id="btn-share-whatsapp" class="pill-btn silver sm" type="button">WhatsApp</button>
+                    <button id="btn-share-email" class="pill-btn silver sm" type="button">Correo</button>
+                  </div>
+
+                  <div id="step4-temp-warn" class="aero-callout-yellow">
+                    <span data-i18n="step4.tempNotice"></span>
+                    <button id="btn-howto-named" class="link-btn inline-link" type="button" data-i18n="step4.howToLink">Cómo se hace</button>
+                  </div>
+                </div>
+
+                <aside class="aero-callout-blue side-tip">
+                  <h3 data-i18n="step4.tryTitle">Probalo ahora</h3>
+                  <p data-i18n="step4.tryBody"></p>
+                </aside>
+              </div>
+            </div>
+
+            <footer class="aero-footer">
+              <span class="footer-left" data-i18n="step4.footerNote"></span>
+              <div class="footer-actions">
+                <button id="btn-goto-sites" class="pill-btn silver" type="button" data-i18n="step4.goSitesBtn">Ir a Mis sitios</button>
+                <button id="btn-publish-another" class="pill-btn blue" type="button" data-i18n="step4.publishAnotherBtn">Publicar otra carpeta</button>
+              </div>
+            </footer>
+          </div>
+        </section>
+
+        <!-- ============ VISTA: MIS SITIOS (Págs. 4, 10 y 11 del PDF) ============ -->
+        <section id="view-sites" class="screen hidden">
+          <div class="screen-content">
+            <div class="screen-head row-between">
+              <div>
+                <h1 data-i18n="sites.title">Mis sitios</h1>
+                <p class="lead" data-i18n="sites.subtitle"></p>
+              </div>
+              <button id="btn-sites-refresh" class="pill-btn silver sm" type="button">Actualizar lista</button>
+            </div>
+
+            <div id="sites-url-change-banner" class="aero-callout-yellow hidden"></div>
+
+            <div id="sites-list" class="stack-sm"></div>
+
+            <p id="sites-legend" class="muted-note" data-i18n="sites.greenLegend"></p>
+
+            <!-- Tarjetas inferiores: Demonio local, Arranque automático y Más cosas -->
+            <div class="sites-bottom-cards">
+              <div class="aero-box">
+                <div class="row-between">
+                  <strong id="daemon-status-heading">Demonio local: comprobando...</strong>
+                  <button id="daemon-toggle-btn" class="pill-btn silver sm" type="button">Detener</button>
+                </div>
+                <p id="daemon-status-desc" class="muted-note">Mantiene tus páginas activas en segundo plano aunque cierres esta ventana.</p>
+              </div>
+
+              <div class="aero-box">
+                <div class="row-between">
+                  <strong id="autostart-status-heading">Arranque automático: apagado</strong>
+                  <label class="aero-check compact">
+                    <input id="autostart-toggle" type="checkbox">
+                    <span>Activar</span>
+                  </label>
+                </div>
+                <p class="muted-note" data-i18n="sites.autostartDesc"></p>
+              </div>
+
+              <div class="aero-box">
+                <strong data-i18n="sites.moreTitle">Más cosas</strong>
+                <div class="more-links">
+                  <button type="button" class="tool-chip" data-tool="connections"><span data-icon="lock" data-size="20"></span>Conexiones</button>
+                  <button type="button" class="tool-chip" data-tool="vps"><span data-icon="server" data-size="20"></span>Servidores (VPS)</button>
+                  <button type="button" class="tool-chip" data-tool="dns"><span data-icon="web" data-size="20"></span>Dominio y DNS</button>
+                  <button type="button" class="tool-chip" data-tool="updates"><span data-icon="online" data-size="20"></span>Actualizaciones</button>
+                </div>
+                <p class="muted-note">Configuración avanzada de dominios propios, llaves SSH y versión del programa.</p>
+              </div>
+            </div>
+          </div>
+
+          <footer class="aero-footer">
+            <span id="sites-footer-note" class="footer-left">0 sitios · cerrar la ventana no los apaga.</span>
+            <div class="footer-actions">
+              <button id="btn-sites-add" class="pill-btn green" type="button" data-i18n="sites.addBtn">+ Publicar otra carpeta</button>
+            </div>
+          </footer>
+        </section>
+
+        <!-- ============ VISTA: AYUDA (Pág. 12 del PDF) ============ -->
+        <section id="view-help" class="screen hidden">
+          <div class="screen-content">
+            <div class="screen-head">
+              <h1 data-i18n="help.title">Ayuda</h1>
+              <p class="lead" data-i18n="help.subtitle"></p>
+            </div>
+
+            <div class="help-grid">
+              <div class="stack-sm">
+                <article class="faq-card">
+                  <h3 data-i18n="help.q1">¿Qué es un enlace temporal?</h3>
+                  <p data-i18n="help.a1"></p>
+                </article>
+                <article class="faq-card">
+                  <h3 data-i18n="help.q2">¿Qué es un enlace propio?</h3>
+                  <p data-i18n="help.a2"></p>
+                </article>
+                <article class="faq-card">
+                  <h3 data-i18n="help.q3">¿Qué es un servidor?</h3>
+                  <p data-i18n="help.a3"></p>
+                </article>
+                <article class="faq-card">
+                  <h3 data-i18n="help.q4">¿Por qué me avisan de las contraseñas?</h3>
+                  <p data-i18n="help.a4"></p>
+                </article>
+                <article class="faq-card">
+                  <h3>Si tu compu muestra una advertencia al abrir el instalador</h3>
+                  <p>Es normal mientras el programa no tenga firma digital de pago. En <strong>Windows</strong> tocá <em>Más información</em> → <em>Ejecutar de todas formas</em>. En <strong>Mac</strong> hacé clic derecho sobre el ícono → <em>Abrir</em> (solo la primera vez).</p>
+                </article>
+              </div>
+
+              <aside class="aero-callout-blue side-tip">
+                <div class="title-with-tile"><span data-icon="help" data-size="28"></span><h3 data-i18n="help.stuckTitle">¿Te trabaste?</h3></div>
+                <p data-i18n="help.stuckBody"></p>
+              </aside>
+            </div>
+          </div>
+
+          <footer class="aero-footer">
+            <span id="help-version-meta" class="footer-left">Solo escucha en 127.0.0.1</span>
+            <div class="footer-actions">
+              <button id="btn-help-home" class="pill-btn blue" type="button" data-i18n="help.backHomeBtn">Volver al inicio</button>
+            </div>
+          </footer>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Toast discreto -->
+  <div id="toast" class="aero-toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Modal centrado fiel a Pág. 11 del PDF (también usado para herramientas avanzadas y vista en grande) -->
+  <div id="modal-backdrop" class="aero-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div id="modal-dialog" class="aero-modal">
+      <h2 id="modal-title">Confirmación</h2>
+      <div id="modal-body" class="aero-modal-body"></div>
+      <div id="modal-actions" class="aero-modal-actions">
+        <button id="modal-cancel" class="pill-btn silver" type="button" data-i18n="common.cancel">Cancelar</button>
+        <button id="modal-confirm" class="pill-btn blue" type="button">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/icons.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

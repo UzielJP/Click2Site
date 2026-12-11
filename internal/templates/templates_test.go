@@ -2,30 +2,30 @@ package templates
 
 import (
 	"io/fs"
+	"strings"
 	"testing"
 )
 
-func TestListReturnsFiveTemplates(t *testing.T) {
+func TestListReturnsEmbeddedTemplates(t *testing.T) {
 	list, err := List()
 	if err != nil {
 		t.Fatalf("List() falló: %v", err)
 	}
-	if len(list) != 5 {
-		t.Fatalf("len(List()) = %d, esperaba 5", len(list))
+	required := []string{
+		"audio-player", "changelog", "data-explorer", "docs",
+		"file-gallery", "kanban", "landing", "link-hub",
+		"photo-wall", "slides", "static", "wasm-games",
 	}
-	expected := map[string]bool{
-		"docs":         true,
-		"file-gallery": true,
-		"landing":      true,
-		"photo-wall":   true,
-		"wasm-games":   true,
-	}
+	got := map[string]TemplateMeta{}
 	for _, tmpl := range list {
-		if !expected[tmpl.Name] {
-			t.Errorf("template inesperado %q", tmpl.Name)
-		}
+		got[tmpl.Name] = tmpl
 		if tmpl.DisplayName == "" || tmpl.Description == "" {
 			t.Errorf("template %q tiene metadatos incompletos: %+v", tmpl.Name, tmpl)
+		}
+	}
+	for _, name := range required {
+		if _, ok := got[name]; !ok {
+			t.Errorf("falta el template esperado %q en List()", name)
 		}
 	}
 }
@@ -53,7 +53,10 @@ func TestGetNonExistent(t *testing.T) {
 }
 
 func TestFilesContainsRequiredAssets(t *testing.T) {
-	names := []string{"file-gallery", "photo-wall", "landing", "docs", "wasm-games"}
+	names := []string{
+		"file-gallery", "photo-wall", "landing", "docs", "wasm-games",
+		"audio-player", "data-explorer", "slides", "changelog", "kanban", "link-hub",
+	}
 	requiredFiles := []string{"template.json", "index.html", "style.css", "app.js", "reset.css", "utils.js"}
 
 	for _, name := range names {
@@ -70,6 +73,34 @@ func TestFilesContainsRequiredAssets(t *testing.T) {
 			if len(data) == 0 {
 				t.Errorf("template %q tiene archivo %q vacío", name, req)
 			}
+		}
+	}
+}
+
+func TestSharedAssetsExposeP2SAndCSSAliases(t *testing.T) {
+	tFS, err := Files("link-hub")
+	if err != nil {
+		t.Fatalf("Files(link-hub): %v", err)
+	}
+	utilsRaw, err := fs.ReadFile(tFS, "utils.js")
+	if err != nil {
+		t.Fatalf("leer utils.js: %v", err)
+	}
+	utils := string(utilsRaw)
+	for _, sym := range []string{"Prompt2siteUtils", "global.P2S", "initTheme", "renderMarkdown", "parseMarkdown", "loadContent", "escapeHtml", "sanitizeUrl", "formatBytes"} {
+		if !strings.Contains(utils, sym) {
+			t.Errorf("utils.js no expone %q", sym)
+		}
+	}
+
+	cssRaw, err := fs.ReadFile(tFS, "reset.css")
+	if err != nil {
+		t.Fatalf("leer reset.css: %v", err)
+	}
+	css := string(cssRaw)
+	for _, tok := range []string{"--surface:", "--fg:", "--muted:"} {
+		if !strings.Contains(css, tok) {
+			t.Errorf("reset.css no define el alias CSS %q", tok)
 		}
 	}
 }

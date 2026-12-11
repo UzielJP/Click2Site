@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reproductor de audio</title>
+  <link rel="stylesheet" href="reset.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div>
+      <h1 id="site-title">Reproductor de audio</h1>
+      <p id="site-description" class="subtitle"></p>
+    </div>
+    <div class="header-actions">
+      <button id="download-album" class="btn-secondary" hidden>Descargar álbum</button>
+      <button id="theme-toggle" class="btn-secondary" type="button">🌙 Oscuro</button>
+    </div>
+  </header>
+
+  <main class="player-layout">
+    <section class="now-playing" aria-label="Reproducción actual">
+      <div class="cover-box" id="cover-box" hidden>
+        <img id="cover-img" alt="Portada del álbum">
+      </div>
+      <div class="controls-panel">
+        <div class="track-meta">
+          <h2 id="current-title">Seleccioná una pista</h2>
+          <p id="format-warning" class="warn-banner" role="alert" hidden></p>
+        </div>
+        <canvas id="waveform" width="720" height="84" aria-label="Forma de onda de la pista actual"></canvas>
+        <div class="progress-row">
+          <span id="time-current">0:00</span>
+          <input id="seek-bar" type="range" min="0" max="100" value="0" aria-label="Posición de reproducción">
+          <span id="time-total">0:00</span>
+        </div>
+        <div class="transport">
+          <button id="btn-prev" class="btn-secondary" type="button" aria-label="Pista anterior">⏮ Anterior</button>
+          <button id="btn-play" class="btn-primary" type="button" aria-label="Reproducir o pausar">▶ Reproducir</button>
+          <button id="btn-next" class="btn-secondary" type="button" aria-label="Pista siguiente">Siguiente ⏭</button>
+        </div>
+        <p class="hint">Atajos: Espacio (reproducir/pausar), ← / → (retroceder/adelantar 5 s).</p>
+      </div>
+      <audio id="audio-el" preload="metadata"></audio>
+    </section>
+
+    <section class="playlist-section" aria-label="Lista de pistas">
+      <ol id="playlist" class="playlist"></ol>
+    </section>
+  </main>
+
+  <script src="utils.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

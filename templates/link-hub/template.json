@@ -1,0 +1,14 @@
+{
+  "name": "link-hub",
+  "version": 1,
+  "displayName": "Página de enlaces (Link Hub)",
+  "description": "Tarjeta personal de biografía y enlaces desde links.json con avatar, íconos SVG embebidos, validación de esquemas y descarga de tarjeta .vcf.",
+  "triggers": ["links.json y pocos archivos más"],
+  "requiredItemFields": ["id", "name", "entry"],
+  "prompt2siteConfig": {
+    "version": 1,
+    "spa": false,
+    "cleanUrls": false,
+    "headers": {}
+  }
+}

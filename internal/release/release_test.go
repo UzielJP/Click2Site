@@ -52,11 +52,11 @@ func TestPublishExclusions(t *testing.T) {
 		t.Fatalf("Files = %d, esperaba 2 (index.html y app.js)", sum.Files)
 	}
 	got := map[string]bool{}
-	filepath.Walk(filepath.Join(st.Dir, "current"), func(p string, info os.FileInfo, err error) error {
+	filepath.Walk(sum.ReleaseDir, func(p string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() {
 			return nil
 		}
-		rel, _ := filepath.Rel(filepath.Join(st.Dir, "current"), p)
+		rel, _ := filepath.Rel(sum.ReleaseDir, p)
 		got[filepath.ToSlash(rel)] = true
 		return nil
 	})
@@ -76,8 +76,8 @@ func TestPublishExclusions(t *testing.T) {
 	if len(sum.Warnings) != 1 || sum.Warnings[0] != ".env" {
 		t.Errorf("Warnings = %v, esperaba [.env]", sum.Warnings)
 	}
-	if sum.ReleaseDir != filepath.Join(st.Dir, "current") {
-		t.Errorf("ReleaseDir = %s", sum.ReleaseDir)
+	if sum.ReleaseDir != st.ActiveDir() {
+		t.Errorf("ReleaseDir = %s, ActiveDir = %s", sum.ReleaseDir, st.ActiveDir())
 	}
 }
 
@@ -154,35 +154,29 @@ func TestSwapAndRetention(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	data, err := os.ReadFile(filepath.Join(st.Dir, "current", "index.html"))
+	data, err := os.ReadFile(filepath.Join(st.ActiveDir(), "index.html"))
 	if err != nil || string(data) != "versión 5" {
-		t.Fatalf("current = %q (err %v), esperaba \"versión 5\"", data, err)
+		t.Fatalf("active = %q (err %v), esperaba \"versión 5\"", data, err)
 	}
-	entries, _ := os.ReadDir(st.Dir)
-	archives := 0
-	for _, e := range entries {
-		if e.IsDir() && strings.HasPrefix(e.Name(), "r-") {
-			archives++
-		}
-	}
-	if archives != 3 {
-		t.Fatalf("archivos r-* = %d, esperaba 3 (retención)", archives)
+	if archives := len(st.ArchivedDirs()); archives != 3 {
+		t.Fatalf("archivos r-* archivados = %d, esperaba 3 (retención)", archives)
 	}
 }
 
 // TestSwapKeepsServing verifica que actualizar un sitio no corta la versión
-// online: el servidor sigue apuntando a "current" y sirve la nueva release
-// sin reiniciarse (criterio de aceptación 10).
+// online: el servidor cambia el root en caliente a la nueva release inmutable
+// sin reiniciarse (criterio de aceptación 10 y MS-3).
 func TestSwapKeepsServing(t *testing.T) {
 	st := newStore(t)
 	src := t.TempDir()
 	if err := os.WriteFile(filepath.Join(src, "index.html"), []byte("v1"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.Publish(src, Options{}); err != nil {
+	sum1, err := st.Publish(src, Options{})
+	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := server.New(server.Options{Root: filepath.Join(st.Dir, "current"), Addr: "127.0.0.1:0"})
+	srv, err := server.New(server.Options{Root: sum1.ReleaseDir, Addr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,8 +194,105 @@ func TestSwapKeepsServing(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(src2, "index.html"), []byte("v2"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.Publish(src2, Options{}); err != nil {
+	sum2, err := st.Publish(src2, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.SetRoot(sum2.ReleaseDir); err != nil {
 		t.Fatal(err)
 	}
 	check("v2")
+}
+
+// TestPrepareDoesNotTouchCurrentAndActivateFreezesContent verifica MS-1 a nivel
+// de Store: Prepare no toca la release activa ni r-*, devuelve hashes SHA-256, y
+// Activate publica exactamente la foto preparada aunque la fuente cambie.
+func TestPrepareDoesNotTouchCurrentAndActivateFreezesContent(t *testing.T) {
+	st := newStore(t)
+
+	// 1. Publicar v1.
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "index.html"), []byte("v1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	v1Sum, err := st.Publish(src, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Editar fuente a v2 y solo preparar (múltiples revisiones no consumen historial).
+	if err := os.WriteFile(filepath.Join(src, "index.html"), []byte("v2"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum, err := st.Prepare(src, Options{})
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	if sum.ReleaseID == "" || !strings.HasPrefix(sum.ReleaseID, "rel-") {
+		t.Fatalf("ReleaseID inválido: %q", sum.ReleaseID)
+	}
+	if len(sum.FileList) != 1 || sum.FileList[0].Path != "index.html" || len(sum.FileList[0].SHA256) != 64 {
+		t.Fatalf("FileList = %+v", sum.FileList)
+	}
+	// Hacer otra revisión más para confirmar que no consume r-*.
+	if _, err := st.Prepare(src, Options{}); err != nil {
+		t.Fatalf("Prepare 2: %v", err)
+	}
+
+	// La release activa debe seguir siendo v1 y no debe haber archivadas.
+	if st.ActiveDir() != v1Sum.ReleaseDir {
+		t.Fatalf("Prepare cambió ActiveDir: %q != %q", st.ActiveDir(), v1Sum.ReleaseDir)
+	}
+	got, err := os.ReadFile(filepath.Join(st.ActiveDir(), "index.html"))
+	if err != nil || string(got) != "v1" {
+		t.Fatalf("active = %q (err %v), esperaba v1", got, err)
+	}
+	if archives := len(st.ArchivedDirs()); archives != 0 {
+		t.Fatalf("Prepare no debía crear archivos de historial: %d", archives)
+	}
+
+	// 3. Cambiar la fuente a v3 y activar el releaseId de v2.
+	if err := os.WriteFile(filepath.Join(src, "index.html"), []byte("v3"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	act, err := st.Activate(sum.ReleaseID)
+	if err != nil {
+		t.Fatalf("Activate: %v", err)
+	}
+	if act.ReleaseDir != st.ActiveDir() {
+		t.Fatalf("ReleaseDir = %q, ActiveDir = %q", act.ReleaseDir, st.ActiveDir())
+	}
+	got, err = os.ReadFile(filepath.Join(st.ActiveDir(), "index.html"))
+	if err != nil || string(got) != "v2" {
+		t.Fatalf("active tras Activate = %q (err %v), esperaba v2", got, err)
+	}
+
+	// Debe quedar exactamente una release archivada (v1).
+	if archives := len(st.ArchivedDirs()); archives != 1 {
+		t.Fatalf("archivos r-* archivados = %d, esperaba 1", archives)
+	}
+}
+
+func TestActivateRejectsInvalidIDAndTampering(t *testing.T) {
+	st := newStore(t)
+	if _, err := st.Activate("../escape"); err == nil {
+		t.Fatal("esperaba rechazo para releaseId con traversal")
+	}
+
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "index.html"), []byte("original"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum, err := st.Prepare(src, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Alterar el archivo en pending/ debe hacer fallar la verificación SHA-256.
+	tampered := filepath.Join(st.Dir, "pending", sum.ReleaseID, "index.html")
+	if err := os.WriteFile(tampered, []byte("modificado"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Activate(sum.ReleaseID); err == nil {
+		t.Fatal("esperaba error de integridad al alterar pending/")
+	}
 }

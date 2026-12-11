@@ -81,15 +81,15 @@ Ejecutá `publish` sin `--yes`:
 prompt2site publish <carpeta> --name <nombre-del-sitio> --json
 ```
 
-- Este paso escanea secretos, genera la release congelada y calcula el resumen de archivos y bytes que se expondrán.
+- Este paso escanea secretos, prepara la release congelada en un área aparte (sin tocar el sitio publicado) y devuelve un `releaseId` junto con la lista de archivos y hashes SHA-256.
 - **Sin `--yes`, el comando saldrá siempre con código de salida 2.**
 - Mostrale al usuario el resumen exacto (cantidad de archivos, tamaño total, modo de túnel) y **pedí su confirmación explícita** antes de continuar.
 
-### Paso 3.2: Exposición efectiva a internet (con `--yes`)
-Una vez que el usuario dé su aprobación:
+### Paso 3.2: Exposición efectiva a internet (con `--yes --release <id>`)
+Una vez que el usuario dé su aprobación, publicá exactamente la revisión aprobada usando su `releaseId`:
 
 ```bash
-prompt2site publish <carpeta> --name <nombre-del-sitio> --yes --json
+prompt2site publish <carpeta> --name <nombre-del-sitio> --yes --release <releaseId> --json
 ```
 
 - `prompt2site` iniciará y desacoplará automáticamente el demonio en segundo plano, levantará el servidor local en `127.0.0.1`, activará el túnel, esperará la URL pública y finalizará el comando.
@@ -111,9 +111,13 @@ prompt2site publish <carpeta> --name <nombre-del-sitio> --yes --json
    - Aclará siempre esto al usuario.
 2. **Modo `named` (producción / permanente):**
    - Requiere un dominio propio en Cloudflare y configurar el túnel previamente (ver `docs/NAMED-TUNNEL.md`).
-   - Comando:
+   - Entregá el token mediante `--token-file` o `--token-stdin` (nunca como argumento en la línea de comandos; mientras no llegue el llavero del sistema en CS-1, se guarda en `state.json` con permisos `0600`):
      ```bash
-     prompt2site publish <carpeta> --name <nombre> --mode named --port <puerto> --public-url https://tudominio.com --tunnel-token "<token>" --yes
+     prompt2site publish <carpeta> --name <nombre> --mode named --port <puerto> --public-url https://tudominio.com --token-file <archivo-token> --yes
+     ```
+     O por entrada estándar:
+     ```bash
+     prompt2site publish <carpeta> --name <nombre> --mode named --port <puerto> --public-url https://tudominio.com --token-stdin --yes < <archivo-token>
      ```
 3. **Modo `ssh` (respaldo):**
    - Utiliza `localhost.run` mediante el cliente SSH del sistema. Es automático como respaldo si `cloudflared` falla.

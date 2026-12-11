@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Presentación</title>
+  <link rel="stylesheet" href="reset.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="deck-bar">
+    <span id="site-title" class="deck-title">Presentación</span>
+    <div class="deck-actions">
+      <span id="slide-counter" aria-live="polite">1 / 1</span>
+      <button id="btn-grid" class="btn" type="button">Cuadrícula (Esc)</button>
+      <button id="btn-notes" class="btn" type="button">Notas (P)</button>
+      <button id="theme-toggle" class="btn" type="button">🌙 Oscuro</button>
+    </div>
+  </header>
+
+  <main id="stage" class="stage" tabindex="0" aria-label="Diapositiva actual">
+    <article id="slide-view" class="slide-view"></article>
+    <aside id="notes-panel" class="notes-panel" hidden>
+      <p class="notes-warn">Aviso: las notas del presentador provienen del archivo publicado y son públicas.</p>
+      <div id="notes-content"></div>
+    </aside>
+  </main>
+
+  <section id="grid-view" class="grid-view" hidden aria-label="Todas las diapositivas"></section>
+
+  <footer class="deck-footer">
+    <div class="progress-track"><div id="progress-fill" class="progress-fill"></div></div>
+    <div class="nav-row">
+      <button id="btn-prev" class="btn" type="button">← Anterior</button>
+      <button id="btn-next" class="btn" type="button">Siguiente →</button>
+    </div>
+  </footer>
+
+  <script src="utils.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "name": "before-after",
+  "version": 1,
+  "displayName": "Antes / Después y Visor de Diffs",
+  "description": "Compara pares de imágenes (-v1/-v2 o antes/despues) con cortina deslizable, lupa y diferencia de píxeles, y visualiza archivos .diff/.patch en vista unificada o dividida.",
+  "triggers": ["Pares de imágenes antes/después (-v1/-v2, antes/despues) o archivos .diff/.patch"],
+  "requiredItemFields": ["id", "name", "entry"],
+  "prompt2siteConfig": {
+    "version": 1,
+    "spa": false,
+    "cleanUrls": false,
+    "headers": {}
+  }
+}

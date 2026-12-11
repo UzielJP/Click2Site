@@ -32,6 +32,7 @@ var validItemTypes = map[string]bool{
 	"wasm":     true,
 	"image":    true,
 	"pdf":      true,
+	"comic":    true,
 	"doc":      true,
 	"audio":    true,
 	"video":    true,

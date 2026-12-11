@@ -1,0 +1,14 @@
+{
+  "name": "data-explorer",
+  "version": 1,
+  "displayName": "Explorador de datos (CSV/TSV/JSON)",
+  "description": "Tabla interactiva de alto rendimiento (hasta 50.000 filas) con búsqueda, orden, filtros, resumen estadístico y gráficos SVG sin librerías.",
+  "triggers": ["≥60% archivos .csv, .tsv o .json tabular"],
+  "requiredItemFields": ["id", "name", "entry"],
+  "prompt2siteConfig": {
+    "version": 1,
+    "spa": false,
+    "cleanUrls": false,
+    "headers": {}
+  }
+}

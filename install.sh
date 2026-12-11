@@ -34,6 +34,46 @@ case "$OS" in
         ;;
 esac
 
+download_file() {
+    url="$1"
+    dest="$2"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL "$url" -o "$dest"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -qO "$dest" "$url"
+    else
+        echo "Error: se requiere curl o wget." >&2
+        exit 1
+    fi
+}
+
+verify_sha256() {
+    archive_path="$1"
+    archive_name="$2"
+    checksums_path="$3"
+
+    expected="$(awk -v name="$archive_name" '$2 == name { print $1; exit }' "$checksums_path")"
+    if [ -z "$expected" ]; then
+        echo "Error: no se encontró el checksum SHA-256 para $archive_name en checksums.txt." >&2
+        exit 1
+    fi
+
+    if command -v sha256sum >/dev/null 2>&1; then
+        actual="$(sha256sum "$archive_path" | awk '{ print $1 }')"
+    elif command -v shasum >/dev/null 2>&1; then
+        actual="$(shasum -a 256 "$archive_path" | awk '{ print $1 }')"
+    else
+        echo "Error: se requiere sha256sum o shasum para verificar la integridad del paquete." >&2
+        exit 1
+    fi
+
+    if [ "$actual" != "$expected" ]; then
+        echo "Error: checksum SHA-256 inválido para $archive_name (esperado $expected, obtenido $actual)." >&2
+        exit 1
+    fi
+    echo "==> Checksum SHA-256 verificado correctamente."
+}
+
 echo "==> Instalando prompt2site ($OS/$ARCH)..."
 
 GO_BIN=""
@@ -53,43 +93,65 @@ else
     TMP_DIR="$(mktemp -d)"
     trap 'rm -rf "$TMP_DIR"' EXIT
 
+    ARCHIVE_NAME="prompt2site_${OS}_${ARCH}.tar.gz"
     if [ "$VERSION" = "latest" ]; then
-        DOWNLOAD_URL="https://github.com/${REPO}/releases/latest/download/prompt2site_${OS}_${ARCH}.tar.gz"
+        BASE_URL="https://github.com/${REPO}/releases/latest/download"
     else
-        DOWNLOAD_URL="https://github.com/${REPO}/releases/download/${VERSION}/prompt2site_${OS}_${ARCH}.tar.gz"
+        BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
     fi
+    DOWNLOAD_URL="${BASE_URL}/${ARCHIVE_NAME}"
+    CHECKSUMS_URL="${BASE_URL}/checksums.txt"
 
     echo "==> Descargando desde $DOWNLOAD_URL..."
-    if command -v curl >/dev/null 2>&1; then
-        curl -fsSL "$DOWNLOAD_URL" -o "$TMP_DIR/prompt2site.tar.gz" || {
-            echo "Aviso: No se pudo descargar la release empaquetada. Verificá que la release esté publicada en GitHub." >&2
-            exit 1
-        }
-    elif command -v wget >/dev/null 2>&1; then
-        wget -qO "$TMP_DIR/prompt2site.tar.gz" "$DOWNLOAD_URL" || {
-            echo "Aviso: No se pudo descargar la release empaquetada." >&2
-            exit 1
-        }
-    else
-        echo "Error: se requiere curl o wget." >&2
+    download_file "$DOWNLOAD_URL" "$TMP_DIR/$ARCHIVE_NAME" || {
+        echo "Aviso: No se pudo descargar la release empaquetada. Verificá que exista una etiqueta publicada en GitHub." >&2
         exit 1
-    fi
+    }
+    echo "==> Descargando checksums SHA-256..."
+    download_file "$CHECKSUMS_URL" "$TMP_DIR/checksums.txt" || {
+        echo "Error: No se pudo descargar checksums.txt para verificar el paquete." >&2
+        exit 1
+    }
 
-    tar -xzf "$TMP_DIR/prompt2site.tar.gz" -C "$TMP_DIR"
+    verify_sha256 "$TMP_DIR/$ARCHIVE_NAME" "$ARCHIVE_NAME" "$TMP_DIR/checksums.txt"
+
+    tar -xzf "$TMP_DIR/$ARCHIVE_NAME" -C "$TMP_DIR"
     install -m 755 "$TMP_DIR/prompt2site" "$INSTALL_DIR/prompt2site"
 fi
 
 echo "==> prompt2site instalado exitosamente en $INSTALL_DIR/prompt2site"
 
-# Instalar la skill, verificar dependencias y activar autostart
+ask_yes_no() {
+    prompt="$1"
+    if [ -r /dev/tty ]; then
+        printf "%s [s/N]: " "$prompt" >/dev/tty
+        IFS= read -r ans </dev/tty || ans=""
+        case "$ans" in
+            s|S|si|SI|sí|SÍ|y|Y|yes|YES) return 0 ;;
+        esac
+    fi
+    return 1
+}
+
+# Pasos opcionales: nunca se activan sin confirmación explícita del usuario.
 if [ -x "$INSTALL_DIR/prompt2site" ]; then
-    echo "==> Registrando la skill para agentes de IA..."
-    "$INSTALL_DIR/prompt2site" install-skill || true
-    echo "==> Verificando e instalando dependencias con prompt2site doctor --fix..."
-    "$INSTALL_DIR/prompt2site" doctor --fix || true
-    echo "==> Activando inicio automático del demonio..."
-    "$INSTALL_DIR/prompt2site" autostart on || true
+    if ask_yes_no "¿Instalar las skills de prompt2site para agentes de IA detectados?"; then
+        "$INSTALL_DIR/prompt2site" install-skill || true
+    else
+        echo "  (omitido; podés hacerlo después con: prompt2site install-skill)"
+    fi
+
+    if ask_yes_no "¿Descargar y verificar cloudflared ahora (prompt2site doctor --fix)?"; then
+        "$INSTALL_DIR/prompt2site" doctor --fix || true
+    else
+        echo "  (omitido; podés hacerlo después con: prompt2site doctor --fix)"
+    fi
+
+    if ask_yes_no "¿Activar el arranque automático del demonio al iniciar sesión?"; then
+        "$INSTALL_DIR/prompt2site" autostart on || true
+    else
+        echo "  (omitido; podés activarlo después con: prompt2site autostart on)"
+    fi
 fi
 
 echo "==> ¡Listo! Ejecutá 'prompt2site --help' para comenzar."
-

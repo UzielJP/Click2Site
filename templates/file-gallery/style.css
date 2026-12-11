@@ -312,3 +312,86 @@
   overflow-x: auto;
   font-family: var(--font-mono);
 }
+
+/* Lector integrado de cómics (.cbr / .cbz) */
+.fg-comic-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-bottom: 0.85rem;
+  margin-bottom: 0.85rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.fg-comic-nav,
+.fg-comic-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.fg-comic-counter,
+.fg-comic-zoom {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  min-width: 3.4rem;
+  text-align: center;
+}
+
+.fg-comic-stage {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  cursor: pointer;
+  user-select: none;
+  min-height: 45vh;
+}
+
+.fg-comic-page {
+  height: auto;
+  max-height: 68vh;
+  border-radius: 8px;
+  box-shadow: var(--shadow-lg);
+}
+
+.fg-comic-slider-row {
+  margin-top: 0.9rem;
+  display: flex;
+  justify-content: center;
+}
+
+.fg-comic-slider-row input[type="range"] {
+  width: min(460px, 100%);
+  accent-color: var(--accent);
+}
+
+.fg-comic-scroll {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+}
+
+.fg-comic-fig {
+  margin: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.fg-comic-fig img {
+  max-height: none;
+  height: auto;
+  border-radius: 6px;
+}
+
+.fg-comic-fig figcaption {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}

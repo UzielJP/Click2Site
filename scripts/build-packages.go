@@ -1,0 +1,490 @@
+//go:build ignore
+
+// build-packages.go compila y empaqueta los ejecutables de escritorio + instaladores
+// visuales sin CMD (Windows, Linux y macOS) en dist/, preservando permisos POSIX
+// en .tar.gz y generando dist/checksums.txt (SHA-256).
+//
+// Uso: go run scripts/build-packages.go [-version 1.0.0]
+package main
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+func main() {
+	var version string
+	flag.StringVar(&version, "version", "1.0.0", "versión embebida en los binarios")
+	flag.Parse()
+
+	rootDir, err := os.Getwd()
+	must(err)
+
+	// 1. Generar los 3 íconos Frutiger Aero (app azul, setup verde, uninstall rojo) + archivos .syso.
+	fmt.Println("==> Generando los 3 íconos Frutiger Aero y recursos Win32 (.syso)...")
+	runGoRun(rootDir, "scripts/gen-win-resources.go")
+
+	setupPayloadPath := filepath.Join(rootDir, "ui", "cmd", "prompt2site-setup", "payload.tar.gz")
+	emptyPlaceholder := makeEmptyTarGz()
+	defer func() {
+		_ = os.WriteFile(setupPayloadPath, emptyPlaceholder, 0o644)
+	}()
+
+	distDir := filepath.Join(rootDir, "dist")
+	must(os.RemoveAll(distDir))
+	must(os.MkdirAll(distDir, 0o755))
+
+	// 2. Windows (amd64): instalador visual en 1 archivo .exe + carpeta portable + .zip
+	fmt.Println("==> Construyendo instalador visual y paquete Windows (amd64)...")
+	winDir := filepath.Join(distDir, "windows-amd64")
+	winSetupStandalone := filepath.Join(distDir, "Click2Site-setup-windows-amd64.exe")
+	buildWindows(rootDir, winDir, winSetupStandalone, setupPayloadPath, version)
+	winZip := filepath.Join(distDir, "Click2Site-app_windows_amd64.zip")
+	must(createZip(winDir, winZip))
+
+	// 3. Linux (amd64): instalador visual en 1 archivo + paquete .tar.gz
+	fmt.Println("==> Construyendo instalador visual y paquete Linux (amd64)...")
+	linuxDir := filepath.Join(distDir, "linux-amd64")
+	linuxSetupStandalone := filepath.Join(distDir, "Click2Site-setup-linux-amd64")
+	buildLinux(rootDir, linuxDir, linuxSetupStandalone, setupPayloadPath, version)
+	linuxTar := filepath.Join(distDir, "Click2Site-app_linux_amd64.tar.gz")
+	must(createTarGz(linuxDir, linuxTar, map[string]bool{
+		"click2site":           true,
+		"click2site-ui":        true,
+		"click2site-uninstall": true,
+		"click2site-setup":     true,
+	}))
+
+	// 4. macOS (arm64): Instalar Click2Site.app + Click2Site.app + .tar.gz
+	fmt.Println("==> Construyendo instalador visual y paquete macOS (arm64)...")
+	macDir := filepath.Join(distDir, "macos-arm64")
+	buildMacOS(rootDir, macDir, setupPayloadPath, version)
+	macTar := filepath.Join(distDir, "Click2Site-app_macos_arm64.tar.gz")
+	must(createTarGz(macDir, macTar, map[string]bool{
+		"Click2Site.app/Contents/MacOS/click2site":                true,
+		"Click2Site.app/Contents/MacOS/click2site-ui":             true,
+		"Click2Site.app/Contents/MacOS/click2site-uninstall":      true,
+		"Instalar Click2Site.app/Contents/MacOS/click2site-setup": true,
+	}))
+
+	// Restaurar placeholder liviano antes de cerrar.
+	must(os.WriteFile(setupPayloadPath, emptyPlaceholder, 0o644))
+
+	fmt.Println("==> Generando dist/checksums.txt (SHA-256)...")
+	must(writeChecksums(distDir, []string{
+		winSetupStandalone,
+		linuxSetupStandalone,
+		winZip,
+		linuxTar,
+		macTar,
+		filepath.Join(winDir, "click2site-ui.exe"),
+		filepath.Join(winDir, "click2site.exe"),
+		filepath.Join(winDir, "click2site-uninstall.exe"),
+		filepath.Join(linuxDir, "click2site-ui"),
+		filepath.Join(linuxDir, "click2site"),
+		filepath.Join(macDir, "Click2Site.app", "Contents", "MacOS", "click2site-ui"),
+		filepath.Join(macDir, "Click2Site.app", "Contents", "MacOS", "click2site"),
+	}))
+
+	fmt.Println("Listo. Instaladores visuales y paquetes generados en:", distDir)
+}
+
+func runGoRun(workDir string, args ...string) {
+	cmd := exec.Command("go", append([]string{"run"}, args...)...)
+	cmd.Dir = workDir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error ejecutando go run %v: %v\n%s\n", args, err, string(out))
+		os.Exit(1)
+	}
+}
+
+func goBuild(workDir, goos, goarch, outPath, ldflags, pkg string) {
+	cmd := exec.Command("go", "build", "-trimpath", "-ldflags", ldflags, "-o", outPath, pkg)
+	cmd.Dir = workDir
+	cmd.Env = append(os.Environ(),
+		"CGO_ENABLED=0",
+		"GOOS="+goos,
+		"GOARCH="+goarch,
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error compilando %s (%s/%s): %v\n%s\n", outPath, goos, goarch, err, string(out))
+		os.Exit(1)
+	}
+}
+
+func copyLegalDocs(rootDir, dstDir string) {
+	for _, name := range []string{"LICENSE", "NOTICE", "ACCEPTABLE_USE.md", "PRIVACY.md"} {
+		src := filepath.Join(rootDir, name)
+		data, err := os.ReadFile(src)
+		if err == nil {
+			must(os.WriteFile(filepath.Join(dstDir, name), data, 0o644))
+		}
+	}
+}
+
+func copyFile(src, dst string, mode os.FileMode) {
+	data, err := os.ReadFile(src)
+	must(err)
+	must(os.WriteFile(dst, data, mode))
+}
+
+func buildPayloadTarGz(files map[string]string, execSet map[string]bool) []byte {
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gw)
+	names := make([]string, 0, len(files))
+	for k := range files {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		raw, err := os.ReadFile(files[name])
+		must(err)
+		mode := int64(0o644)
+		if execSet[name] {
+			mode = 0o755
+		}
+		must(tw.WriteHeader(&tar.Header{
+			Name: name,
+			Mode: mode,
+			Size: int64(len(raw)),
+		}))
+		_, err = tw.Write(raw)
+		must(err)
+	}
+	must(tw.Close())
+	must(gw.Close())
+	return buf.Bytes()
+}
+
+func makeEmptyTarGz() []byte {
+	return buildPayloadTarGz(nil, nil)
+}
+
+func buildWindows(rootDir, outDir, standaloneSetup, setupPayloadPath, version string) {
+	must(os.MkdirAll(outDir, 0o755))
+	engineLD := fmt.Sprintf("-s -w -X prompt2site/internal/cli.Version=%s -X prompt2site/internal/daemon.Version=%s", version, version)
+	uiLD := fmt.Sprintf("-s -w -H=windowsgui -X prompt2site-ui/app.Version=%s", version)
+	setupLD := fmt.Sprintf("-s -w -H=windowsgui -X main.Version=%s", version)
+
+	engineOut := filepath.Join(outDir, "click2site.exe")
+	uiOut := filepath.Join(outDir, "click2site-ui.exe")
+	uninstOut := filepath.Join(outDir, "click2site-uninstall.exe")
+	icoSrc := filepath.Join(rootDir, "ui", "app", "frontend", "icon.ico")
+	uninstIcoSrc := filepath.Join(rootDir, "ui", "cmd", "prompt2site-uninstall", "icon.ico")
+	pngSrc := filepath.Join(rootDir, "ui", "app", "frontend", "icon-256.png")
+
+	goBuild(rootDir, "windows", "amd64", engineOut, engineLD, "./cmd/prompt2site")
+	goBuild(filepath.Join(rootDir, "ui"), "windows", "amd64", uiOut, uiLD, "./cmd/prompt2site-ui")
+	goBuild(filepath.Join(rootDir, "ui"), "windows", "amd64", uninstOut, setupLD, "./cmd/prompt2site-uninstall")
+	copyFile(icoSrc, filepath.Join(outDir, "icon.ico"), 0o644)
+	copyFile(uninstIcoSrc, filepath.Join(outDir, "uninstall-icon.ico"), 0o644)
+	copyLegalDocs(rootDir, outDir)
+
+	// Empaquetar payload comprimido y compilar instalador visual en 1 archivo .exe (sin CMD).
+	payload := buildPayloadTarGz(map[string]string{
+		"click2site.exe":           engineOut,
+		"click2site-ui.exe":        uiOut,
+		"click2site-uninstall.exe": uninstOut,
+		"icon.ico":                 icoSrc,
+		"uninstall-icon.ico":       uninstIcoSrc,
+		"icon-256.png":             pngSrc,
+	}, map[string]bool{
+		"click2site.exe":           true,
+		"click2site-ui.exe":        true,
+		"click2site-uninstall.exe": true,
+	})
+	must(os.WriteFile(setupPayloadPath, payload, 0o644))
+	goBuild(filepath.Join(rootDir, "ui"), "windows", "amd64", standaloneSetup, setupLD, "./cmd/prompt2site-setup")
+	copyFile(standaloneSetup, filepath.Join(outDir, "Instalar-Click2Site.exe"), 0o755)
+	must(os.WriteFile(filepath.Join(outDir, "LEEME.txt"), []byte(winReadme), 0o644))
+}
+
+func buildLinux(rootDir, outDir, standaloneSetup, setupPayloadPath, version string) {
+	must(os.MkdirAll(outDir, 0o755))
+	engineLD := fmt.Sprintf("-s -w -X prompt2site/internal/cli.Version=%s -X prompt2site/internal/daemon.Version=%s", version, version)
+	uiLD := fmt.Sprintf("-s -w -X prompt2site-ui/app.Version=%s", version)
+	setupLD := fmt.Sprintf("-s -w -X main.Version=%s", version)
+
+	engineOut := filepath.Join(outDir, "click2site")
+	uiOut := filepath.Join(outDir, "click2site-ui")
+	uninstOut := filepath.Join(outDir, "click2site-uninstall")
+	pngSrc := filepath.Join(rootDir, "ui", "app", "frontend", "icon-256.png")
+
+	goBuild(rootDir, "linux", "amd64", engineOut, engineLD, "./cmd/prompt2site")
+	goBuild(filepath.Join(rootDir, "ui"), "linux", "amd64", uiOut, uiLD, "./cmd/prompt2site-ui")
+	goBuild(filepath.Join(rootDir, "ui"), "linux", "amd64", uninstOut, setupLD, "./cmd/prompt2site-uninstall")
+	copyFile(pngSrc, filepath.Join(outDir, "icon-256.png"), 0o644)
+	copyLegalDocs(rootDir, outDir)
+
+	payload := buildPayloadTarGz(map[string]string{
+		"click2site":           engineOut,
+		"click2site-ui":        uiOut,
+		"click2site-uninstall": uninstOut,
+		"icon-256.png":         pngSrc,
+	}, map[string]bool{
+		"click2site":           true,
+		"click2site-ui":        true,
+		"click2site-uninstall": true,
+	})
+	must(os.WriteFile(setupPayloadPath, payload, 0o644))
+	goBuild(filepath.Join(rootDir, "ui"), "linux", "amd64", standaloneSetup, setupLD, "./cmd/prompt2site-setup")
+	copyFile(standaloneSetup, filepath.Join(outDir, "click2site-setup"), 0o755)
+	must(os.WriteFile(filepath.Join(outDir, "LEEME.txt"), []byte(linuxReadme), 0o644))
+}
+
+func buildMacOS(rootDir, outDir, setupPayloadPath, version string) {
+	appContents := filepath.Join(outDir, "Click2Site.app", "Contents")
+	macOSBinDir := filepath.Join(appContents, "MacOS")
+	resDir := filepath.Join(appContents, "Resources")
+	must(os.MkdirAll(macOSBinDir, 0o755))
+	must(os.MkdirAll(resDir, 0o755))
+
+	engineLD := fmt.Sprintf("-s -w -X prompt2site/internal/cli.Version=%s -X prompt2site/internal/daemon.Version=%s", version, version)
+	uiLD := fmt.Sprintf("-s -w -X prompt2site-ui/app.Version=%s", version)
+	setupLD := fmt.Sprintf("-s -w -X main.Version=%s", version)
+
+	engineOut := filepath.Join(macOSBinDir, "click2site")
+	uiOut := filepath.Join(macOSBinDir, "click2site-ui")
+	uninstOut := filepath.Join(macOSBinDir, "click2site-uninstall")
+	pngSrc := filepath.Join(rootDir, "ui", "app", "frontend", "icon-256.png")
+
+	goBuild(rootDir, "darwin", "arm64", engineOut, engineLD, "./cmd/prompt2site")
+	goBuild(filepath.Join(rootDir, "ui"), "darwin", "arm64", uiOut, uiLD, "./cmd/prompt2site-ui")
+	goBuild(filepath.Join(rootDir, "ui"), "darwin", "arm64", uninstOut, setupLD, "./cmd/prompt2site-uninstall")
+	copyFile(pngSrc, filepath.Join(resDir, "icon-256.png"), 0o644)
+	must(os.WriteFile(filepath.Join(appContents, "Info.plist"), []byte(fmt.Sprintf(macInfoPlist, version, version)), 0o644))
+
+	// Bundle clickable del instalador visual en macOS: Instalar Click2Site.app
+	setupContents := filepath.Join(outDir, "Instalar Click2Site.app", "Contents")
+	setupMacOS := filepath.Join(setupContents, "MacOS")
+	must(os.MkdirAll(setupMacOS, 0o755))
+	payload := buildPayloadTarGz(map[string]string{
+		"click2site":           engineOut,
+		"click2site-ui":        uiOut,
+		"click2site-uninstall": uninstOut,
+		"icon-256.png":         pngSrc,
+	}, map[string]bool{
+		"click2site":           true,
+		"click2site-ui":        true,
+		"click2site-uninstall": true,
+	})
+	must(os.WriteFile(setupPayloadPath, payload, 0o644))
+	goBuild(filepath.Join(rootDir, "ui"), "darwin", "arm64", filepath.Join(setupMacOS, "click2site-setup"), setupLD, "./cmd/prompt2site-setup")
+	must(os.WriteFile(filepath.Join(setupContents, "Info.plist"), []byte(fmt.Sprintf(macSetupInfoPlist, version, version)), 0o644))
+
+	copyLegalDocs(rootDir, outDir)
+	must(os.WriteFile(filepath.Join(outDir, "LEEME.txt"), []byte(macReadme), 0o644))
+}
+
+func createZip(srcDir, dstZip string) error {
+	f, err := os.Create(dstZip)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	zw := zip.NewWriter(f)
+	defer zw.Close()
+
+	return filepath.WalkDir(srcDir, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil || d.IsDir() {
+			return walkErr
+		}
+		rel, err := filepath.Rel(srcDir, p)
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		hdr, err := zip.FileInfoHeader(info)
+		if err != nil {
+			return err
+		}
+		hdr.Name = filepath.ToSlash(rel)
+		hdr.Method = zip.Deflate
+		w, err := zw.CreateHeader(hdr)
+		if err != nil {
+			return err
+		}
+		in, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		_, err = io.Copy(w, in)
+		return err
+	})
+}
+
+func createTarGz(srcDir, dstTarGz string, executables map[string]bool) error {
+	f, err := os.Create(dstTarGz)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	gz := gzip.NewWriter(f)
+	defer gz.Close()
+	tw := tar.NewWriter(gz)
+	defer tw.Close()
+
+	return filepath.WalkDir(srcDir, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil || p == srcDir {
+			return walkErr
+		}
+		rel, err := filepath.Rel(srcDir, p)
+		if err != nil {
+			return err
+		}
+		relSlash := filepath.ToSlash(rel)
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		hdr, err := tar.FileInfoHeader(info, "")
+		if err != nil {
+			return err
+		}
+		hdr.Name = relSlash
+		if d.IsDir() || executables[relSlash] {
+			hdr.Mode = 0o755
+		} else {
+			hdr.Mode = 0o644
+		}
+		if err := tw.WriteHeader(hdr); err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		in, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		_, err = io.Copy(tw, in)
+		return err
+	})
+}
+
+func writeChecksums(distDir string, files []string) error {
+	var lines []string
+	for _, p := range files {
+		f, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		h := sha256.New()
+		_, err = io.Copy(h, f)
+		f.Close()
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(distDir, p)
+		if err != nil {
+			rel = filepath.Base(p)
+		}
+		lines = append(lines, fmt.Sprintf("%s  %s", hex.EncodeToString(h.Sum(nil)), filepath.ToSlash(rel)))
+	}
+	sort.Strings(lines)
+	return os.WriteFile(filepath.Join(distDir, "checksums.txt"), []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+}
+
+func must(err error) {
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+const winReadme = `Click2Site para Windows (64 bits)
+=================================
+
+OPCION 1 — Instalador visual (recomendado, sin ventana de comandos):
+  Hacé doble clic en "Instalar-Click2Site.exe" (o en "Click2Site-setup-windows-amd64.exe").
+  Te guía paso a paso, crea los accesos directos con ícono y registra el
+  desinstalador visual en Configuración -> Aplicaciones instaladas.
+
+OPCION 2 — Uso portable (sin instalar):
+  Hacé doble clic en "click2site-ui.exe".
+  Se abrirá como aplicación de escritorio con ventana propia.
+
+Nota de SmartScreen:
+  Si Windows muestra "Windows protegió su PC", verificá el hash SHA-256 en checksums.txt
+  y hacé clic en "Más información" -> "Ejecutar de todas formas".
+`
+
+const linuxReadme = `Click2Site para Linux (x86_64)
+==============================
+
+OPCION 1 — Instalador visual:
+  Ejecutá ./click2site-setup (o hacé doble clic).
+  Instala en ~/.local/share/click2site y agrega Click2Site al menú de aplicaciones.
+
+OPCION 2 — Uso portable:
+  Ejecutá ./click2site-ui para abrir la ventana de escritorio.
+`
+
+const macInfoPlist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key><string>es</string>
+  <key>CFBundleDisplayName</key><string>Click2Site</string>
+  <key>CFBundleExecutable</key><string>click2site-ui</string>
+  <key>CFBundleIdentifier</key><string>dev.click2site.app</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleName</key><string>Click2Site</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>%s</string>
+  <key>CFBundleVersion</key><string>%s</string>
+  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+`
+
+const macSetupInfoPlist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key><string>es</string>
+  <key>CFBundleDisplayName</key><string>Instalar Click2Site</string>
+  <key>CFBundleExecutable</key><string>click2site-setup</string>
+  <key>CFBundleIdentifier</key><string>dev.click2site.setup</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleName</key><string>Instalar Click2Site</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>%s</string>
+  <key>CFBundleVersion</key><string>%s</string>
+  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+`
+
+const macReadme = `Click2Site para macOS (Apple Silicon arm64)
+===========================================
+
+OPCION 1 — Instalador visual:
+  Abrí "Instalar Click2Site.app" (la primera vez: clic derecho -> Abrir).
+
+OPCION 2 — Uso inmediato:
+  Arrastrá "Click2Site.app" a tu carpeta Aplicaciones y abrila.
+`

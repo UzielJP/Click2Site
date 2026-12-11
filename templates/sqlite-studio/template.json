@@ -1,0 +1,14 @@
+{
+  "name": "sqlite-studio",
+  "version": 1,
+  "displayName": "Explorador SQLite (en memoria)",
+  "description": "Inspecciona bases SQLite sobre una copia en memoria con tablas, relaciones, paginación y soporte para paquete opcional sqlite-wasm verificado (PL-13). DuckDB fuera de v1.",
+  "triggers": ["≥50% bases de datos SQLite (.sqlite, .sqlite3, .db)"],
+  "requiredItemFields": ["id", "name", "entry"],
+  "prompt2siteConfig": {
+    "version": 1,
+    "spa": false,
+    "cleanUrls": false,
+    "headers": {}
+  }
+}

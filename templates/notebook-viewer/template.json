@@ -1,0 +1,14 @@
+{
+  "name": "notebook-viewer",
+  "version": 1,
+  "displayName": "Visor de Notebooks (.ipynb)",
+  "description": "Muestra notebooks Jupyter con Markdown, código, tablas, imágenes embebidas, índice, copiar celda y salidas HTML aisladas sin scripts.",
+  "triggers": ["≥50% archivos .ipynb"],
+  "requiredItemFields": ["id", "name", "entry"],
+  "prompt2siteConfig": {
+    "version": 1,
+    "spa": false,
+    "cleanUrls": false,
+    "headers": {}
+  }
+}

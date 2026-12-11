@@ -1,0 +1,14 @@
+{
+  "name": "3d-viewer",
+  "version": 1,
+  "displayName": "Visor 3D (GLB, GLTF, STL, OBJ)",
+  "description": "Abre modelos GLB, GLTF, STL y OBJ con rotación táctil/ratón, zoom, luz y malla, lista de modelos y aviso de peso (sin CDN ni librerías externas).",
+  "triggers": ["≥50% modelos 3D (.glb, .gltf, .stl, .obj)"],
+  "requiredItemFields": ["id", "name", "entry"],
+  "prompt2siteConfig": {
+    "version": 1,
+    "spa": false,
+    "cleanUrls": false,
+    "headers": {}
+  }
+}

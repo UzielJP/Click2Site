@@ -33,6 +33,7 @@ type Options struct {
 // Server sirve una release estática solo en loopback.
 type Server struct {
 	opts     Options
+	mu       sync.RWMutex
 	root     string // raíz absoluta con symlinks resueltos
 	handler  http.Handler
 	http     *http.Server
@@ -56,16 +57,9 @@ func New(opts Options) (*Server, error) {
 		return nil, fmt.Errorf("server: solo se permite loopback (127.0.0.1), recibido %q", host)
 	}
 
-	root, err := filepath.Abs(opts.Root)
+	root, err := resolveRootDir(opts.Root)
 	if err != nil {
-		return nil, fmt.Errorf("server: root: %w", err)
-	}
-	root, err = filepath.EvalSymlinks(root)
-	if err != nil {
-		return nil, fmt.Errorf("server: root no resoluble: %w", err)
-	}
-	if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
-		return nil, fmt.Errorf("server: root no es un directorio: %s", root)
+		return nil, err
 	}
 
 	maxConns := opts.MaxConns
@@ -86,6 +80,40 @@ func New(opts Options) (*Server, error) {
 	return s, nil
 }
 
+func resolveRootDir(dir string) (string, error) {
+	root, err := filepath.Abs(dir)
+	if err != nil {
+		return "", fmt.Errorf("server: root: %w", err)
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", fmt.Errorf("server: root no resoluble: %w", err)
+	}
+	if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
+		return "", fmt.Errorf("server: root no es un directorio: %s", root)
+	}
+	return root, nil
+}
+
+// SetRoot cambia atómicamente el directorio raíz que sirve el servidor sin
+// cortar conexiones ni descargas en curso.
+func (s *Server) SetRoot(dir string) error {
+	root, err := resolveRootDir(dir)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.root = root
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *Server) currentRoot() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.root
+}
+
 func pick(v, def time.Duration) time.Duration {
 	if v > 0 {
 		return v
@@ -96,14 +124,26 @@ func pick(v, def time.Duration) time.Duration {
 // Handler expone el handler (para tests).
 func (s *Server) Handler() http.Handler { return s.handler }
 
-// Serve escucha en Addr y sirve hasta que Shutdown cierre el servidor.
-func (s *Server) Serve() error {
+// Listen abre el socket TCP en Addr de forma síncrona para verificar que el
+// puerto está disponible antes de lanzar Serve en segundo plano.
+func (s *Server) Listen() error {
+	if s.ln != nil {
+		return nil
+	}
 	ln, err := net.Listen("tcp", s.opts.Addr)
 	if err != nil {
 		return fmt.Errorf("server: listen: %w", err)
 	}
 	s.ln = ln
-	return s.http.Serve(&limitedListener{Listener: ln, sem: make(chan struct{}, s.maxConns)})
+	return nil
+}
+
+// Serve escucha en Addr y sirve hasta que Shutdown cierre el servidor.
+func (s *Server) Serve() error {
+	if err := s.Listen(); err != nil {
+		return err
+	}
+	return s.http.Serve(&limitedListener{Listener: s.ln, sem: make(chan struct{}, s.maxConns)})
 }
 
 // Addr devuelve la dirección real en la que escucha (útil con puerto 0).
@@ -138,6 +178,7 @@ func (h *staticHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (h *staticHandler) servePath(w http.ResponseWriter, r *http.Request) {
 	cfg := h.s.opts.SiteConfig
+	root := h.s.currentRoot()
 	upath := r.URL.Path
 	if upath == "" {
 		upath = "/"
@@ -162,36 +203,36 @@ func (h *staticHandler) servePath(w http.ResponseWriter, r *http.Request) {
 		clean = "/" + clean
 	}
 	rel := strings.TrimPrefix(clean, "/")
-	full := filepath.Join(h.s.root, filepath.FromSlash(rel))
+	full := filepath.Join(root, filepath.FromSlash(rel))
 
-	if h.serveFile(w, r, full) {
+	if h.serveFile(w, r, root, full) {
 		return
 	}
 	// cleanUrls: /about -> about.html
-	if cfg.CleanURLs && h.serveFile(w, r, full+".html") {
+	if cfg.CleanURLs && h.serveFile(w, r, root, full+".html") {
 		return
 	}
 
 	// ¿Es un directorio con index.html?
 	if fi, err := os.Stat(full); err == nil && fi.IsDir() {
 		index := filepath.Join(full, "index.html")
-		if _, ok := h.resolve(index); ok {
+		if _, ok := h.resolve(root, index); ok {
 			if !strings.HasSuffix(upath, "/") {
-				target := upath + "/"
+				target := strings.TrimRight(clean, "/") + "/"
 				if r.URL.RawQuery != "" {
 					target += "?" + r.URL.RawQuery
 				}
 				http.Redirect(w, r, target, http.StatusMovedPermanently)
 				return
 			}
-			if h.serveFile(w, r, index) {
+			if h.serveFile(w, r, root, index) {
 				return
 			}
 		}
 	}
 
 	// SPA: cualquier ruta que no resuelve a un archivo cae en index.html.
-	if cfg.SPA && h.serveFile(w, r, filepath.Join(h.s.root, "index.html")) {
+	if cfg.SPA && h.serveFile(w, r, root, filepath.Join(root, "index.html")) {
 		return
 	}
 	h.notFound(w)
@@ -199,8 +240,8 @@ func (h *staticHandler) servePath(w http.ResponseWriter, r *http.Request) {
 
 // serveFile intenta servir un archivo; devuelve false si no existe o no es
 // un archivo regular seguro.
-func (h *staticHandler) serveFile(w http.ResponseWriter, r *http.Request, file string) bool {
-	resolved, ok := h.resolve(file)
+func (h *staticHandler) serveFile(w http.ResponseWriter, r *http.Request, root, file string) bool {
+	resolved, ok := h.resolve(root, file)
 	if !ok {
 		return false
 	}
@@ -233,15 +274,15 @@ func (h *staticHandler) serveFile(w http.ResponseWriter, r *http.Request, file s
 
 // resolve evalúa symlinks y verifica que el resultado quede dentro de la
 // raíz (EvalSymlinks + verificación de prefijo; PLAN.md, sección 8).
-func (h *staticHandler) resolve(p string) (string, bool) {
+func (h *staticHandler) resolve(root, p string) (string, bool) {
 	rp, err := filepath.EvalSymlinks(p)
 	if err != nil {
 		return "", false
 	}
-	if rp == h.s.root {
+	if rp == root {
 		return rp, true
 	}
-	if strings.HasPrefix(rp, h.s.root+string(os.PathSeparator)) {
+	if strings.HasPrefix(rp, root+string(os.PathSeparator)) {
 		return rp, true
 	}
 	return "", false

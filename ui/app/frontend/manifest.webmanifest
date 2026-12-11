@@ -1,0 +1,16 @@
+{
+  "name": "Click2Site",
+  "short_name": "Click2Site",
+  "description": "Convertí cualquier carpeta de tu compu en una página web en pocos minutos.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#64b5f6",
+  "theme_color": "#4aa3ec",
+  "icons": [
+    {
+      "src": "/icon-256.png",
+      "sizes": "256x256",
+      "type": "image/png"
+    }
+  ]
+}

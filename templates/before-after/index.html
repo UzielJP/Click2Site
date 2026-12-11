@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Antes / Después y Diff</title>
+  <link rel="stylesheet" href="reset.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div>
+      <h1 id="site-title">Antes / Después</h1>
+      <p id="site-description" class="subtitle"></p>
+    </div>
+    <button id="theme-toggle" class="btn" type="button">🌙 Oscuro</button>
+  </header>
+
+  <main class="container">
+    <section id="image-section" class="card hidden" aria-label="Comparador de imágenes">
+      <div class="toolbar">
+        <label>Par detectado:
+          <select id="pair-select"></select>
+        </label>
+        <label>Antes:
+          <select id="before-select"></select>
+        </label>
+        <label>Después:
+          <select id="after-select"></select>
+        </label>
+        <button id="swap-btn" class="btn" type="button">⇄ Invertir</button>
+        <button id="mode-curtain" class="btn active" type="button">Cortina</button>
+        <button id="mode-diff" class="btn" type="button">Diferencia de píxeles</button>
+        <label class="check-label"><input id="loupe-toggle" type="checkbox"> Lupa 2x</label>
+      </div>
+
+      <div id="curtain-stage" class="stage" tabindex="0" aria-label="Área de comparación. Usá flechas izquierda y derecha para mover la cortina.">
+        <img id="img-after" class="stage-img" alt="Versión después">
+        <div id="before-clip" class="before-clip">
+          <img id="img-before" class="stage-img" alt="Versión antes">
+        </div>
+        <div id="divider" class="divider" aria-hidden="true"></div>
+        <div id="loupe" class="loupe hidden" aria-hidden="true"></div>
+      </div>
+
+      <div class="slider-bar">
+        <span>Antes</span>
+        <input id="curtain-range" type="range" min="0" max="100" value="50" aria-label="Posición de la cortina (porcentaje)">
+        <span>Después</span>
+        <span id="curtain-pct" class="muted">50%</span>
+      </div>
+
+      <div id="pixel-diff-wrap" class="hidden">
+        <p id="pixel-diff-stats" class="muted"></p>
+        <canvas id="pixel-diff-canvas" class="diff-canvas"></canvas>
+      </div>
+    </section>
+
+    <section id="diff-section" class="card hidden" aria-label="Visor de parches y diffs">
+      <div class="toolbar">
+        <label>Archivo diff:
+          <select id="diff-select"></select>
+        </label>
+        <button id="diff-unified" class="btn active" type="button">Vista unificada</button>
+        <button id="diff-split" class="btn" type="button">Vista dividida</button>
+      </div>
+      <div id="diff-output" class="diff-output"></div>
+    </section>
+
+    <p id="empty-state" class="empty hidden">No se encontraron pares de imágenes ni archivos .diff/.patch.</p>
+  </main>
+
+  <script src="utils.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

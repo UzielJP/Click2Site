@@ -30,7 +30,7 @@ A diferencia de `quick` (que genera una URL temporal `*.trycloudflare.com` pensa
 1. En la pantalla siguiente (**Install and run a connector**), seleccioná tu sistema operativo (Windows, macOS o Linux).
 2. Vas a ver un comando de ejemplo que incluye un parámetro `--token <TOKEN_LARGO>`.
 3. Copiá únicamente el valor del token (es una cadena alfanumérica larga en base64).
-4. **Importante:** Guardá este token en un lugar seguro. `prompt2site` lo almacena localmente en `state.json` con permisos restrictivos (`0600`) y **nunca** lo muestra en pantalla, en logs ni en la lista de procesos de la máquina (utiliza `--token-file`).
+4. **Importante:** Guardá este token en un archivo privado (por ejemplo `~/.cf-tunnel.token` con permisos `0600`) en lugar de pegarlo como argumento en la terminal para evitar que quede en el historial de comandos. `prompt2site` guarda el token en el **llavero del sistema operativo** (Credential Manager en Windows, Keychain en macOS, `secret-tool`/libsecret en Linux; o archivo `0600` únicamente con consentimiento explícito si no hay llavero), **nunca** lo deja en `state.json`, ni lo muestra en pantalla, logs ni argumentos de `cloudflared` (utiliza `--token-file`).
 
 ---
 
@@ -52,21 +52,34 @@ A diferencia de `quick` (que genera una URL temporal `*.trycloudflare.com` pensa
 
 ### Paso 4: Publicar el sitio con `prompt2site`
 
-Ejecutá el comando indicando el puerto fijo configurado en el panel, la URL pública y el token:
+Entregá el token mediante un archivo (`--token-file`) o por entrada estándar (`--token-stdin`) para que nunca quede registrado en el historial de tu terminal:
+
+**Opción A — desde archivo (`--token-file`):**
 
 ```bash
 prompt2site publish ./mi-proyecto \
   --mode named \
   --port 8080 \
   --public-url https://app.tudominio.com \
-  --tunnel-token "TU_TOKEN_DE_CLOUDFLARE" \
+  --token-file ~/.cf-tunnel.token \
+  --yes
+```
+
+**Opción B — desde entrada estándar (`--token-stdin`):**
+
+```bash
+cat ~/.cf-tunnel.token | prompt2site publish ./mi-proyecto \
+  --mode named \
+  --port 8080 \
+  --public-url https://app.tudominio.com \
+  --token-stdin \
   --yes
 ```
 
 `prompt2site`:
 1. Validará y escaneará los archivos en `./mi-proyecto/site/`.
 2. Creará la release congelada en disco.
-3. Guardará el token con permisos `0600` en su estado local (`state.json`).
+3. Guardará el token en el llavero del sistema operativo (`internal/secrets`) y guardará solo la referencia en `state.json` (migrando y borrando automáticamente cualquier token heredado en texto plano).
 4. Levantará el servidor en `127.0.0.1:8080`.
 5. Ejecutará `cloudflared tunnel run --token-file <archivo_temporal>` (limpiando el archivo de inmediato tras iniciar).
 6. El supervisor monitoreará la salud local y remota, reiniciando o cayendo al respaldo si el túnel falla.

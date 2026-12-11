@@ -1,0 +1,14 @@
+{
+  "name": "slides",
+  "version": 1,
+  "displayName": "Presentación (Slides)",
+  "description": "Presentación web en pantalla completa desde Markdown con flechas, barra de progreso, cuadrícula con Esc y vista de presentador.",
+  "triggers": ["slides.md", "*.slides.md", "slides: true", "01-*.md / 02-*.md"],
+  "requiredItemFields": ["id", "name", "entry"],
+  "prompt2siteConfig": {
+    "version": 1,
+    "spa": false,
+    "cleanUrls": false,
+    "headers": {}
+  }
+}

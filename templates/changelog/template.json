@@ -1,0 +1,14 @@
+{
+  "name": "changelog",
+  "version": 1,
+  "displayName": "Bitácora y Blog (Changelog)",
+  "description": "Feed cronológico por fecha con etiquetas, tiempo de lectura estimado, búsqueda, enlace directo por entrada y navegación anterior/siguiente.",
+  "triggers": ["≥3 archivos .md con fecha (YYYY-MM-DD-*.md o date:) y ≥70% del total"],
+  "requiredItemFields": ["id", "name", "entry"],
+  "prompt2siteConfig": {
+    "version": 1,
+    "spa": false,
+    "cleanUrls": false,
+    "headers": {}
+  }
+}

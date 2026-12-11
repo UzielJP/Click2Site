@@ -1,56 +1,50 @@
 package cli
 
 import (
-	"flag"
 	"fmt"
 	"os"
 
 	"prompt2site/internal/autostart"
 )
 
+// newAutostartManager permite inyectar un stub en tests.
+var newAutostartManager = autostart.New
+
 // cmdAutostart implementa `prompt2site autostart on|off`.
 func (c *ctx) cmdAutostart(args []string) int {
 	fs := c.newFlagSet("autostart")
-	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
-		if err == flag.ErrHelp {
-			return ExitOK
-		}
-		return ExitError
+	if ok, code := c.parseFlags(fs, args); !ok {
+		return code
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(c.errOut, "prompt2site autostart: se espera on u off")
-		return ExitError
+		return c.fail("invalid_args", "prompt2site autostart: se espera on u off")
 	}
 	exe, err := os.Executable()
 	if err != nil {
-		fmt.Fprintf(c.errOut, "prompt2site autostart: %v\n", err)
-		return ExitError
+		return c.fail("autostart_error", "prompt2site autostart: %v", err)
 	}
 	switch fs.Arg(0) {
 	case "on":
-		if err := autostart.New().Install(exe); err != nil {
-			fmt.Fprintf(c.errOut, "prompt2site autostart: %v\n", err)
-			return ExitError
+		if err := newAutostartManager().Install(exe); err != nil {
+			return c.fail("autostart_error", "prompt2site autostart: %v", err)
 		}
 		if c.json {
-			c.outputJSON(map[string]any{"autostart": true})
+			_ = c.outputJSON(map[string]any{"autostart": true})
 		} else {
 			fmt.Fprintln(c.out, "Inicio automático activado.")
 		}
 		return ExitOK
 	case "off":
-		if err := autostart.New().Remove(); err != nil {
-			fmt.Fprintf(c.errOut, "prompt2site autostart: %v\n", err)
-			return ExitError
+		if err := newAutostartManager().Remove(); err != nil {
+			return c.fail("autostart_error", "prompt2site autostart: %v", err)
 		}
 		if c.json {
-			c.outputJSON(map[string]any{"autostart": false})
+			_ = c.outputJSON(map[string]any{"autostart": false})
 		} else {
 			fmt.Fprintln(c.out, "Inicio automático desactivado.")
 		}
 		return ExitOK
 	default:
-		fmt.Fprintln(c.errOut, "prompt2site autostart: se espera on u off")
-		return ExitError
+		return c.fail("invalid_args", "prompt2site autostart: se espera on u off")
 	}
 }

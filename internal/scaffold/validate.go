@@ -23,8 +23,14 @@ func (e ValidationError) Error() string {
 
 var htmlAttrRe = regexp.MustCompile(`(?i)\b(?:src|href)\s*=\s*"([^"]+)"`)
 
-// Validate verifica que siteDir contenga un sitio íntegro y sin rutas rotas.
+// Validate verifica que siteDir contenga un sitio íntegro con content.json y sin rutas rotas.
 func Validate(siteDir string) ([]ValidationError, error) {
+	return ValidateWithOptions(siteDir, true)
+}
+
+// ValidateWithOptions valida siteDir; cuando requireContent es false (sitios
+// static), content.json es opcional pero se validan index.html y .prompt2site.json.
+func ValidateWithOptions(siteDir string, requireContent bool) ([]ValidationError, error) {
 	absSite, err := filepath.Abs(siteDir)
 	if err != nil {
 		return nil, fmt.Errorf("validate: %w", err)
@@ -51,25 +57,26 @@ func Validate(siteDir string) ([]ValidationError, error) {
 		errs = append(errs, validateHTMLRefs(absSite, string(indexData))...)
 	}
 
-	// 2. content.json existe y parsea correctamente.
+	// 2. content.json (obligatorio en templates con contrato; opcional en static).
 	contentPath := filepath.Join(absSite, "content.json")
-	content, err := inspect.LoadContent(contentPath)
-	if err != nil {
-		errs = append(errs, ValidationError{
-			Path:    "content.json",
-			Message: err.Error(),
-		})
-	} else {
-		// 4 & 5. Cada item.entry e item.thumb (si tienen) apuntan a un archivo real en site/.
-		for _, item := range content.Items {
-			if item.Entry != "" {
-				if vErr := checkLocalTarget(absSite, "content.json (item "+item.ID+" entry)", item.Entry); vErr != nil {
-					errs = append(errs, *vErr)
+	if requireContent {
+		content, err := inspect.LoadContent(contentPath)
+		if err != nil {
+			errs = append(errs, ValidationError{
+				Path:    "content.json",
+				Message: err.Error(),
+			})
+		} else {
+			for _, item := range content.Items {
+				if item.Entry != "" {
+					if vErr := checkLocalTarget(absSite, "content.json (item "+item.ID+" entry)", item.Entry); vErr != nil {
+						errs = append(errs, *vErr)
+					}
 				}
-			}
-			if item.Thumb != "" {
-				if vErr := checkLocalTarget(absSite, "content.json (item "+item.ID+" thumb)", item.Thumb); vErr != nil {
-					errs = append(errs, *vErr)
+				if item.Thumb != "" {
+					if vErr := checkLocalTarget(absSite, "content.json (item "+item.ID+" thumb)", item.Thumb); vErr != nil {
+						errs = append(errs, *vErr)
+					}
 				}
 			}
 		}

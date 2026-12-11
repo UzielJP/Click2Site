@@ -11,7 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"prompt2site/internal/daemon"
 	"prompt2site/internal/state"
+	"prompt2site/internal/tunnel"
 )
 
 // daemonInfo replica el contenido de <estado>/daemon.json.
@@ -109,30 +111,105 @@ func (info *daemonInfo) alive() bool {
 	return err == nil && status == http.StatusOK
 }
 
-// ensureDaemon devuelve un cliente al demonio; si no hay uno vivo, lo lanza
-// despegado y espera a que responda.
+// compatible comprueba que el demonio en ejecución exponga /version con el
+// APIVersion esperado (detecta demonios viejos sin /version o incompatibles).
+func (info *daemonInfo) compatible() bool {
+	client := newDaemonClient(info)
+	client.http.Timeout = 2 * time.Second
+	var ver struct {
+		APIVersion int `json:"apiVersion"`
+	}
+	status, err := client.do(http.MethodGet, "/version", nil, &ver)
+	return err == nil && status == http.StatusOK && ver.APIVersion == daemon.APIVersion
+}
+
+// stopOutdatedDaemon detiene un demonio previo incompatible (por ejemplo una
+// versión anterior sin /version) para poder arrancar la versión actual sin
+// bloquear la actualización.
+func stopOutdatedDaemon(info *daemonInfo) {
+	if info == nil {
+		return
+	}
+	client := newDaemonClient(info)
+	client.http.Timeout = 2 * time.Second
+	_, _ = client.do(http.MethodPost, "/shutdown", nil, nil)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if !info.alive() {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if info.alive() && info.PID > 0 && info.PID != os.Getpid() {
+		if p, err := os.FindProcess(info.PID); err == nil {
+			tunnel.KillTree(p)
+			_ = p.Kill()
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	if dir, err := state.Dir(); err == nil {
+		_ = os.Remove(filepath.Join(dir, "daemon.json"))
+	}
+}
+
+// ensureDaemon devuelve un cliente al demonio; si no hay uno vivo (o el que
+// corre es de una versión antigua incompatible), lo reemplaza/lanza despegado
+// y espera a que responda.
 func (c *ctx) ensureDaemon() (*daemonClient, error) {
-	if info, err := loadDaemonInfo(); err == nil && info.alive() {
-		return newDaemonClient(info), nil
+	if info, err := loadDaemonInfo(); err == nil {
+		if info.alive() {
+			if info.compatible() {
+				return newDaemonClient(info), nil
+			}
+			// Demonio de versión antigua (p. ej. sin /version): reemplazarlo limpiamente.
+			stopOutdatedDaemon(info)
+		} else if dir, dErr := state.Dir(); dErr == nil {
+			// Limpiar daemon.json huérfano para no confundir la espera del nuevo proceso.
+			_ = os.Remove(filepath.Join(dir, "daemon.json"))
+		}
 	}
 	exe, err := resolveDaemonBinary()
 	if err != nil {
 		return nil, err
 	}
-	if err := startDetached(exe, "daemon"); err != nil {
+	stderrLog := ""
+	if dir, dErr := state.Dir(); dErr == nil {
+		_ = state.Ensure(dir)
+		stderrLog = filepath.Join(dir, "daemon-stderr.log")
+	}
+	if err := startDetachedWithLog(exe, stderrLog, "daemon"); err != nil {
 		return nil, fmt.Errorf("no se pudo lanzar el demonio: %w", err)
 	}
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for {
 		info, err := loadDaemonInfo()
-		if err == nil && info.alive() {
+		if err == nil && info.alive() && info.compatible() {
 			return newDaemonClient(info), nil
 		}
 		if time.Now().After(deadline) {
+			detail := readLastLogLine(stderrLog)
+			if detail != "" {
+				return nil, fmt.Errorf("el demonio no arrancó (%s)", detail)
+			}
 			return nil, fmt.Errorf("el demonio no arrancó (probá `prompt2site daemon` en una terminal)")
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+}
+
+func readLastLogLine(path string) string {
+	if path == "" {
+		return ""
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) == 0 {
+		return ""
+	}
+	return strings.TrimSpace(lines[len(lines)-1])
 }
 
 // resolveDaemonBinary devuelve el ejecutable con el que se debe lanzar el

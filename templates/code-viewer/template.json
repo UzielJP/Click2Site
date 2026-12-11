@@ -1,0 +1,14 @@
+{
+  "name": "code-viewer",
+  "version": 1,
+  "displayName": "Visor de código fuente",
+  "description": "Árbol de archivos con resaltado de sintaxis propio (sin librerías externas), copiar código y vista previa HTML/CSS/JS aislada sin allow-same-origin.",
+  "triggers": ["≥60% archivos de código fuente"],
+  "requiredItemFields": ["id", "name", "entry"],
+  "prompt2siteConfig": {
+    "version": 1,
+    "spa": false,
+    "cleanUrls": false,
+    "headers": {}
+  }
+}

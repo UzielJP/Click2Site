@@ -1,37 +1,52 @@
 # Sistema de Templates en `prompt2site`
 
-`prompt2site` incluye un motor de inspección y scaffolding determinista con **5 templates embebidos** (`go:embed`) en el binario. Permite generar un sitio web completo dentro de `<carpeta>/site/` sin conexión a internet, sin pasos de compilación (`npm`/`node`) y sin requerir IA.
+`prompt2site` incluye un motor de inspección y scaffolding determinista con **20 templates embebidos** (`go:embed`) en el binario, organizados en orden de prioridad declarativo (`internal/inspect/registry*.go`). Permite generar un sitio web completo dentro de `<carpeta>/site/` sin conexión a internet, sin pasos de compilación (`npm`/`node`) y sin requerir IA.
 
 ---
 
 ## 1. Flujo de trabajo
 
 ```bash
-# 1. Inspeccionar la carpeta y ver el template sugerido
+# 1. Inspeccionar la carpeta y ver el template sugerido con su motivo
 prompt2site inspect ./mis-archivos
 
-# 2. Generar site/ con el template auto-detectado (o forzar uno con --template)
+# 2. Listar todas las plantillas disponibles en el motor
+prompt2site templates
+
+# 3. Generar site/ con el template auto-detectado (o forzar uno con --template)
 prompt2site scaffold ./mis-archivos
-# o p. ej.: prompt2site scaffold ./mis-archivos --template photo-wall --force
+# o actualizar sin perder ediciones manuales:
+prompt2site scaffold ./mis-archivos --update --yes
 
-# 3. Previsualizar qué se va a exponer (sale con código 2 sin --yes)
+# 4. Previsualizar localmente en 127.0.0.1 o preparar publicación (código 2 sin --yes)
+prompt2site preview ./mis-archivos
 prompt2site publish ./mis-archivos --name mi-sitio
-
-# 4. Publicar con confirmación explícita
 prompt2site publish ./mis-archivos --name mi-sitio --yes
 ```
 
 ---
 
-## 2. Catálogo de templates
+## 2. Catálogo de templates (orden de detección)
 
-| Template | Cuándo se sugiere (`inspect`) | Qué genera y cómo funciona |
-|---|---|---|
-| `wasm-games` | ≥1 archivo `.wasm` (confianza `high`) | Catálogo de juegos/demos WebAssembly con tarjetas, ícono gamepad de fallback, reproductor integrado y `.prompt2site.json` con cabeceras `COOP`/`COEP` para `SharedArrayBuffer`. Copia los assets a `site/games/`. |
-| `photo-wall` | ≥80% imágenes (`.jpg`, `.png`, `.webp`, `.gif`, `.avif`, `.heic`, `.bmp`, `.svg`) | Galería fotográfica estilo masonry (CSS columns), carga diferida (`loading="lazy"`), contador de fotos y visor lightbox con navegación por teclado (`←`, `→`, `Esc`). |
-| `docs` | ≥80% documentos `.md` o `.txt` | Visor de documentación con barra lateral filtrable. Renderiza Markdown a HTML en el cliente (sin dependencias externas), muestra `.txt` en `<pre>` e incrusta `.pdf` en `<iframe>`. |
-| `landing` | ≤5 archivos combinando imágenes y texto | Página de presentación con sección Hero, tarjetas de características mapeadas desde `content.json` y llamada a la acción (CTA). |
-| `file-gallery` | Mezcla de PDFs, imágenes, documentos, ZIPs, audio o video (o comodín por defecto) | Explorador universal de archivos con búsqueda por nombre, filtro por tipo, conmutador de vista (grilla/lista), descarga directa y modal de vista previa inline. |
+| Orden | Template | Cuándo se sugiere (`inspect`) | Qué genera y cómo funciona |
+|---|---|---|---|
+| 1 | `static` | `index.html` en raíz y ningún `.wasm` | Copia tu web tal cual sin envolverla (`--spa`, `--clean-urls`); avisa si detecta `package.json` sin compilar. |
+| 1b | `app-bundle` | Manifiesto explícito `app-bundle.json` | Aplicación multipanel (texto Markdown, tablas y módulos WASM) con bus documentado `window.P2SBundle`. |
+| 2 | `link-hub` | `links.json` y pocos archivos más | Página personal de enlaces (solo `https`, `http`, `mailto`), íconos SVG y tarjeta `.vcf` en el navegador. |
+| 3 | `api-docs` | `openapi.json`, `swagger.json` o colección Postman JSON | Endpoints por etiqueta, esquemas desplegables, ejemplos `curl`/`fetch`; "Probar endpoint" apagado por defecto con aviso CORS. |
+| 4 | `slides` | `slides.md`, `*.slides.md`, `slides: true` o `01-*.md` | Presentación con flechas, progreso, cuadrícula (`Esc`) y notas de presentador aclarando que son públicas. |
+| 5 | `kanban` | `TODO.md`, `ROADMAP.md` o `BOARD.md` con columnas | Tablero de solo lectura por columnas `##`, filtro por etiqueta, porcentaje y línea de tiempo si hay fechas. |
+| 6 | `wasm-games` | ≥1 archivo `.wasm` | Catálogo WebAssembly con cabeceras `COOP`/`COEP` para `SharedArrayBuffer` (`site/games/`). |
+| 7 | `notebook-viewer` | ≥50 % `.ipynb` | Markdown, código, tablas, imágenes base64, índice, copiar celda y salidas HTML aisladas en `<iframe sandbox="">` sin scripts. |
+| 8 | `3d-viewer` | ≥50 % modelos `.glb`, `.gltf`, `.stl`, `.obj` | Visor 3D interactivo con rotación táctil/ratón, zoom, luz, malla y aviso para modelos >10 MiB. |
+| 9 | `retro-emulator` | ≥70 % ROMs `.nes`, `.gb`, `.gbc`, `.gba` (`.md` nunca cuenta) | Controles táctiles, teclado, guardado en navegador y núcleos solo por paquete opcional verificado (PL-13). |
+| 10 | `sqlite-studio` | ≥50 % bases SQLite (`.sqlite`, `.sqlite3`, `.db`) | Copia en memoria, esquema/relaciones/paginación/consola; exige confirmación aparte `--allow-public-db` al publicar (PL-15). |
+| 11 | `audio-player` | ≥70 % archivos de audio | Lista con portada, atajos (espacio/flechas), onda Web Audio por pista elegida y descarga desactivable. |
+| 12 | `data-explorer` | ≥60 % CSV, TSV o JSON tabular | Tabla fluida (50.000 filas paginadas), búsqueda, filtros, estadísticas, gráficos SVG y aviso de datos públicos. |
+| 13 | `changelog` | ≥3 `.md` con fecha (≥70 %) | Feed cronológico con etiquetas, tiempo de lectura, búsqueda, anterior/siguiente y enlace por entrada. |
+| 14 | `before-after` | Pares `-v1`/`-v2` o `antes`/`despues`, o `.diff`/`.patch` | Cortina deslizable accesible por teclado, lupa, diferencia de píxeles y diffs unificados/divididos. |
+| 15 | `code-viewer` | ≥60 % código fuente | Árbol de archivos, resaltado propio, copiar y vista previa HTML/CSS/JS en `<iframe sandbox="allow-scripts">` sin `allow-same-origin`. |
+| 16 | `photo-wall`, `docs`, `landing`, `file-gallery` | Reglas base originales | Galería fotográfica, visor de documentación, presentación y galería universal de archivos. |
 
 Todos los templates comparten `_shared/reset.css` y `_shared/utils.js`, son **responsivos (mobile-first)**, accesibles por teclado y soportan **modo oscuro/claro** automático (`prefers-color-scheme`) más botón de cambio manual.
 

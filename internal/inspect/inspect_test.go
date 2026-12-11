@@ -228,3 +228,167 @@ func TestParseContentDisallowUnknownFields(t *testing.T) {
 		t.Errorf("el Content generado por Inspect no pasa ParseContent: %v", err)
 	}
 }
+
+// TestInspectExcludesOversizedFiles verifica MS-7: los archivos por encima del
+// límite no se enlazan en content.json y generan aviso con --max-file-size.
+func TestInspectExcludesOversizedFiles(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"ok.md":      "# Chico",
+		"pesado.mp4": strings.Repeat("x", 2048),
+	})
+
+	res, err := InspectWithOptions(dir, Options{MaxFileSize: 1024})
+	if err != nil {
+		t.Fatalf("InspectWithOptions: %v", err)
+	}
+	if res.FileCount != 1 || len(res.Content.Items) != 1 || res.Content.Items[0].Entry != "assets/ok.md" {
+		t.Fatalf("content.json enlazó un archivo excluido: %+v", res.Content.Items)
+	}
+	if len(res.Excluded) != 1 || !strings.Contains(res.Excluded[0], "pesado.mp4") {
+		t.Fatalf("Excluded = %v, esperaba pesado.mp4", res.Excluded)
+	}
+	joined := strings.Join(res.Warnings, "\n")
+	if !strings.Contains(joined, "pesado.mp4") || !strings.Contains(joined, "--max-file-size") {
+		t.Fatalf("Warnings no informan pesado.mp4 y --max-file-size: %v", res.Warnings)
+	}
+}
+
+// TestStaticDetectionAndPackageJSONWarning verifica PL-1 y PL-2 (problema #9):
+// una carpeta con index.html y sin .wasm se detecta como static (no file-gallery),
+// devuelve motivo, y avisa si existe package.json.
+func TestStaticDetectionAndPackageJSONWarning(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"index.html":   "<!doctype html><h1>Mi web</h1>",
+		"styles.css":   "body { color: black; }",
+		"package.json": `{"name":"demo"}`,
+	})
+	res, err := Inspect(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.SuggestedTemplate != "static" || res.Confidence != "high" {
+		t.Fatalf("SuggestedTemplate=%q (%s), esperaba static (high)", res.SuggestedTemplate, res.Confidence)
+	}
+	if res.Reason == "" {
+		t.Error("inspect no devolvió Reason (motivo de detección)")
+	}
+	if !strings.Contains(strings.Join(res.Warnings, "\n"), "package.json") {
+		t.Errorf("faltó aviso de package.json: %v", res.Warnings)
+	}
+
+	// Si hay .wasm junto a index.html, sigue siendo wasm-games (regla 1 del plan).
+	dirWasm := t.TempDir()
+	writeFiles(t, dirWasm, map[string]string{
+		"index.html": "<html></html>",
+		"game.wasm":  "\x00asm",
+	})
+	resWasm, err := Inspect(dirWasm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resWasm.SuggestedTemplate != "wasm-games" {
+		t.Fatalf("con .wasm esperaba wasm-games, obtuvo %q", resWasm.SuggestedTemplate)
+	}
+}
+
+// TestWave1TemplatesAutoDetection verifica PL-3 a PL-8 en carpetas de ejemplo:
+// cada plantilla de ola 1 se detecta automáticamente con motivo claro, sin
+// romper las 5 actuales.
+func TestWave1TemplatesAutoDetection(t *testing.T) {
+	cases := []struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		{
+			name: "link-hub",
+			files: map[string]string{
+				"links.json": `{"name":"Ana","links":[{"title":"Web","url":"https://example.com"}]}`,
+				"avatar.png": "PNG",
+			},
+			want: "link-hub",
+		},
+		{
+			name: "slides_by_file",
+			files: map[string]string{
+				"slides.md": "# Slide 1\n\n---\n\n# Slide 2\n",
+			},
+			want: "slides",
+		},
+		{
+			name: "slides_by_frontmatter",
+			files: map[string]string{
+				"charla.md": "---\nslides: true\n---\n# Intro\n\n---\n\n# Cierre\n",
+			},
+			want: "slides",
+		},
+		{
+			name: "kanban",
+			files: map[string]string{
+				"TODO.md": "## Pendiente\n- [ ] Tarea 1 #ui\n## Hecho\n- [x] Tarea 0 2026-12-01\n",
+			},
+			want: "kanban",
+		},
+		{
+			name: "audio-player",
+			files: map[string]string{
+				"01-intro.mp3": "MP3",
+				"02-tema.wav":  "WAV",
+				"cover.jpg":    "JPG",
+				"README.md":    "# Álbum",
+			},
+			want: "audio-player",
+		},
+		{
+			name: "data-explorer_csv",
+			files: map[string]string{
+				"ventas.csv": "mes,monto\nenero,100\nfebrero,200\n",
+				"README.md":  "# Reporte",
+			},
+			want: "data-explorer",
+		},
+		{
+			name: "data-explorer_json_array",
+			files: map[string]string{
+				"datos.json": `[{"nombre":"A","valor":10},{"nombre":"B","valor":20}]`,
+			},
+			want: "data-explorer",
+		},
+		{
+			name: "changelog",
+			files: map[string]string{
+				"2026-10-01-v1.md": "# Lanzamiento v1",
+				"2026-11-01-v2.md": "# Novedades v2",
+				"2026-12-01-v3.md": "# Mejoras v3",
+			},
+			want: "changelog",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFiles(t, dir, tc.files)
+			res, err := Inspect(dir)
+			if err != nil {
+				t.Fatalf("Inspect: %v", err)
+			}
+			if res.SuggestedTemplate != tc.want {
+				t.Fatalf("SuggestedTemplate = %q (reason: %q), esperaba %q", res.SuggestedTemplate, res.Reason, tc.want)
+			}
+			if res.Reason == "" {
+				t.Errorf("faltó Reason para %s", tc.want)
+			}
+			// El content.json generado siempre cumple el contrato v1.
+			raw, err := json.Marshal(res.Content)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ParseContent(raw); err != nil {
+				t.Errorf("content.json generado por %s no pasa validación v1: %v", tc.want, err)
+			}
+		})
+	}
+}

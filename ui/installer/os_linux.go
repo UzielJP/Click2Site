@@ -1,0 +1,110 @@
+//go:build linux
+
+package installer
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+)
+
+func DefaultInstallDir() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".local", "share", "click2site")
+}
+
+func StopRunningInDir(dir string) {}
+
+func CreateShortcuts(targetDir string, opts Options) error {
+	home, _ := os.UserHomeDir()
+	binDir := filepath.Join(home, ".local", "bin")
+	appDir := filepath.Join(home, ".local", "share", "applications")
+	iconDir := filepath.Join(home, ".local", "share", "icons", "hicolor", "256x256", "apps")
+
+	_ = os.MkdirAll(binDir, 0o755)
+	_ = os.MkdirAll(appDir, 0o755)
+	_ = os.MkdirAll(iconDir, 0o755)
+
+	for _, name := range []string{"click2site", "click2site-ui", "click2site-uninstall"} {
+		src := filepath.Join(targetDir, name)
+		_ = os.Chmod(src, 0o755)
+		dst := filepath.Join(binDir, name)
+		_ = os.Remove(dst)
+		_ = os.Symlink(src, dst)
+	}
+
+	if rawIcon, err := os.ReadFile(filepath.Join(targetDir, "icon-256.png")); err == nil {
+		_ = os.WriteFile(filepath.Join(iconDir, "click2site.png"), rawIcon, 0o644)
+	}
+
+	desktopEntry := fmt.Sprintf(`[Desktop Entry]
+Type=Application
+Name=Click2Site
+Comment=Convertí una carpeta de tu compu en una página web
+Exec=%s
+Icon=click2site
+Terminal=false
+StartupWMClass=Click2Site
+Categories=Network;Utility;
+`, filepath.Join(targetDir, "click2site-ui"))
+
+	if opts.StartMenu {
+		if err := os.WriteFile(filepath.Join(appDir, "click2site.desktop"), []byte(desktopEntry), 0o644); err != nil {
+			return err
+		}
+	}
+	if opts.DesktopShortcut {
+		deskDir := filepath.Join(home, "Desktop")
+		if fi, err := os.Stat(deskDir); err == nil && fi.IsDir() {
+			_ = os.WriteFile(filepath.Join(deskDir, "click2site.desktop"), []byte(desktopEntry), 0o755)
+		}
+	}
+	return nil
+}
+
+func AddToUserPath(targetDir string) error { return nil }
+
+func RegisterUninstall(targetDir, version string, sizeKB int) error { return nil }
+
+func RunPostInstallEngine(targetDir string, args ...string) error {
+	return exec.Command(filepath.Join(targetDir, "click2site"), args...).Run()
+}
+
+func LaunchInstalledApp(targetDir string, openGuide bool) error {
+	var args []string
+	if openGuide {
+		args = append(args, "-guide")
+	}
+	cmd := exec.Command(filepath.Join(targetDir, "click2site-ui"), args...)
+	cmd.Dir = targetDir
+	return cmd.Start()
+}
+
+func RunUninstall(targetDir string, removeUserData bool, skipOS bool) error {
+	if targetDir == "" {
+		targetDir = DefaultInstallDir()
+	}
+	if !skipOS {
+		engine := filepath.Join(targetDir, "click2site")
+		_ = exec.Command(engine, "stop", "--all").Run()
+		_ = exec.Command(engine, "autostart", "off").Run()
+		home, _ := os.UserHomeDir()
+		for _, p := range []string{
+			filepath.Join(home, ".local", "bin", "click2site"),
+			filepath.Join(home, ".local", "bin", "click2site-ui"),
+			filepath.Join(home, ".local", "bin", "click2site-uninstall"),
+			filepath.Join(home, ".local", "share", "applications", "click2site.desktop"),
+			filepath.Join(home, "Desktop", "click2site.desktop"),
+			filepath.Join(home, ".local", "share", "icons", "hicolor", "256x256", "apps", "click2site.png"),
+		} {
+			_ = os.Remove(p)
+		}
+		if removeUserData {
+			if cfgDir, err := os.UserConfigDir(); err == nil {
+				_ = os.RemoveAll(filepath.Join(cfgDir, "prompt2site"))
+			}
+		}
+	}
+	return os.RemoveAll(targetDir)
+}

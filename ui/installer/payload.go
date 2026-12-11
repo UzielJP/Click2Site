@@ -1,0 +1,193 @@
+// Package installer implementa el instalador y desinstalador visual multiplataforma
+// de prompt2site (IN-1 a IN-6), sin ventanas CMD, sin dependencias externas y con
+// el diseño de 5 pasos + barra lateral azul del PDF de referencia.
+package installer
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Options configura una instalación visual ejecutada por el asistente de 5 pasos.
+type Options struct {
+	TargetDir          string `json:"targetDir"`
+	DesktopShortcut    bool   `json:"desktopShortcut"`
+	StartMenu          bool   `json:"startMenu"`
+	DownloadTunnelTool bool   `json:"downloadTunnelTool"` // doctor --fix (recomendado, marcado por defecto)
+	EnableAutostart    bool   `json:"enableAutostart"`    // autostart on (apagado por defecto)
+	InstallAISkills    bool   `json:"installAiSkills"`    // install-skill (apagado por defecto)
+	AddToPath          bool   `json:"addToPath"`
+	SkipOSRegister     bool   `json:"skipOsRegister"` // usado en tests aislados
+	Version            string `json:"version"`
+}
+
+// ProgressEvent informa el avance real paso a paso a la ventana del instalador.
+type ProgressEvent struct {
+	Step    string `json:"step"`
+	Percent int    `json:"percent"`
+	Message string `json:"message"`
+	Status  string `json:"status"` // "running", "ok", "warn"
+	Done    bool   `json:"done"`
+}
+
+// ExtractPayload descomprime un archivo tar.gz embebido en destDir de forma segura
+// (bloqueando path traversal) y devuelve el tamaño total extraído en bytes.
+func ExtractPayload(payloadTarGz []byte, destDir string) (int64, []string, error) {
+	if len(payloadTarGz) == 0 {
+		return 0, nil, errors.New("paquete de instalación vacío")
+	}
+	if err := os.MkdirAll(destDir, 0o755); err != nil {
+		return 0, nil, err
+	}
+	gr, err := gzip.NewReader(bytes.NewReader(payloadTarGz))
+	if err != nil {
+		return 0, nil, fmt.Errorf("leyendo paquete comprimido: %w", err)
+	}
+	defer gr.Close()
+
+	tr := tar.NewReader(gr)
+	cleanDest := filepath.Clean(destDir)
+	var total int64
+	var files []string
+
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return total, files, fmt.Errorf("leyendo entrada del paquete: %w", err)
+		}
+		rel := filepath.Clean(filepath.FromSlash(hdr.Name))
+		if rel == "." || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+			return total, files, fmt.Errorf("ruta inválida en paquete: %q", hdr.Name)
+		}
+		dst := filepath.Join(cleanDest, rel)
+		if !strings.HasPrefix(dst, cleanDest+string(os.PathSeparator)) && dst != cleanDest {
+			return total, files, fmt.Errorf("ruta fuera del destino: %q", hdr.Name)
+		}
+
+		switch hdr.Typeflag {
+		case tar.TypeDir:
+			if err := os.MkdirAll(dst, 0o755); err != nil {
+				return total, files, err
+			}
+		case tar.TypeReg:
+			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+				return total, files, err
+			}
+			mode := os.FileMode(hdr.Mode) & 0o777
+			if mode == 0 {
+				mode = 0o644
+			}
+			tmp := dst + ".installing"
+			out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+			if err != nil {
+				return total, files, err
+			}
+			n, copyErr := io.Copy(out, tr)
+			closeErr := out.Close()
+			if copyErr != nil {
+				_ = os.Remove(tmp)
+				return total, files, copyErr
+			}
+			if closeErr != nil {
+				_ = os.Remove(tmp)
+				return total, files, closeErr
+			}
+			if err := os.Rename(tmp, dst); err != nil {
+				_ = os.Remove(dst)
+				if err2 := os.Rename(tmp, dst); err2 != nil {
+					_ = os.Remove(tmp)
+					return total, files, err2
+				}
+			}
+			total += n
+			files = append(files, rel)
+		}
+	}
+	return total, files, nil
+}
+
+// RunInstall ejecuta la instalación completa paso a paso notificando progreso real.
+func RunInstall(payloadTarGz []byte, opts Options, emit func(ProgressEvent)) error {
+	if emit == nil {
+		emit = func(ProgressEvent) {}
+	}
+	target := strings.TrimSpace(opts.TargetDir)
+	if target == "" {
+		target = DefaultInstallDir()
+	}
+	if opts.Version == "" {
+		opts.Version = "1.0.0"
+	}
+
+	emit(ProgressEvent{Step: "extract", Percent: 18, Message: "Copiando los archivos del programa", Status: "running"})
+	if !opts.SkipOSRegister {
+		StopRunningInDir(target)
+	}
+	totalBytes, files, err := ExtractPayload(payloadTarGz, target)
+	if err != nil {
+		return err
+	}
+	if len(files) == 0 {
+		return errors.New("el instalador no contiene archivos para copiar (compilá con scripts/build-packages.go)")
+	}
+	emit(ProgressEvent{Step: "extract", Percent: 40, Message: "Copiando los archivos del programa", Status: "ok"})
+
+	if !opts.SkipOSRegister {
+		emit(ProgressEvent{Step: "shortcuts", Percent: 52, Message: "Creando el acceso directo", Status: "running"})
+		opts.StartMenu = true
+		if err := CreateShortcuts(target, opts); err != nil {
+			return fmt.Errorf("creando accesos directos: %w", err)
+		}
+		if opts.AddToPath {
+			_ = AddToUserPath(target)
+		}
+		sizeKB := int(totalBytes / 1024)
+		if sizeKB < 1024 {
+			sizeKB = 1024
+		}
+		if err := RegisterUninstall(target, opts.Version, sizeKB); err != nil {
+			return fmt.Errorf("registrando desinstalador: %w", err)
+		}
+		emit(ProgressEvent{Step: "shortcuts", Percent: 62, Message: "Creando el acceso directo", Status: "ok"})
+
+		if opts.DownloadTunnelTool {
+			emit(ProgressEvent{Step: "cloudflared", Percent: 74, Message: "Descargando la herramienta del enlace (github.com)", Status: "running"})
+			if err := RunPostInstallEngine(target, "doctor", "--fix"); err != nil {
+				emit(ProgressEvent{Step: "cloudflared", Percent: 82, Message: "Herramienta del enlace pendiente (podés instalarla al abrir la app)", Status: "warn"})
+			} else {
+				emit(ProgressEvent{Step: "cloudflared", Percent: 82, Message: "Descargando la herramienta del enlace (github.com)", Status: "ok"})
+			}
+		}
+
+		if opts.EnableAutostart {
+			emit(ProgressEvent{Step: "autostart", Percent: 88, Message: "Activando inicio automático al encender la compu", Status: "running"})
+			if err := RunPostInstallEngine(target, "autostart", "on"); err != nil {
+				emit(ProgressEvent{Step: "autostart", Percent: 90, Message: "Inicio automático (se puede activar en Mis sitios)", Status: "warn"})
+			} else {
+				emit(ProgressEvent{Step: "autostart", Percent: 90, Message: "Activando inicio automático al encender la compu", Status: "ok"})
+			}
+		}
+
+		if opts.InstallAISkills {
+			emit(ProgressEvent{Step: "skills", Percent: 94, Message: "Conectando con asistentes de IA", Status: "running"})
+			if err := RunPostInstallEngine(target, "install-skill"); err != nil {
+				emit(ProgressEvent{Step: "skills", Percent: 96, Message: "Asistentes de IA (opcional, sin detectar clientes)", Status: "warn"})
+			} else {
+				emit(ProgressEvent{Step: "skills", Percent: 96, Message: "Conectando con asistentes de IA", Status: "ok"})
+			}
+		}
+	}
+
+	emit(ProgressEvent{Step: "done", Percent: 100, Message: "La instalación terminó sin problemas.", Status: "ok", Done: true})
+	return nil
+}

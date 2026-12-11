@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Consola Retro</title>
+  <link rel="stylesheet" href="reset.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div>
+      <h1 id="site-title">Consola Retro</h1>
+      <p id="site-description" class="subtitle"></p>
+    </div>
+    <button id="theme-toggle" class="btn" type="button">🌙 Tema</button>
+  </header>
+
+  <div class="legal-banner" role="note">
+    <strong>Aviso de derechos:</strong> publicá únicamente ROMs propias (homebrew) o de distribución libre. Solo se admiten NES, Game Boy y GBA mediante paquetes opcionales con checksum SHA-256 (sin núcleos no comerciales ni carga desde CDN).
+  </div>
+
+  <main class="emu-layout">
+    <aside class="rom-pane">
+      <h2>Cartuchos</h2>
+      <div id="rom-list" class="rom-list"></div>
+      <div class="saves-box">
+        <h3>Partidas guardadas (navegador)</h3>
+        <div class="row">
+          <button id="btn-save-slot" class="btn" type="button">Guardar ranura 1</button>
+          <button id="btn-load-slot" class="btn" type="button">Cargar ranura 1</button>
+        </div>
+        <p id="save-status" class="muted small"></p>
+      </div>
+    </aside>
+
+    <section class="console-pane">
+      <div class="screen-wrap">
+        <canvas id="emu-screen" width="256" height="240" tabindex="0" aria-label="Pantalla de consola retro"></canvas>
+      </div>
+      <p id="core-status" class="muted"></p>
+
+      <div class="touch-pad" aria-label="Controles táctiles">
+        <div class="dpad">
+          <button class="pad-btn" data-key="ArrowUp" type="button">▲</button>
+          <div class="row">
+            <button class="pad-btn" data-key="ArrowLeft" type="button">◀</button>
+            <button class="pad-btn" data-key="ArrowDown" type="button">▼</button>
+            <button class="pad-btn" data-key="ArrowRight" type="button">▶</button>
+          </div>
+        </div>
+        <div class="ab-pad">
+          <button class="pad-btn" data-key="KeyZ" type="button">B</button>
+          <button class="pad-btn" data-key="KeyX" type="button">A</button>
+          <button class="pad-btn" data-key="Enter" type="button">Start</button>
+          <button class="pad-btn" data-key="ShiftRight" type="button">Select</button>
+        </div>
+      </div>
+      <p class="muted small">Teclado: Flechas = D-Pad · Z = B · X = A · Enter = Start · Shift = Select.</p>
+    </section>
+  </main>
+
+  <script src="utils.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
