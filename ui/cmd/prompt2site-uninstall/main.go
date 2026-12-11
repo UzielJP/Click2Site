@@ -45,7 +45,7 @@ func main() {
 
 	srv, err := installer.NewWizardServer("uninstall", Version, nil)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "prompt2site-uninstall: %v\n", err)
+		fmt.Fprintf(os.Stderr, "click2site-uninstall: %v\n", err)
 		os.Exit(1)
 	}
 	srv.DefaultDir = targetDir
@@ -54,7 +54,7 @@ func main() {
 
 	url, err := srv.Listen()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "prompt2site-uninstall: %v\n", err)
+		fmt.Fprintf(os.Stderr, "click2site-uninstall: %v\n", err)
 		os.Exit(1)
 	}
 
@@ -103,7 +103,7 @@ func main() {
 		_ = srv.Shutdown(shCtx)
 	case err := <-errCh:
 		if err != nil && err.Error() != "http: Server closed" {
-			fmt.Fprintf(os.Stderr, "prompt2site-uninstall: %v\n", err)
+			fmt.Fprintf(os.Stderr, "click2site-uninstall: %v\n", err)
 			os.Exit(1)
 		}
 	}

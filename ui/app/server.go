@@ -33,7 +33,7 @@ var Version = "dev"
 
 // DefaultReleasesURL es el endpoint público de GitHub usado únicamente cuando
 // el usuario presiona manualmente "Buscar actualizaciones" (LA-5).
-const DefaultReleasesURL = "https://api.github.com/repos/UzielJP/prompt2site/releases/latest"
+const DefaultReleasesURL = "https://api.github.com/repos/UzielJP/Click2Site/releases/latest"
 
 // Server sirve la interfaz gráfica de escritorio exclusivamente en 127.0.0.1.
 type Server struct {

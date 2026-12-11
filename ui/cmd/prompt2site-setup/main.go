@@ -61,7 +61,7 @@ func main() {
 
 	srv, err := installer.NewWizardServer("install", Version, embeddedPayload)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "prompt2site-setup: %v\n", err)
+		fmt.Fprintf(os.Stderr, "click2site-setup: %v\n", err)
 		os.Exit(1)
 	}
 	srv.AppIconPNG = embeddedAppIconPNG
@@ -71,7 +71,7 @@ func main() {
 
 	url, err := srv.Listen()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "prompt2site-setup: %v\n", err)
+		fmt.Fprintf(os.Stderr, "click2site-setup: %v\n", err)
 		os.Exit(1)
 	}
 	fmt.Fprintf(os.Stdout, "Click2Site-setup escuchando en %s\n", url)
@@ -121,7 +121,7 @@ func main() {
 		_ = srv.Shutdown(shCtx)
 	case err := <-errCh:
 		if err != nil && err.Error() != "http: Server closed" {
-			fmt.Fprintf(os.Stderr, "prompt2site-setup: %v\n", err)
+			fmt.Fprintf(os.Stderr, "click2site-setup: %v\n", err)
 			os.Exit(1)
 		}
 	}

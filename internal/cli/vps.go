@@ -12,26 +12,26 @@ import (
 	"prompt2site/internal/vps"
 )
 
-// cmdVPS implementa `prompt2site vps ...` para gestionar servidores VPS propios
+// cmdVPS implementa `click2site vps ...` para gestionar servidores VPS propios
 // con Caddy y despliegues atómicos con rollback (Hito 5 · VP-1 a VP-11).
 func (c *ctx) cmdVPS(args []string) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
 		if c.json && len(args) == 0 {
-			return c.fail("invalid_args", "prompt2site vps: indicá un subcomando")
+			return c.fail("invalid_args", "click2site vps: indicá un subcomando")
 		}
 		fmt.Fprintln(c.out, `Uso:
-  prompt2site vps add --name N --host H [--port 22] [--user deploy] [--json]
-  prompt2site vps list [--json]
-  prompt2site vps keygen --server N [--json]
-  prompt2site vps trust --server N [--yes] [--json]
-  prompt2site vps test --server N [--json]
-  prompt2site vps bootstrap --server N [--firewall] [--ssh-port 22] [--yes] [--json]
-  prompt2site vps deploy <carpeta> --server N --site S --domain D [--allow-secrets] [--yes] [--json]
-  prompt2site vps releases --server N --site S [--json]
-  prompt2site vps rollback --server N --site S --release R [--yes] [--json]
-  prompt2site vps status --domain D [--server N] [--json]
-  prompt2site vps remove --server N --site S [--confirm-name S] [--json]
-  prompt2site vps audit [--limit 50] [--json]`)
+  click2site vps add --name N --host H [--port 22] [--user deploy] [--json]
+  click2site vps list [--json]
+  click2site vps keygen --server N [--json]
+  click2site vps trust --server N [--yes] [--json]
+  click2site vps test --server N [--json]
+  click2site vps bootstrap --server N [--firewall] [--ssh-port 22] [--yes] [--json]
+  click2site vps deploy <carpeta> --server N --site S --domain D [--allow-secrets] [--yes] [--json]
+  click2site vps releases --server N --site S [--json]
+  click2site vps rollback --server N --site S --release R [--yes] [--json]
+  click2site vps status --domain D [--server N] [--json]
+  click2site vps remove --server N --site S [--confirm-name S] [--json]
+  click2site vps audit [--limit 50] [--json]`)
 		if len(args) == 0 {
 			return ExitError
 		}
@@ -64,7 +64,7 @@ func (c *ctx) cmdVPS(args []string) int {
 	case "audit":
 		return c.cmdVPSAudit(rest)
 	default:
-		return c.fail("invalid_args", "prompt2site vps: subcomando desconocido %q", sub)
+		return c.fail("invalid_args", "click2site vps: subcomando desconocido %q", sub)
 	}
 }
 
@@ -96,7 +96,7 @@ func (c *ctx) cmdVPSAdd(args []string) int {
 	}
 	prof, err := st.SaveProfile(vps.ServerProfile{Name: name, Host: host, Port: port, User: user})
 	if err != nil {
-		return c.fail("invalid_args", "prompt2site vps add: %v", err)
+		return c.fail("invalid_args", "click2site vps add: %v", err)
 	}
 	if c.json {
 		_ = c.outputJSON(map[string]any{"server": prof})
@@ -146,7 +146,7 @@ func (c *ctx) cmdVPSKeygen(args []string) int {
 	}
 	res, err := st.GenerateSSHKey(c.runCtx, serverName)
 	if err != nil {
-		return c.fail("internal_error", "prompt2site vps keygen: %v", err)
+		return c.fail("internal_error", "click2site vps keygen: %v", err)
 	}
 	if c.json {
 		_ = c.outputJSON(map[string]any{"key": res})
@@ -312,7 +312,7 @@ func (c *ctx) cmdVPSDeploy(args []string) int {
 		return code
 	}
 	if fs.NArg() != 1 {
-		return c.fail("invalid_args", "prompt2site vps deploy: indicá la carpeta del proyecto")
+		return c.fail("invalid_args", "click2site vps deploy: indicá la carpeta del proyecto")
 	}
 	st, err := c.openVPSStore()
 	if err != nil {
@@ -348,7 +348,7 @@ func (c *ctx) cmdVPSDeploy(args []string) int {
 			c.printSecrets(se)
 			return ExitError
 		}
-		return c.fail("invalid_args", "prompt2site vps deploy: %v", err)
+		return c.fail("invalid_args", "click2site vps deploy: %v", err)
 	}
 	if !yes {
 		if c.json {

@@ -12,17 +12,17 @@ import (
 	"prompt2site/internal/state"
 )
 
-// cmdConnections implementa `prompt2site connections list|save|delete|consent-file` (CS-1, CS-2, CS-3).
+// cmdConnections implementa `click2site connections list|save|delete|consent-file` (CS-1, CS-2, CS-3).
 func (c *ctx) cmdConnections(args []string) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
 		if c.json && len(args) == 0 {
-			return c.fail("invalid_args", "prompt2site connections: indicá list, save, delete o consent-file")
+			return c.fail("invalid_args", "click2site connections: indicá list, save, delete o consent-file")
 		}
 		fmt.Fprintln(c.out, `Uso:
-  prompt2site connections list [--json]
-  prompt2site connections save <nombre> --type <tipo> (--token-file <ruta> | --token-stdin) [--json]
-  prompt2site connections delete <nombre> [--yes] [--json]
-  prompt2site connections consent-file on|off [--json]`)
+  click2site connections list [--json]
+  click2site connections save <nombre> --type <tipo> (--token-file <ruta> | --token-stdin) [--json]
+  click2site connections delete <nombre> [--yes] [--json]
+  click2site connections consent-file on|off [--json]`)
 		if len(args) == 0 {
 			return ExitError
 		}
@@ -39,7 +39,7 @@ func (c *ctx) cmdConnections(args []string) int {
 	case "consent-file":
 		return c.cmdConnectionsConsentFile(rest)
 	default:
-		return c.fail("invalid_args", "prompt2site connections: subcomando desconocido %q (usá list, save, delete o consent-file)", sub)
+		return c.fail("invalid_args", "click2site connections: subcomando desconocido %q (usá list, save, delete o consent-file)", sub)
 	}
 }
 
@@ -65,17 +65,17 @@ func (c *ctx) cmdConnectionsList(args []string) int {
 	}
 	store, st, dir, err := c.openSecretsAndState()
 	if err != nil {
-		return c.fail("internal_error", "prompt2site connections list: %v", err)
+		return c.fail("internal_error", "click2site connections list: %v", err)
 	}
 	meta, err := store.ListMeta()
 	if err != nil {
 		if errors.Is(err, secrets.ErrConsentRequired) {
-			return c.fail("consent_required", "%v (usá `prompt2site connections consent-file on` si querés habilitar archivo 0600)", err)
+			return c.fail("consent_required", "%v (usá `click2site connections consent-file on` si querés habilitar archivo 0600)", err)
 		}
 		if errors.Is(err, secrets.ErrLocked) {
 			return c.fail("keychain_locked", "%v", err)
 		}
-		return c.fail("internal_error", "prompt2site connections list: %v", err)
+		return c.fail("internal_error", "click2site connections list: %v", err)
 	}
 
 	type connRow struct {
@@ -138,15 +138,15 @@ func (c *ctx) cmdConnectionsSave(args []string) int {
 		return code
 	}
 	if fs.NArg() != 1 {
-		return c.fail("invalid_args", "prompt2site connections save: indicá el nombre de la conexión")
+		return c.fail("invalid_args", "click2site connections save: indicá el nombre de la conexión")
 	}
 	name := fs.Arg(0)
 	if (tokenFile == "" && !tokenStdin) || (tokenFile != "" && tokenStdin) {
-		return c.fail("invalid_args", "prompt2site connections save: indicá exactamente --token-file o --token-stdin (nunca pases secretos como argumento)")
+		return c.fail("invalid_args", "click2site connections save: indicá exactamente --token-file o --token-stdin (nunca pases secretos como argumento)")
 	}
 	val, err := c.readSecretFromSource(tokenFile, tokenStdin)
 	if err != nil {
-		return c.fail("invalid_args", "prompt2site connections save: %v", err)
+		return c.fail("invalid_args", "click2site connections save: %v", err)
 	}
 	if cloudflare.LooksLikeGlobalAPIKey(val) {
 		return c.fail("global_api_key_rejected", "lo que pegaste tiene formato de Global API Key de Cloudflare; nunca uses tu Global API Key acá")
@@ -159,7 +159,7 @@ func (c *ctx) cmdConnectionsSave(args []string) int {
 	}
 	store, _, _, err := c.openSecretsAndState()
 	if err != nil {
-		return c.fail("internal_error", "prompt2site connections save: %v", err)
+		return c.fail("internal_error", "click2site connections save: %v", err)
 	}
 	if err := store.Set(name, connType, val); err != nil {
 		if errors.Is(err, secrets.ErrConsentRequired) {
@@ -168,7 +168,7 @@ func (c *ctx) cmdConnectionsSave(args []string) int {
 		if errors.Is(err, secrets.ErrLocked) {
 			return c.fail("keychain_locked", "%v", err)
 		}
-		return c.fail("internal_error", "prompt2site connections save: %v", err)
+		return c.fail("internal_error", "click2site connections save: %v", err)
 	}
 	if c.json {
 		_ = c.outputJSON(map[string]any{
@@ -190,12 +190,12 @@ func (c *ctx) cmdConnectionsDelete(args []string) int {
 		return code
 	}
 	if fs.NArg() != 1 {
-		return c.fail("invalid_args", "prompt2site connections delete: indicá el nombre de la conexión")
+		return c.fail("invalid_args", "click2site connections delete: indicá el nombre de la conexión")
 	}
 	name := fs.Arg(0)
 	store, st, _, err := c.openSecretsAndState()
 	if err != nil {
-		return c.fail("internal_error", "prompt2site connections delete: %v", err)
+		return c.fail("internal_error", "click2site connections delete: %v", err)
 	}
 	affected := secrets.AffectedSites(st, name)
 	if !yes {
@@ -213,11 +213,11 @@ func (c *ctx) cmdConnectionsDelete(args []string) int {
 			return ExitNeedConfirm
 		}
 		fmt.Fprintln(c.out, msg)
-		fmt.Fprintf(c.errOut, "prompt2site connections delete: volvé a ejecutar con --yes para confirmar (código 2).\n")
+		fmt.Fprintf(c.errOut, "click2site connections delete: volvé a ejecutar con --yes para confirmar (código 2).\n")
 		return ExitNeedConfirm
 	}
 	if err := store.Delete(name); err != nil {
-		return c.fail("internal_error", "prompt2site connections delete: %v", err)
+		return c.fail("internal_error", "click2site connections delete: %v", err)
 	}
 	if c.json {
 		_ = c.outputJSON(map[string]any{
@@ -239,7 +239,7 @@ func (c *ctx) cmdConnectionsConsentFile(args []string) int {
 		return code
 	}
 	if fs.NArg() != 1 || (fs.Arg(0) != "on" && fs.Arg(0) != "off") {
-		return c.fail("invalid_args", "prompt2site connections consent-file: usá on u off")
+		return c.fail("invalid_args", "click2site connections consent-file: usá on u off")
 	}
 	allow := fs.Arg(0) == "on"
 	dir, err := state.Dir()

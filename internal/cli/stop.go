@@ -4,7 +4,7 @@ import (
 	"fmt"
 )
 
-// cmdStop implementa `prompt2site stop <sitio>` y `prompt2site stop --all`.
+// cmdStop implementa `click2site stop <sitio>` y `click2site stop --all`.
 func (c *ctx) cmdStop(args []string) int {
 	all := false
 	fs := c.newFlagSet("stop")
@@ -17,17 +17,17 @@ func (c *ctx) cmdStop(args []string) int {
 		name = fs.Arg(0)
 	}
 	if !all && name == "" {
-		return c.fail("invalid_args", "prompt2site stop: se espera un sitio o --all")
+		return c.fail("invalid_args", "click2site stop: se espera un sitio o --all")
 	}
 	client, err := c.ensureDaemon()
 	if err != nil {
-		return c.fail("daemon_error", "prompt2site stop: %v", err)
+		return c.fail("daemon_error", "click2site stop: %v", err)
 	}
 	var resp struct {
 		Stopped []string `json:"stopped"`
 	}
 	if _, err := client.do("POST", "/stop", map[string]any{"name": name, "all": all}, &resp); err != nil {
-		return c.fail("daemon_error", "prompt2site stop: %v", err)
+		return c.fail("daemon_error", "click2site stop: %v", err)
 	}
 	if c.json {
 		_ = c.outputJSON(map[string]any{

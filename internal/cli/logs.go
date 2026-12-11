@@ -10,25 +10,25 @@ type logEvent struct {
 	Msg string `json:"msg"`
 }
 
-// cmdLogs implementa `prompt2site logs <sitio>`.
+// cmdLogs implementa `click2site logs <sitio>`.
 func (c *ctx) cmdLogs(args []string) int {
 	fs := c.newFlagSet("logs")
 	if ok, code := c.parseFlags(fs, args); !ok {
 		return code
 	}
 	if fs.NArg() != 1 {
-		return c.fail("invalid_args", "prompt2site logs: se espera un sitio")
+		return c.fail("invalid_args", "click2site logs: se espera un sitio")
 	}
 	client, err := c.ensureDaemon()
 	if err != nil {
-		return c.fail("daemon_error", "prompt2site logs: %v", err)
+		return c.fail("daemon_error", "click2site logs: %v", err)
 	}
 	var out struct {
 		Events []logEvent `json:"events"`
 	}
 	path := "/logs?name=" + url.QueryEscape(fs.Arg(0))
 	if _, err := client.do("GET", path, nil, &out); err != nil {
-		return c.fail("daemon_error", "prompt2site logs: %v", err)
+		return c.fail("daemon_error", "click2site logs: %v", err)
 	}
 	if c.json {
 		_ = c.outputJSON(map[string]any{

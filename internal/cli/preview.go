@@ -13,7 +13,7 @@ import (
 	"prompt2site/internal/server"
 )
 
-// cmdPreview implementa `prompt2site preview <carpeta> [--max-file-size N] [--allow-secrets] [--json]` (MC-3).
+// cmdPreview implementa `click2site preview <carpeta> [--max-file-size N] [--allow-secrets] [--json]` (MC-3).
 // Sirve en un puerto libre de 127.0.0.1 la release exacta que se publicaría,
 // con las mismas cabeceras y exclusiones, sin abrir túnel ni tocar sitios publicados.
 func (c *ctx) cmdPreview(args []string) int {
@@ -29,28 +29,28 @@ func (c *ctx) cmdPreview(args []string) int {
 		return code
 	}
 	if fs.NArg() != 1 {
-		return c.fail("invalid_args", "prompt2site preview: se espera exactamente una carpeta")
+		return c.fail("invalid_args", "click2site preview: se espera exactamente una carpeta")
 	}
 
 	folder := fs.Arg(0)
 	abs, err := filepath.Abs(folder)
 	if err != nil {
-		return c.fail("preview_error", "prompt2site preview: %v", err)
+		return c.fail("preview_error", "click2site preview: %v", err)
 	}
 	siteDir := filepath.Join(abs, "site")
 	if fi, err := os.Stat(siteDir); err != nil || !fi.IsDir() {
 		if _, scErr := scaffold.Run(scaffold.Options{SourceDir: abs, MaxFileSize: maxFileSize}); scErr != nil {
-			return c.fail("scaffold_error", "prompt2site preview: no existe %s y falló el scaffold automático (%v)", siteDir, scErr)
+			return c.fail("scaffold_error", "click2site preview: no existe %s y falló el scaffold automático (%v)", siteDir, scErr)
 		}
 	}
 	serverCfg, err := loadSiteConfig(siteDir)
 	if err != nil {
-		return c.fail("invalid_config", "prompt2site preview: %v", err)
+		return c.fail("invalid_config", "click2site preview: %v", err)
 	}
 
 	tmpDir, err := os.MkdirTemp("", "prompt2site-preview-*")
 	if err != nil {
-		return c.fail("preview_error", "prompt2site preview: %v", err)
+		return c.fail("preview_error", "click2site preview: %v", err)
 	}
 	defer os.RemoveAll(tmpDir)
 
@@ -63,7 +63,7 @@ func (c *ctx) cmdPreview(args []string) int {
 			c.printSecrets(se)
 			return ExitError
 		}
-		return c.fail("preview_error", "prompt2site preview: %v", err)
+		return c.fail("preview_error", "click2site preview: %v", err)
 	}
 
 	srv, err := server.New(server.Options{
@@ -72,10 +72,10 @@ func (c *ctx) cmdPreview(args []string) int {
 		SiteConfig: serverCfg,
 	})
 	if err != nil {
-		return c.fail("preview_error", "prompt2site preview: %v", err)
+		return c.fail("preview_error", "click2site preview: %v", err)
 	}
 	if err := srv.Listen(); err != nil {
-		return c.fail("preview_error", "prompt2site preview: %v", err)
+		return c.fail("preview_error", "click2site preview: %v", err)
 	}
 
 	url := "http://" + srv.Addr()
@@ -114,7 +114,7 @@ func (c *ctx) cmdPreview(args []string) int {
 		return ExitOK
 	case err := <-serveErr:
 		if err != nil {
-			return c.fail("preview_error", "prompt2site preview: %v", err)
+			return c.fail("preview_error", "click2site preview: %v", err)
 		}
 		return ExitOK
 	}

@@ -13,7 +13,7 @@ import (
 	"prompt2site/internal/mcp"
 )
 
-// cmdMCPServe implementa `prompt2site mcp-serve`.
+// cmdMCPServe implementa `click2site mcp-serve`.
 func (c *ctx) cmdMCPServe(args []string) int {
 	fs := c.newFlagSet("mcp-serve")
 	if err := fs.Parse(args); err != nil {
@@ -96,7 +96,7 @@ func (c *ctx) cmdMCPServe(args []string) int {
 	defer stop()
 
 	if err := srv.Run(runCtx); err != nil && runCtx.Err() == nil {
-		fmt.Fprintf(c.errOut, "prompt2site mcp-serve: %v\n", err)
+		fmt.Fprintf(c.errOut, "click2site mcp-serve: %v\n", err)
 		return ExitError
 	}
 	return ExitOK

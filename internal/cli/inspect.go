@@ -6,7 +6,7 @@ import (
 	"prompt2site/internal/inspect"
 )
 
-// cmdInspect implementa `prompt2site inspect <carpeta> [--max-file-size N] [--json]`.
+// cmdInspect implementa `click2site inspect <carpeta> [--max-file-size N] [--json]`.
 func (c *ctx) cmdInspect(args []string) int {
 	var maxFileSize int64
 	fs := c.newFlagSet("inspect")
@@ -15,18 +15,18 @@ func (c *ctx) cmdInspect(args []string) int {
 		return code
 	}
 	if fs.NArg() != 1 {
-		return c.fail("invalid_args", "prompt2site inspect: se espera exactamente una carpeta")
+		return c.fail("invalid_args", "click2site inspect: se espera exactamente una carpeta")
 	}
 
 	dir := fs.Arg(0)
 	res, err := inspect.InspectWithOptions(dir, inspect.Options{MaxFileSize: maxFileSize})
 	if err != nil {
-		return c.fail("inspect_error", "prompt2site inspect: %v", err)
+		return c.fail("inspect_error", "click2site inspect: %v", err)
 	}
 
 	if c.json {
 		if err := c.outputJSON(res); err != nil {
-			return c.fail("internal_error", "prompt2site inspect: %v", err)
+			return c.fail("internal_error", "click2site inspect: %v", err)
 		}
 		return ExitOK
 	}

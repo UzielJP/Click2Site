@@ -15,7 +15,7 @@ type InstallResult struct {
 	ProjectAgentMD string   `json:"projectAgentsMd,omitempty"`
 }
 
-// cmdInstallSkill implementa `prompt2site install-skill [--project <carpeta>]`.
+// cmdInstallSkill implementa `click2site install-skill [--project <carpeta>]`.
 func (c *ctx) cmdInstallSkill(args []string) int {
 	var projectDir string
 	fs := c.newFlagSet("install-skill")
@@ -30,7 +30,7 @@ func (c *ctx) cmdInstallSkill(args []string) int {
 
 	res, err := runInstallSkill("", projectDir)
 	if err != nil {
-		fmt.Fprintf(c.errOut, "prompt2site install-skill: %v\n", err)
+		fmt.Fprintf(c.errOut, "click2site install-skill: %v\n", err)
 		return ExitError
 	}
 
@@ -120,17 +120,17 @@ func runInstallSkill(homeDir, projectDir string) (*InstallResult, error) {
 		agentsFile := filepath.Join(projAbs, "AGENTS.md")
 		agentsContent := `# Instrucciones para agentes de IA
 
-Este proyecto utiliza ` + "`prompt2site`" + ` para generar, personalizar y exponer sitios web a internet desde esta PC.
+Este proyecto utiliza ` + "`Click2Site`" + ` (` + "`click2site`" + `) para generar, personalizar y exponer sitios web a internet desde esta PC.
 
 ## Flujo de creación y publicación
 1. Inspeccioná la carpeta y el template sugerido:
-   ` + "```bash\n   prompt2site inspect . --json\n   ```" + `
+   ` + "```bash\n   click2site inspect . --json\n   ```" + `
 2. Generá la base funcional en ` + "`site/`" + ` usando ` + "`scaffold`" + ` (y luego personalizá libremente ` + "`site/style.css`" + ` y ` + "`site/index.html`" + ` para elevar el diseño, o creá un diseño a medida):
-   ` + "```bash\n   prompt2site scaffold . --json\n   ```" + `
+   ` + "```bash\n   click2site scaffold . --json\n   ```" + `
 3. Mostrá el resumen al usuario antes de publicar (código de salida 2) y, tras su confirmación, ejecutá:
-   ` + "```bash\n   prompt2site publish . --yes\n   ```" + `
+   ` + "```bash\n   click2site publish . --yes\n   ```" + `
 4. Para consultar el estado del sitio:
-   ` + "```bash\n   prompt2site status\n   ```" + `
+   ` + "```bash\n   click2site status\n   ```" + `
 `
 		if err := os.WriteFile(agentsFile, []byte(agentsContent), 0o644); err != nil {
 			return nil, fmt.Errorf("no se pudo escribir %s: %w", agentsFile, err)

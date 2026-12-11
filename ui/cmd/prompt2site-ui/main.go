@@ -32,7 +32,7 @@ func main() {
 		noOpen    bool
 		openGuide bool
 	)
-	flag.StringVar(&engineBin, "engine", "", "ruta al binario del motor prompt2site")
+	flag.StringVar(&engineBin, "engine", "", "ruta al binario del motor Click2Site")
 	flag.BoolVar(&noOpen, "no-open", false, "no abrir automáticamente la ventana del navegador")
 	flag.BoolVar(&openGuide, "guide", false, "mostrar la guía rápida al abrir la aplicación")
 	flag.Parse()
@@ -88,12 +88,12 @@ func main() {
 
 	srv, err := app.NewServer(client)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "prompt2site-ui: %v\n", err)
+		fmt.Fprintf(os.Stderr, "click2site-ui: %v\n", err)
 		os.Exit(1)
 	}
 	url, err := srv.Listen()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "prompt2site-ui: %v\n", err)
+		fmt.Fprintf(os.Stderr, "click2site-ui: %v\n", err)
 		os.Exit(1)
 	}
 	if uiInfoPath != "" {
@@ -155,7 +155,7 @@ func main() {
 		_ = srv.Shutdown(shCtx)
 	case err := <-errCh:
 		if err != nil && err.Error() != "http: Server closed" {
-			fmt.Fprintf(os.Stderr, "prompt2site-ui: %v\n", err)
+			fmt.Fprintf(os.Stderr, "click2site-ui: %v\n", err)
 			os.Exit(1)
 		}
 	}

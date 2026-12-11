@@ -16,19 +16,19 @@ var cloudflareAPIBaseURL = cloudflare.DefaultAPIBaseURL
 // verifyNamedHook permite simular la verificación de dominio propio en tests.
 var verifyNamedHook = cloudflare.VerifyNamed
 
-// cmdCloudflare implementa `prompt2site cloudflare guide|validate-token|verify|create-tunnel|cleanup-tunnel`
+// cmdCloudflare implementa `click2site cloudflare guide|validate-token|verify|create-tunnel|cleanup-tunnel`
 // para CS-3, CS-4 y CS-6.
 func (c *ctx) cmdCloudflare(args []string) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
 		if c.json && len(args) == 0 {
-			return c.fail("invalid_args", "prompt2site cloudflare: indicá guide, validate-token, verify, create-tunnel o cleanup-tunnel")
+			return c.fail("invalid_args", "click2site cloudflare: indicá guide, validate-token, verify, create-tunnel o cleanup-tunnel")
 		}
 		fmt.Fprintln(c.out, `Uso:
-  prompt2site cloudflare guide [--hostname H] [--port P] [--json]
-  prompt2site cloudflare validate-token (--token-file F | --token-stdin) [--json]
-  prompt2site cloudflare verify --public-url URL [--port P] [--site S] [--json]
-  prompt2site cloudflare create-tunnel --account-id A --zone-id Z --name N --hostname H --port P (--token-file F | --token-stdin) [--yes] [--json]
-  prompt2site cloudflare cleanup-tunnel --account-id A [--tunnel-id T] [--zone-id Z] [--dns-record-id D] (--token-file F | --token-stdin) [--yes] [--json]`)
+  click2site cloudflare guide [--hostname H] [--port P] [--json]
+  click2site cloudflare validate-token (--token-file F | --token-stdin) [--json]
+  click2site cloudflare verify --public-url URL [--port P] [--site S] [--json]
+  click2site cloudflare create-tunnel --account-id A --zone-id Z --name N --hostname H --port P (--token-file F | --token-stdin) [--yes] [--json]
+  click2site cloudflare cleanup-tunnel --account-id A [--tunnel-id T] [--zone-id Z] [--dns-record-id D] (--token-file F | --token-stdin) [--yes] [--json]`)
 		if len(args) == 0 {
 			return ExitError
 		}
@@ -47,7 +47,7 @@ func (c *ctx) cmdCloudflare(args []string) int {
 	case "cleanup-tunnel":
 		return c.cmdCloudflareCleanupTunnel(rest)
 	default:
-		return c.fail("invalid_args", "prompt2site cloudflare: subcomando desconocido %q", sub)
+		return c.fail("invalid_args", "click2site cloudflare: subcomando desconocido %q", sub)
 	}
 }
 
@@ -142,7 +142,7 @@ func (c *ctx) cmdCloudflareVerify(args []string) int {
 		}
 	}
 	if publicURL == "" {
-		return c.fail("invalid_args", "prompt2site cloudflare verify: --public-url es obligatorio")
+		return c.fail("invalid_args", "click2site cloudflare verify: --public-url es obligatorio")
 	}
 	res := verifyNamedHook(c.runCtx, cloudflare.VerifyOptions{
 		PublicURL:  publicURL,
@@ -201,7 +201,7 @@ func (c *ctx) cmdCloudflareCreateTunnel(args []string) int {
 	}
 	plan, err := cloudflare.PlanTunnelCreation(req)
 	if err != nil {
-		return c.fail("invalid_args", "prompt2site cloudflare create-tunnel: %v", err)
+		return c.fail("invalid_args", "click2site cloudflare create-tunnel: %v", err)
 	}
 	if !yes {
 		if c.json {
@@ -213,7 +213,7 @@ func (c *ctx) cmdCloudflareCreateTunnel(args []string) int {
 			fmt.Fprintf(c.out, "  %d. %s\n", i+1, act)
 		}
 		fmt.Fprintf(c.out, "Permisos mínimos requeridos en el API Token:\n  - %s\n", strings.Join(plan.RequiredPermissions, "\n  - "))
-		fmt.Fprintln(c.errOut, "prompt2site cloudflare create-tunnel: ejecutá con --yes para crear estos recursos (código 2).")
+		fmt.Fprintln(c.errOut, "click2site cloudflare create-tunnel: ejecutá con --yes para crear estos recursos (código 2).")
 		return ExitNeedConfirm
 	}
 	if (tokenFile == "" && !tokenStdin) || (tokenFile != "" && tokenStdin) {
@@ -236,7 +236,7 @@ func (c *ctx) cmdCloudflareCreateTunnel(args []string) int {
 		}
 		fmt.Fprintf(c.errOut, "Error creando túnel en Cloudflare: %v\n", err)
 		if res.Resources.TunnelID != "" || res.Resources.DNSRecordID != "" {
-			fmt.Fprintf(c.errOut, "Recursos ya creados que podés borrar con `prompt2site cloudflare cleanup-tunnel`:\n")
+			fmt.Fprintf(c.errOut, "Recursos ya creados que podés borrar con `click2site cloudflare cleanup-tunnel`:\n")
 			if res.Resources.TunnelID != "" {
 				fmt.Fprintf(c.errOut, "  - Tunnel ID: %s\n", res.Resources.TunnelID)
 			}

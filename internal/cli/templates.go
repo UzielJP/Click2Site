@@ -6,7 +6,7 @@ import (
 	"prompt2site/internal/templates"
 )
 
-// cmdTemplates implementa `prompt2site templates [--json]` para que la app de
+// cmdTemplates implementa `click2site templates [--json]` para que la app de
 // escritorio y scripts obtengan la lista actualizada de plantillas desde el motor (AP-4).
 func (c *ctx) cmdTemplates(args []string) int {
 	fs := c.newFlagSet("templates")
@@ -15,7 +15,7 @@ func (c *ctx) cmdTemplates(args []string) int {
 	}
 	list, err := templates.List()
 	if err != nil {
-		return c.fail("internal_error", "prompt2site templates: %v", err)
+		return c.fail("internal_error", "click2site templates: %v", err)
 	}
 	if c.json {
 		_ = c.outputJSON(map[string]any{"templates": list})

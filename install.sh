@@ -1,11 +1,11 @@
 #!/usr/bin/env sh
 set -e
 
-# Script de instalación para prompt2site (Linux y macOS)
-# Uso: curl -fsSL https://raw.githubusercontent.com/UzielJP/prompt2site/main/install.sh | sh
+# Script de instalación para Click2Site (Linux y macOS)
+# Uso: curl -fsSL https://raw.githubusercontent.com/UzielJP/Click2Site/main/install.sh | sh
 
-REPO="${PROMPT2SITE_REPO:-UzielJP/prompt2site}"
-VERSION="${PROMPT2SITE_VERSION:-latest}"
+REPO="${CLICK2SITE_REPO:-${PROMPT2SITE_REPO:-UzielJP/Click2Site}}"
+VERSION="${CLICK2SITE_VERSION:-${PROMPT2SITE_VERSION:-latest}}"
 INSTALL_DIR="${INSTALL_DIR:-/usr/local/bin}"
 
 # Si /usr/local/bin no es escribible sin sudo, usar ~/.local/bin
@@ -74,7 +74,7 @@ verify_sha256() {
     echo "==> Checksum SHA-256 verificado correctamente."
 }
 
-echo "==> Instalando prompt2site ($OS/$ARCH)..."
+echo "==> Instalando Click2Site ($OS/$ARCH)..."
 
 GO_BIN=""
 if command -v go >/dev/null 2>&1; then
@@ -88,12 +88,12 @@ fi
 # Si tenemos go localmente y estamos en el árbol fuente, podemos compilar directo
 if [ -f "cmd/prompt2site/main.go" ] && [ -n "$GO_BIN" ]; then
     echo "==> Compilando desde el código fuente local..."
-    "$GO_BIN" build -o "$INSTALL_DIR/prompt2site" ./cmd/prompt2site
+    "$GO_BIN" build -o "$INSTALL_DIR/click2site" ./cmd/prompt2site
 else
     TMP_DIR="$(mktemp -d)"
     trap 'rm -rf "$TMP_DIR"' EXIT
 
-    ARCHIVE_NAME="prompt2site_${OS}_${ARCH}.tar.gz"
+    ARCHIVE_NAME="click2site_${OS}_${ARCH}.tar.gz"
     if [ "$VERSION" = "latest" ]; then
         BASE_URL="https://github.com/${REPO}/releases/latest/download"
     else
@@ -116,10 +116,10 @@ else
     verify_sha256 "$TMP_DIR/$ARCHIVE_NAME" "$ARCHIVE_NAME" "$TMP_DIR/checksums.txt"
 
     tar -xzf "$TMP_DIR/$ARCHIVE_NAME" -C "$TMP_DIR"
-    install -m 755 "$TMP_DIR/prompt2site" "$INSTALL_DIR/prompt2site"
+    install -m 755 "$TMP_DIR/click2site" "$INSTALL_DIR/click2site"
 fi
 
-echo "==> prompt2site instalado exitosamente en $INSTALL_DIR/prompt2site"
+echo "==> Click2Site instalado exitosamente en $INSTALL_DIR/click2site"
 
 ask_yes_no() {
     prompt="$1"
@@ -134,24 +134,24 @@ ask_yes_no() {
 }
 
 # Pasos opcionales: nunca se activan sin confirmación explícita del usuario.
-if [ -x "$INSTALL_DIR/prompt2site" ]; then
-    if ask_yes_no "¿Instalar las skills de prompt2site para agentes de IA detectados?"; then
-        "$INSTALL_DIR/prompt2site" install-skill || true
+if [ -x "$INSTALL_DIR/click2site" ]; then
+    if ask_yes_no "¿Instalar las skills de Click2Site para agentes de IA detectados?"; then
+        "$INSTALL_DIR/click2site" install-skill || true
     else
-        echo "  (omitido; podés hacerlo después con: prompt2site install-skill)"
+        echo "  (omitido; podés hacerlo después con: click2site install-skill)"
     fi
 
-    if ask_yes_no "¿Descargar y verificar cloudflared ahora (prompt2site doctor --fix)?"; then
-        "$INSTALL_DIR/prompt2site" doctor --fix || true
+    if ask_yes_no "¿Descargar y verificar cloudflared ahora (click2site doctor --fix)?"; then
+        "$INSTALL_DIR/click2site" doctor --fix || true
     else
-        echo "  (omitido; podés hacerlo después con: prompt2site doctor --fix)"
+        echo "  (omitido; podés hacerlo después con: click2site doctor --fix)"
     fi
 
     if ask_yes_no "¿Activar el arranque automático del demonio al iniciar sesión?"; then
-        "$INSTALL_DIR/prompt2site" autostart on || true
+        "$INSTALL_DIR/click2site" autostart on || true
     else
-        echo "  (omitido; podés activarlo después con: prompt2site autostart on)"
+        echo "  (omitido; podés activarlo después con: click2site autostart on)"
     fi
 fi
 
-echo "==> ¡Listo! Ejecutá 'prompt2site --help' para comenzar."
+echo "==> ¡Listo! Ejecutá 'click2site --help' para comenzar."

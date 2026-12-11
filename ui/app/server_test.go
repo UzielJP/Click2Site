@@ -97,7 +97,7 @@ func TestLoopbackSecurityPersonalFoldersAndManualUpdates(t *testing.T) {
 
 	ghMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"tag_name":"v1.2.3","html_url":"https://github.com/UzielJP/prompt2site/releases/tag/v1.2.3"}`))
+		_, _ = w.Write([]byte(`{"tag_name":"v1.2.3","html_url":"https://github.com/UzielJP/Click2Site/releases/tag/v1.2.3"}`))
 	}))
 	defer ghMock.Close()
 	srv.ReleasesURL = ghMock.URL

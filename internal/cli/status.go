@@ -4,7 +4,7 @@ import (
 	"fmt"
 )
 
-// cmdStatus implementa `prompt2site status`.
+// cmdStatus implementa `click2site status`.
 func (c *ctx) cmdStatus(args []string) int {
 	fs := c.newFlagSet("status")
 	if ok, code := c.parseFlags(fs, args); !ok {
@@ -12,11 +12,11 @@ func (c *ctx) cmdStatus(args []string) int {
 	}
 	client, err := c.ensureDaemon()
 	if err != nil {
-		return c.fail("daemon_error", "prompt2site status: %v", err)
+		return c.fail("daemon_error", "click2site status: %v", err)
 	}
 	var st statusResp
 	if _, err := client.do("GET", "/status", nil, &st); err != nil {
-		return c.fail("daemon_error", "prompt2site status: %v", err)
+		return c.fail("daemon_error", "click2site status: %v", err)
 	}
 	autostartEnabled, _ := newAutostartManager().Status()
 
@@ -44,9 +44,9 @@ func (c *ctx) cmdStatus(args []string) int {
 		}
 	}
 	if autostartEnabled {
-		fmt.Fprintln(c.out, "Inicio automático: activo (para desactivarlo: prompt2site autostart off)")
+		fmt.Fprintln(c.out, "Inicio automático: activo (para desactivarlo: click2site autostart off)")
 	} else {
-		fmt.Fprintln(c.out, "Inicio automático: desactivado (para activarlo: prompt2site autostart on)")
+		fmt.Fprintln(c.out, "Inicio automático: desactivado (para activarlo: click2site autostart on)")
 	}
 	return ExitOK
 }

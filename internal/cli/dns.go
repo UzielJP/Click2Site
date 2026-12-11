@@ -8,18 +8,18 @@ import (
 	"prompt2site/internal/dns"
 )
 
-// cmdDNS implementa `prompt2site dns guide|check|diagnose|cf-create|cf-delete` (DN-1 a DN-4).
+// cmdDNS implementa `click2site dns guide|check|diagnose|cf-create|cf-delete` (DN-1 a DN-4).
 func (c *ctx) cmdDNS(args []string) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
 		if c.json && len(args) == 0 {
-			return c.fail("invalid_args", "prompt2site dns: indicá guide, check, diagnose, cf-create o cf-delete")
+			return c.fail("invalid_args", "click2site dns: indicá guide, check, diagnose, cf-create o cf-delete")
 		}
 		fmt.Fprintln(c.out, `Uso:
-  prompt2site dns guide --domain D [--ipv4 IP] [--ipv6 IP6] [--cname TARGET] [--json]
-  prompt2site dns check --domain D --expected-ip IP [--resolver 1.1.1.1:53] [--allow-external] [--json]
-  prompt2site dns diagnose --domain D [--expected-ipv4 IP] [--expected-ipv6 IP6] [--json]
-  prompt2site dns cf-create --zone-id Z --type A|AAAA|CNAME --name N --content V [--proxied] (--token-file F | --token-stdin) [--yes] [--json]
-  prompt2site dns cf-delete --zone-id Z --record-id ID (--token-file F | --token-stdin) [--yes] [--json]`)
+  click2site dns guide --domain D [--ipv4 IP] [--ipv6 IP6] [--cname TARGET] [--json]
+  click2site dns check --domain D --expected-ip IP [--resolver 1.1.1.1:53] [--allow-external] [--json]
+  click2site dns diagnose --domain D [--expected-ipv4 IP] [--expected-ipv6 IP6] [--json]
+  click2site dns cf-create --zone-id Z --type A|AAAA|CNAME --name N --content V [--proxied] (--token-file F | --token-stdin) [--yes] [--json]
+  click2site dns cf-delete --zone-id Z --record-id ID (--token-file F | --token-stdin) [--yes] [--json]`)
 		if len(args) == 0 {
 			return ExitError
 		}
@@ -38,7 +38,7 @@ func (c *ctx) cmdDNS(args []string) int {
 	case "cf-delete":
 		return c.cmdDNSCFDelete(rest)
 	default:
-		return c.fail("invalid_args", "prompt2site dns: subcomando desconocido %q", sub)
+		return c.fail("invalid_args", "click2site dns: subcomando desconocido %q", sub)
 	}
 }
 
@@ -54,7 +54,7 @@ func (c *ctx) cmdDNSGuide(args []string) int {
 	}
 	g, err := dns.BuildRecordInstructions(domain, ipv4, ipv6, cname)
 	if err != nil {
-		return c.fail("invalid_args", "prompt2site dns guide: %v", err)
+		return c.fail("invalid_args", "click2site dns guide: %v", err)
 	}
 	if c.json {
 		_ = c.outputJSON(map[string]any{"guide": g})
@@ -96,7 +96,7 @@ func (c *ctx) cmdDNSCheck(args []string) int {
 		AllowExternal:  allowExternal,
 	})
 	if err != nil {
-		return c.fail("invalid_args", "prompt2site dns check: %v", err)
+		return c.fail("invalid_args", "click2site dns check: %v", err)
 	}
 	if c.json {
 		_ = c.outputJSON(map[string]any{"propagation": res})
@@ -133,7 +133,7 @@ func (c *ctx) cmdDNSDiagnose(args []string) int {
 		ExpectedIPv6: ipv6,
 	})
 	if err != nil {
-		return c.fail("invalid_args", "prompt2site dns diagnose: %v", err)
+		return c.fail("invalid_args", "click2site dns diagnose: %v", err)
 	}
 	if c.json {
 		_ = c.outputJSON(map[string]any{"report": rep})
@@ -184,7 +184,7 @@ func (c *ctx) cmdDNSCFCreate(args []string) int {
 		Proxied: proxied,
 	}
 	if zoneID == "" || name == "" || content == "" {
-		return c.fail("invalid_args", "prompt2site dns cf-create: --zone-id, --name y --content son obligatorios")
+		return c.fail("invalid_args", "click2site dns cf-create: --zone-id, --name y --content son obligatorios")
 	}
 	if !yes {
 		if c.json {
@@ -213,7 +213,7 @@ func (c *ctx) cmdDNSCFCreate(args []string) int {
 		return ExitOK
 	}
 	fmt.Fprintf(c.out, "Registro DNS creado (id: %s): %s %s -> %s.\n", created.ID, created.Type, created.Name, created.Content)
-	fmt.Fprintf(c.out, "Para deshacer: prompt2site dns cf-delete --zone-id %s --record-id %s --yes\n", created.ZoneID, created.ID)
+	fmt.Fprintf(c.out, "Para deshacer: click2site dns cf-delete --zone-id %s --record-id %s --yes\n", created.ZoneID, created.ID)
 	return ExitOK
 }
 

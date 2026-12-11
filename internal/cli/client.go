@@ -191,7 +191,7 @@ func (c *ctx) ensureDaemon() (*daemonClient, error) {
 			if detail != "" {
 				return nil, fmt.Errorf("el demonio no arrancó (%s)", detail)
 			}
-			return nil, fmt.Errorf("el demonio no arrancó (probá `prompt2site daemon` en una terminal)")
+			return nil, fmt.Errorf("el demonio no arrancó (probá `click2site daemon` en una terminal)")
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -229,9 +229,9 @@ func resolveDaemonBinary() (string, error) {
 		if dir, err := state.Dir(); err == nil {
 			binDir := filepath.Join(dir, "bin")
 			if os.MkdirAll(binDir, 0o755) == nil {
-				dstName := "prompt2site"
+				dstName := "click2site"
 				if strings.HasSuffix(strings.ToLower(base), ".exe") {
-					dstName = "prompt2site.exe"
+					dstName = "click2site.exe"
 				}
 				dst := filepath.Join(binDir, dstName)
 				if copyFileExec(exe, dst) == nil {

@@ -6,7 +6,7 @@ import (
 	"prompt2site/internal/scaffold"
 )
 
-// cmdScaffold implementa `prompt2site scaffold <carpeta> [--template T] [--title ...] [--description ...] [--theme ...] [--update [--yes]] [--force] [--json]`.
+// cmdScaffold implementa `click2site scaffold <carpeta> [--template T] [--title ...] [--description ...] [--theme ...] [--update [--yes]] [--force] [--json]`.
 func (c *ctx) cmdScaffold(args []string) int {
 	var (
 		tmpl        string
@@ -38,13 +38,13 @@ func (c *ctx) cmdScaffold(args []string) int {
 		return code
 	}
 	if fs.NArg() != 1 {
-		return c.fail("invalid_args", "prompt2site scaffold: se espera exactamente una carpeta")
+		return c.fail("invalid_args", "click2site scaffold: se espera exactamente una carpeta")
 	}
 
 	dir := fs.Arg(0)
 	if update {
 		if force {
-			return c.fail("invalid_args", "prompt2site scaffold: --update y --force no pueden combinarse")
+			return c.fail("invalid_args", "click2site scaffold: --update y --force no pueden combinarse")
 		}
 		res, err := scaffold.Sync(scaffold.SyncOptions{
 			SourceDir:   dir,
@@ -52,7 +52,7 @@ func (c *ctx) cmdScaffold(args []string) int {
 			MaxFileSize: maxFileSize,
 		})
 		if err != nil {
-			return c.fail("scaffold_error", "prompt2site scaffold: %v", err)
+			return c.fail("scaffold_error", "click2site scaffold: %v", err)
 		}
 		needConfirm := !yes && res.HasChanges()
 		if c.json {
@@ -85,7 +85,7 @@ func (c *ctx) cmdScaffold(args []string) int {
 			fmt.Fprintf(c.out, "  - quitado: %s\n", r)
 		}
 		if needConfirm {
-			fmt.Fprintf(c.errOut, "prompt2site scaffold: ejecutá con --update --yes para aplicar estos cambios (código de salida 2).\n")
+			fmt.Fprintf(c.errOut, "click2site scaffold: ejecutá con --update --yes para aplicar estos cambios (código de salida 2).\n")
 			return ExitNeedConfirm
 		}
 		fmt.Fprintf(c.out, "Sitio actualizado en: %s (HTML, CSS, JS y textos editados conservados)\n", res.OutputDir)
@@ -105,12 +105,12 @@ func (c *ctx) cmdScaffold(args []string) int {
 		CleanURLs:   cleanURLs,
 	})
 	if err != nil {
-		return c.fail("scaffold_error", "prompt2site scaffold: %v", err)
+		return c.fail("scaffold_error", "click2site scaffold: %v", err)
 	}
 
 	if c.json {
 		if err := c.outputJSON(res); err != nil {
-			return c.fail("internal_error", "prompt2site scaffold: %v", err)
+			return c.fail("internal_error", "click2site scaffold: %v", err)
 		}
 		return ExitOK
 	}

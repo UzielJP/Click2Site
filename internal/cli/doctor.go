@@ -12,7 +12,7 @@ var (
 	doctorFixFunc = doctor.Fix
 )
 
-// cmdDoctor implementa `prompt2site doctor [--fix] [--json] [--json-stream]`.
+// cmdDoctor implementa `click2site doctor [--fix] [--json] [--json-stream]`.
 func (c *ctx) cmdDoctor(args []string) int {
 	var (
 		fix        bool
@@ -50,7 +50,7 @@ func (c *ctx) cmdDoctor(args []string) int {
 					Message: err.Error(),
 				})
 			} else if !c.json {
-				fmt.Fprintf(c.errOut, "prompt2site doctor --fix: %v\n", err)
+				fmt.Fprintf(c.errOut, "click2site doctor --fix: %v\n", err)
 			}
 		}
 	}
@@ -83,7 +83,7 @@ func (c *ctx) cmdDoctor(args []string) int {
 		if !allOK {
 			payload["error"] = cliErrorBody{
 				Code:    "doctor_failed",
-				Message: "faltan requisitos; probá `prompt2site doctor --fix`",
+				Message: "faltan requisitos; probá `click2site doctor --fix`",
 			}
 		}
 		_ = c.outputJSON(payload)
@@ -103,7 +103,7 @@ func (c *ctx) cmdDoctor(args []string) int {
 			fmt.Fprintln(c.out, line)
 		}
 		if !allOK && !fix {
-			fmt.Fprintln(c.errOut, "prompt2site doctor: faltan requisitos; probá `prompt2site doctor --fix`.")
+			fmt.Fprintln(c.errOut, "click2site doctor: faltan requisitos; probá `click2site doctor --fix`.")
 		}
 	}
 	if !allOK {

@@ -38,7 +38,7 @@ type publishOpts struct {
 	allowPublicDB bool
 }
 
-// cmdPublish implementa `prompt2site publish`.
+// cmdPublish implementa `click2site publish`.
 func (c *ctx) cmdPublish(args []string) int {
 	opts := publishOpts{mode: "quick"}
 	fs := c.newFlagSet("publish")
@@ -62,22 +62,22 @@ func (c *ctx) cmdPublish(args []string) int {
 		return code
 	}
 	if fs.NArg() != 1 {
-		return c.publishFail(opts.jsonStream, "validate", "invalid_args", "prompt2site publish: se espera exactamente una carpeta")
+		return c.publishFail(opts.jsonStream, "validate", "invalid_args", "click2site publish: se espera exactamente una carpeta")
 	}
 	switch opts.mode {
 	case "quick", "named", "ssh":
 	default:
-		return c.publishFail(opts.jsonStream, "validate", "invalid_args", "prompt2site publish: modo inválido %q (quick, named o ssh)", opts.mode)
+		return c.publishFail(opts.jsonStream, "validate", "invalid_args", "click2site publish: modo inválido %q (quick, named o ssh)", opts.mode)
 	}
 	token, err := c.resolveTunnelToken(&opts)
 	if err != nil {
-		return c.publishFail(opts.jsonStream, "validate", "invalid_args", "prompt2site publish: %v", err)
+		return c.publishFail(opts.jsonStream, "validate", "invalid_args", "click2site publish: %v", err)
 	}
 	opts.tunnelToken = token
 	folder := fs.Arg(0)
 	abs, err := filepath.Abs(folder)
 	if err != nil {
-		return c.publishFail(opts.jsonStream, "prepare", "invalid_args", "prompt2site publish: %v", err)
+		return c.publishFail(opts.jsonStream, "prepare", "invalid_args", "click2site publish: %v", err)
 	}
 	siteDir := filepath.Join(abs, "site")
 
@@ -89,14 +89,14 @@ func (c *ctx) cmdPublish(args []string) int {
 	var panelMapping *cloudflare.PanelMapping
 	if opts.mode == "named" {
 		if opts.port == 0 {
-			return c.publishFail(opts.jsonStream, "validate", "invalid_args", "prompt2site publish: el modo named requiere un puerto fijo (--port)")
+			return c.publishFail(opts.jsonStream, "validate", "invalid_args", "click2site publish: el modo named requiere un puerto fijo (--port)")
 		}
 		if opts.publicURL == "" {
-			return c.publishFail(opts.jsonStream, "validate", "invalid_args", "prompt2site publish: el modo named requiere --public-url (ver docs/NAMED-TUNNEL.md)")
+			return c.publishFail(opts.jsonStream, "validate", "invalid_args", "click2site publish: el modo named requiere --public-url (ver docs/NAMED-TUNNEL.md)")
 		}
 		m, mErr := cloudflare.BuildPanelMapping(opts.publicURL, opts.port)
 		if mErr != nil {
-			return c.publishFail(opts.jsonStream, "validate", "invalid_args", "prompt2site publish: %v", mErr)
+			return c.publishFail(opts.jsonStream, "validate", "invalid_args", "click2site publish: %v", mErr)
 		}
 		panelMapping = &m
 		if opts.tunnelToken == "" {
@@ -109,11 +109,11 @@ func (c *ctx) cmdPublish(args []string) int {
 				}
 			}
 			if !hasSaved {
-				return c.publishFail(opts.jsonStream, "validate", "invalid_args", "prompt2site publish: el modo named requiere un token mediante --token-file o --token-stdin (ver docs/NAMED-TUNNEL.md)")
+				return c.publishFail(opts.jsonStream, "validate", "invalid_args", "click2site publish: el modo named requiere un token mediante --token-file o --token-stdin (ver docs/NAMED-TUNNEL.md)")
 			}
 		}
 		if opts.tunnelToken != "" && cloudflare.LooksLikeGlobalAPIKey(opts.tunnelToken) {
-			return c.publishFail(opts.jsonStream, "validate", "global_api_key_rejected", "prompt2site publish: lo entregado tiene formato de Global API Key de Cloudflare; nunca uses tu Global API Key acá. Usá el token específico del túnel (ver docs/NAMED-TUNNEL.md)")
+			return c.publishFail(opts.jsonStream, "validate", "global_api_key_rejected", "click2site publish: lo entregado tiene formato de Global API Key de Cloudflare; nunca uses tu Global API Key acá. Usá el token específico del túnel (ver docs/NAMED-TUNNEL.md)")
 		}
 	}
 	modes := opts.fallbackModes()
@@ -121,15 +121,15 @@ func (c *ctx) cmdPublish(args []string) int {
 		switch m {
 		case "quick", "named", "ssh":
 		default:
-			return c.publishFail(opts.jsonStream, "validate", "invalid_args", "prompt2site publish: modo de respaldo inválido %q", m)
+			return c.publishFail(opts.jsonStream, "validate", "invalid_args", "click2site publish: modo de respaldo inválido %q", m)
 		}
 	}
 	releasesDir, err := state.ReleasesDir(name)
 	if err != nil {
-		return c.publishFail(opts.jsonStream, "prepare", "internal_error", "prompt2site publish: %v", err)
+		return c.publishFail(opts.jsonStream, "prepare", "internal_error", "click2site publish: %v", err)
 	}
 	if err := state.Ensure(filepath.Dir(releasesDir)); err != nil {
-		return c.publishFail(opts.jsonStream, "prepare", "internal_error", "prompt2site publish: %v", err)
+		return c.publishFail(opts.jsonStream, "prepare", "internal_error", "click2site publish: %v", err)
 	}
 
 	store := &release.Store{Dir: releasesDir}
@@ -142,7 +142,7 @@ func (c *ctx) cmdPublish(args []string) int {
 	if opts.releaseID != "" {
 		sum, err = store.LoadPrepared(opts.releaseID)
 		if err != nil {
-			return c.publishFail(opts.jsonStream, "prepare", "not_found", "prompt2site publish: %v", err)
+			return c.publishFail(opts.jsonStream, "prepare", "not_found", "click2site publish: %v", err)
 		}
 		if !opts.yes {
 			if opts.jsonStream {
@@ -151,18 +151,18 @@ func (c *ctx) cmdPublish(args []string) int {
 			}
 			c.printPublishSummary(sum, opts, modes, panelMapping, folder)
 			if !c.json {
-				fmt.Fprintln(c.errOut, "prompt2site publish: sin --yes solo se muestra el resumen (código de salida 2).")
+				fmt.Fprintln(c.errOut, "click2site publish: sin --yes solo se muestra el resumen (código de salida 2).")
 			}
 			return ExitNeedConfirm
 		}
 	} else {
 		if fi, err := os.Stat(siteDir); err != nil || !fi.IsDir() {
 			if _, scErr := scaffold.Run(scaffold.Options{SourceDir: abs, MaxFileSize: opts.maxFileSize}); scErr != nil {
-				return c.publishFail(opts.jsonStream, "prepare", "scaffold_error", "prompt2site publish: no existe %s y falló el scaffold automático (%v)", siteDir, scErr)
+				return c.publishFail(opts.jsonStream, "prepare", "scaffold_error", "click2site publish: no existe %s y falló el scaffold automático (%v)", siteDir, scErr)
 			}
 		}
 		if _, err := loadSiteConfig(siteDir); err != nil {
-			return c.publishFail(opts.jsonStream, "prepare", "invalid_config", "prompt2site publish: %v", err)
+			return c.publishFail(opts.jsonStream, "prepare", "invalid_config", "click2site publish: %v", err)
 		}
 
 		sum, err = store.Prepare(siteDir, release.Options{
@@ -182,11 +182,11 @@ func (c *ctx) cmdPublish(args []string) int {
 				c.printSecrets(se)
 				return ExitError
 			}
-			return c.publishFail(opts.jsonStream, "prepare", "internal_error", "prompt2site publish: %v", err)
+			return c.publishFail(opts.jsonStream, "prepare", "internal_error", "click2site publish: %v", err)
 		}
 
 		if unsynced := scaffold.DetectUnsyncedSourceFiles(abs, siteDir, opts.maxFileSize); len(unsynced) > 0 {
-			msg := fmt.Sprintf("hay archivos en la carpeta que no están en site/: %s (usá 'prompt2site scaffold %s --update' para sincronizar)", strings.Join(unsynced, ", "), folder)
+			msg := fmt.Sprintf("hay archivos en la carpeta que no están en site/: %s (usá 'click2site scaffold %s --update' para sincronizar)", strings.Join(unsynced, ", "), folder)
 			sum.Warnings = append(sum.Warnings, msg)
 			if opts.yes && !c.json && !opts.jsonStream {
 				fmt.Fprintf(c.errOut, "Aviso: %s\n", msg)
@@ -224,7 +224,7 @@ func (c *ctx) cmdPublish(args []string) int {
 			}
 			c.printPublishSummary(sum, opts, modes, panelMapping, folder)
 			if !c.json {
-				fmt.Fprintln(c.errOut, "prompt2site publish: sin --yes solo se muestra el resumen (código de salida 2).")
+				fmt.Fprintln(c.errOut, "click2site publish: sin --yes solo se muestra el resumen (código de salida 2).")
 			}
 			return ExitNeedConfirm
 		}
@@ -246,7 +246,7 @@ func (c *ctx) cmdPublish(args []string) int {
 			_ = c.outputJSON(payload)
 			return ExitNeedConfirm
 		}
-		fmt.Fprintf(c.errOut, "prompt2site publish: %s (código de salida 2).\n", msg)
+		fmt.Fprintf(c.errOut, "click2site publish: %s (código de salida 2).\n", msg)
 		return ExitNeedConfirm
 	}
 
@@ -261,7 +261,7 @@ func (c *ctx) cmdPublish(args []string) int {
 
 	client, err := c.ensureDaemon()
 	if err != nil {
-		return c.publishFail(opts.jsonStream, "daemon", "daemon_error", "prompt2site publish: %v", err)
+		return c.publishFail(opts.jsonStream, "daemon", "daemon_error", "click2site publish: %v", err)
 	}
 	if opts.jsonStream {
 		c.emitStream("daemon", "ok", "Demonio local activo", nil, nil)
@@ -283,7 +283,7 @@ func (c *ctx) cmdPublish(args []string) int {
 	}
 	var resp publishResp
 	if _, err := client.do(http.MethodPost, "/publish", req, &resp); err != nil {
-		return c.publishFail(opts.jsonStream, "publish", "daemon_error", "prompt2site publish: %v", err)
+		return c.publishFail(opts.jsonStream, "publish", "daemon_error", "click2site publish: %v", err)
 	}
 
 	if opts.jsonStream {
@@ -336,7 +336,7 @@ func (c *ctx) cmdPublish(args []string) int {
 			return ExitError
 		}
 		fmt.Fprintf(c.out, "Local: %s\n", resp.LocalURL)
-		fmt.Fprintf(c.errOut, "prompt2site publish: %s\n", msg)
+		fmt.Fprintf(c.errOut, "click2site publish: %s\n", msg)
 		return ExitError
 	}
 
@@ -377,7 +377,7 @@ func (c *ctx) cmdPublish(args []string) int {
 				})
 				return ExitError
 			}
-			fmt.Fprintf(c.errOut, "prompt2site publish: %s\n", msg)
+			fmt.Fprintf(c.errOut, "click2site publish: %s\n", msg)
 			return ExitError
 		}
 	}
@@ -561,7 +561,7 @@ func (c *ctx) printSecrets(se *release.SecretsError) {
 		})
 		return
 	}
-	fmt.Fprintf(c.errOut, "prompt2site publish: el escáner de secretos bloqueó la publicación (%d hallazgos):\n", len(se.Findings))
+	fmt.Fprintf(c.errOut, "click2site publish: el escáner de secretos bloqueó la publicación (%d hallazgos):\n", len(se.Findings))
 	for _, f := range se.Findings {
 		if f.Line > 0 {
 			fmt.Fprintf(c.errOut, "  - %s:%d (%s): %s\n", f.File, f.Line, f.Pattern, f.Snippet)
@@ -648,7 +648,7 @@ func (c *ctx) printPublishSummary(sum release.Summary, opts publishOpts, modes [
 		fmt.Fprintln(c.out, "Sugerencia: para incluir archivos que superan el límite, usá --max-file-size <bytes>.")
 	}
 	if sum.ReleaseID != "" {
-		fmt.Fprintf(c.out, "Para confirmar esta revisión exacta: prompt2site publish %s --name %s --yes --release %s\n", folder, sum.Site, sum.ReleaseID)
+		fmt.Fprintf(c.out, "Para confirmar esta revisión exacta: click2site publish %s --name %s --yes --release %s\n", folder, sum.Site, sum.ReleaseID)
 	}
 }
 

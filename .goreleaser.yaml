@@ -1,16 +1,16 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
 version: 2
 
-project_name: prompt2site
+project_name: click2site
 
 before:
   hooks:
     - go mod tidy
 
 builds:
-  - id: prompt2site
+  - id: click2site
     main: ./cmd/prompt2site
-    binary: prompt2site
+    binary: click2site
     env:
       - CGO_ENABLED=0
     goos:
@@ -23,10 +23,10 @@ builds:
     ldflags:
       - -s -w -X prompt2site/internal/cli.Version={{.Version}} -X prompt2site/internal/daemon.Version={{.Version}}
 
-  - id: prompt2site-ui
+  - id: click2site-ui
     dir: ui
     main: ./cmd/prompt2site-ui
-    binary: prompt2site-ui
+    binary: click2site-ui
     env:
       - CGO_ENABLED=0
     goos:
@@ -38,10 +38,10 @@ builds:
     ldflags:
       - -s -w -X prompt2site-ui/app.Version={{.Version}}
 
-  - id: prompt2site-ui-windows
+  - id: click2site-ui-windows
     dir: ui
     main: ./cmd/prompt2site-ui
-    binary: prompt2site-ui
+    binary: click2site-ui
     env:
       - CGO_ENABLED=0
     goos:
@@ -55,7 +55,7 @@ builds:
 archives:
   - id: cli
     builds:
-      - prompt2site
+      - click2site
     format: tar.gz
     format_overrides:
       - goos: windows
@@ -76,9 +76,9 @@ archives:
 
   - id: desktop-app
     builds:
-      - prompt2site
-      - prompt2site-ui
-      - prompt2site-ui-windows
+      - click2site
+      - click2site-ui
+      - click2site-ui-windows
     format: tar.gz
     format_overrides:
       - goos: windows

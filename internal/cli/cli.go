@@ -62,7 +62,7 @@ func RunWithContext(runCtx context.Context, args []string, stdin io.Reader, stdo
 
 	if len(rest) == 0 {
 		if c.json {
-			return c.fail("invalid_args", "prompt2site: falta el subcomando")
+			return c.fail("invalid_args", "click2site: falta el subcomando")
 		}
 		usage(stderr)
 		return ExitError
@@ -123,9 +123,9 @@ func RunWithContext(runCtx context.Context, args []string, stdin io.Reader, stdo
 		return ExitOK
 	default:
 		if c.json {
-			return c.fail("unknown_command", "prompt2site: comando desconocido %q", cmd)
+			return c.fail("unknown_command", "click2site: comando desconocido %q", cmd)
 		}
-		fmt.Fprintf(stderr, "prompt2site: comando desconocido %q\n", cmd)
+		fmt.Fprintf(stderr, "click2site: comando desconocido %q\n", cmd)
 		usage(stderr)
 		return ExitError
 	}
@@ -156,7 +156,7 @@ func (c *ctx) parseFlags(fs *flag.FlagSet, args []string) (bool, int) {
 			return false, ExitOK
 		}
 		if c.json {
-			return false, c.fail("invalid_args", "prompt2site %s: %v", fs.Name(), err)
+			return false, c.fail("invalid_args", "click2site %s: %v", fs.Name(), err)
 		}
 		return false, ExitError
 	}

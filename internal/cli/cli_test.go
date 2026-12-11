@@ -580,7 +580,7 @@ func TestPublishNeverEnablesAutostartAndStatusReportsIt(t *testing.T) {
 	// Con autostart activo: debe informar cómo desactivarlo.
 	fake.enabled = true
 	code, out, _ = runCLI(t, stateDir, "status")
-	if code != ExitOK || !strings.Contains(out, "Inicio automático: activo") || !strings.Contains(out, "prompt2site autostart off") {
+	if code != ExitOK || !strings.Contains(out, "Inicio automático: activo") || !strings.Contains(out, "click2site autostart off") {
 		t.Fatalf("status (on) = %d: %q", code, out)
 	}
 	code, out, _ = runCLI(t, stateDir, "status", "--json")
