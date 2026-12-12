@@ -7,9 +7,9 @@ import (
 	"os"
 	"strings"
 
-	"prompt2site/internal/cloudflare"
-	"prompt2site/internal/secrets"
-	"prompt2site/internal/state"
+	"click2site/internal/cloudflare"
+	"click2site/internal/secrets"
+	"click2site/internal/state"
 )
 
 // cmdConnections implementa `click2site connections list|save|delete|consent-file` (CS-1, CS-2, CS-3).

@@ -31,7 +31,8 @@ func TestUINeverImportsEngineInternal(t *testing.T) {
 		}
 		for _, imp := range f.Imports {
 			path := strings.Trim(imp.Path.Value, `"`)
-			if strings.HasPrefix(path, "prompt2site/internal/") || path == "prompt2site/internal" {
+			if strings.HasPrefix(path, "click2site/internal/") || path == "click2site/internal" ||
+				strings.HasPrefix(path, "prompt2site/internal/") || path == "prompt2site/internal" {
 				t.Errorf("%s importa %q del motor, violando BA-3", p, path)
 			}
 		}
@@ -45,7 +46,7 @@ func TestUINeverImportsEngineInternal(t *testing.T) {
 func TestCallDaemonLoopbackWithToken(t *testing.T) {
 	const tok = "test-daemon-token-123"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Prompt2site-Token") != tok {
+		if r.Header.Get("X-Click2Site-Token") != tok {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}

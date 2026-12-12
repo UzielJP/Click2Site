@@ -13,12 +13,12 @@ import (
 	"strings"
 	"time"
 
-	"prompt2site/internal/inspect"
-	"prompt2site/internal/release"
-	"prompt2site/internal/scaffold"
-	"prompt2site/internal/server"
-	"prompt2site/internal/state"
-	"prompt2site/internal/templates"
+	"click2site/internal/inspect"
+	"click2site/internal/release"
+	"click2site/internal/scaffold"
+	"click2site/internal/server"
+	"click2site/internal/state"
+	"click2site/internal/templates"
 )
 
 func toolDefinitions() []ToolDefinition {
@@ -115,6 +115,75 @@ func toolDefinitions() []ToolDefinition {
 			},
 		},
 		{
+			Name:        "preview_site",
+			Description: "Inicia o detiene una vista previa local estrictamente en 127.0.0.1 sin abrir túnel ni publicar nada a internet (AG-1, R1).",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"path": map[string]any{
+						"type":        "string",
+						"description": "Ruta absoluta a la carpeta del proyecto (o a su subcarpeta site/)",
+					},
+					"stop": map[string]any{
+						"type":        "boolean",
+						"description": "true = detener la vista previa indicada en previewId",
+					},
+					"previewId": map[string]any{
+						"type":        "string",
+						"description": "ID de vista previa devuelto al iniciar (solo si stop=true)",
+					},
+				},
+			},
+		},
+		{
+			Name:        "update_site",
+			Description: "Actualiza un sitio ya publicado sin cortar el túnel ni cambiar la URL. Con confirm=false sincroniza y prepara una release congelada aparte y devuelve releaseId. Con confirm=true exige ese releaseId para activar exactamente esa revisión (AG-1).",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"name": map[string]any{
+						"type":        "string",
+						"description": "Nombre del sitio ya publicado a actualizar",
+					},
+					"confirm": map[string]any{
+						"type":        "boolean",
+						"description": "true = activar la release preparada (requiere releaseId); false = solo preparar resumen sin tocar lo publicado",
+					},
+					"releaseId": map[string]any{
+						"type":        "string",
+						"description": "ID de release devuelto por confirm=false (obligatorio cuando confirm=true)",
+					},
+					"allowPublicDb": map[string]any{
+						"type":        "boolean",
+						"description": "Confirmación aparte obligatoria cuando hay archivos SQLite",
+					},
+				},
+				"required": []string{"name"},
+			},
+		},
+		{
+			Name:        "rollback_site",
+			Description: "Revierte un sitio publicado a una release archivada conservando el túnel y la URL. Con confirm=false lista las releases disponibles; con confirm=true exige el releaseId exacto a restaurar (AG-1, EX-2).",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"name": map[string]any{
+						"type":        "string",
+						"description": "Nombre del sitio a revertir",
+					},
+					"releaseId": map[string]any{
+						"type":        "string",
+						"description": "ID de la release archivada (r-...) devuelta por confirm=false (obligatorio cuando confirm=true)",
+					},
+					"confirm": map[string]any{
+						"type":        "boolean",
+						"description": "true = activar la release indicada (requiere releaseId); false = solo listar versiones disponibles",
+					},
+				},
+				"required": []string{"name"},
+			},
+		},
+		{
 			Name:        "stop_site",
 			Description: "Detiene y despublica un sitio.",
 			InputSchema: map[string]any{
@@ -159,6 +228,28 @@ type PublishSiteParams struct {
 type StopSiteParams struct {
 	Name string `json:"name,omitempty"`
 	All  bool   `json:"all,omitempty"`
+}
+
+// PreviewSiteParams representa los argumentos de preview_site (AG-1).
+type PreviewSiteParams struct {
+	Path      string `json:"path,omitempty"`
+	Stop      bool   `json:"stop,omitempty"`
+	PreviewID string `json:"previewId,omitempty"`
+}
+
+// UpdateSiteParams representa los argumentos de update_site (AG-1).
+type UpdateSiteParams struct {
+	Name          string `json:"name"`
+	Confirm       bool   `json:"confirm,omitempty"`
+	ReleaseID     string `json:"releaseId,omitempty"`
+	AllowPublicDB bool   `json:"allowPublicDb,omitempty"`
+}
+
+// RollbackSiteParams representa los argumentos de rollback_site (AG-1).
+type RollbackSiteParams struct {
+	Name      string `json:"name"`
+	ReleaseID string `json:"releaseId,omitempty"`
+	Confirm   bool   `json:"confirm,omitempty"`
 }
 
 func (s *Server) callTool(_ context.Context, params CallToolParams) (*CallToolResult, *RPCError) {
@@ -232,6 +323,46 @@ func (s *Server) callTool(_ context.Context, params CallToolParams) (*CallToolRe
 
 	case "site_status":
 		out, err := s.handleSiteStatus()
+		if err != nil {
+			return toolErrorResult(err), nil
+		}
+		return toolJSONResult(out), nil
+
+	case "preview_site":
+		var args PreviewSiteParams
+		if err := parseArgs(params.Arguments, &args); err != nil {
+			return nil, &RPCError{Code: ErrCodeInvalidParams, Message: "parámetros inválidos en preview_site"}
+		}
+		if args.Stop {
+			if strings.TrimSpace(args.PreviewID) == "" {
+				return nil, &RPCError{Code: ErrCodeInvalidParams, Message: "preview_site con stop=true requiere 'previewId'"}
+			}
+		} else if strings.TrimSpace(args.Path) == "" {
+			return nil, &RPCError{Code: ErrCodeInvalidParams, Message: "preview_site requiere 'path' (o stop=true con previewId)"}
+		}
+		out, err := s.handlePreviewSite(args)
+		if err != nil {
+			return toolErrorResult(err), nil
+		}
+		return toolJSONResult(out), nil
+
+	case "update_site":
+		var args UpdateSiteParams
+		if err := parseArgs(params.Arguments, &args); err != nil || strings.TrimSpace(args.Name) == "" {
+			return nil, &RPCError{Code: ErrCodeInvalidParams, Message: "update_site requiere el parámetro 'name'"}
+		}
+		out, err := s.handleUpdateSite(args)
+		if err != nil {
+			return toolErrorResult(err), nil
+		}
+		return toolJSONResult(out), nil
+
+	case "rollback_site":
+		var args RollbackSiteParams
+		if err := parseArgs(params.Arguments, &args); err != nil || strings.TrimSpace(args.Name) == "" {
+			return nil, &RPCError{Code: ErrCodeInvalidParams, Message: "rollback_site requiere el parámetro 'name'"}
+		}
+		out, err := s.handleRollbackSite(args)
 		if err != nil {
 			return toolErrorResult(err), nil
 		}
@@ -376,6 +507,183 @@ func (s *Server) handleSiteStatus() (any, error) {
 	return st, nil
 }
 
+func (s *Server) handlePreviewSite(args PreviewSiteParams) (any, error) {
+	if s.PreviewFunc != nil {
+		return s.PreviewFunc(args)
+	}
+	if args.Stop {
+		var resp map[string]any
+		if err := callDaemonAPI(http.MethodPost, "/preview/stop", map[string]any{"previewId": args.PreviewID}, &resp); err != nil {
+			return nil, err
+		}
+		return resp, nil
+	}
+	abs, err := filepath.Abs(args.Path)
+	if err != nil {
+		return nil, err
+	}
+	var resp map[string]any
+	if err := callDaemonAPI(http.MethodPost, "/preview", map[string]any{"folder": abs}, &resp); err != nil {
+		return nil, err
+	}
+	resp["localOnly"] = true
+	return resp, nil
+}
+
+func (s *Server) handleUpdateSite(args UpdateSiteParams) (any, error) {
+	st, err := state.Load()
+	if err != nil {
+		return nil, err
+	}
+	siteCfg, ok := st.Get(args.Name)
+	if !ok {
+		return nil, fmt.Errorf("sitio %q no encontrado en state.json", args.Name)
+	}
+	releasesDir, err := state.ReleasesDir(args.Name)
+	if err != nil {
+		return nil, err
+	}
+	if err := state.Ensure(filepath.Dir(releasesDir)); err != nil {
+		return nil, err
+	}
+	store := &release.Store{Dir: releasesDir}
+
+	if !args.Confirm {
+		siteDir := siteCfg.SiteDir
+		if siteDir == "" && siteCfg.Folder != "" {
+			siteDir = filepath.Join(siteCfg.Folder, "site")
+		}
+		if siteCfg.Folder != "" {
+			if _, statErr := os.Stat(filepath.Join(siteDir, "content.json")); statErr == nil {
+				if _, err := scaffold.Sync(scaffold.SyncOptions{
+					SourceDir:   siteCfg.Folder,
+					MaxFileSize: siteCfg.MaxFileSize,
+				}); err != nil {
+					return nil, fmt.Errorf("sincronizando %s: %w", siteCfg.Name, err)
+				}
+			}
+		}
+		sum, err := store.Prepare(siteDir, release.Options{MaxFileSize: siteCfg.MaxFileSize})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"requiresConfirmation": true,
+			"updated":              false,
+			"site":                 siteCfg.Name,
+			"releaseId":            sum.ReleaseID,
+			"files":                sum.Files,
+			"bytes":                sum.Bytes,
+			"fileList":             sum.FileList,
+			"excluded":             sum.Excluded,
+			"warnings":             sum.Warnings,
+			"publicUrl":            siteCfg.PublicURL,
+			"message":              "Actualización preparada sin modificar el sitio publicado. Pedí confirmación explícita al usuario y volvé a llamar a update_site con confirm=true y este releaseId (la confirmación final depende del cliente MCP).",
+		}, nil
+	}
+
+	// AG-1: toda acción que cambie algo publicado exige releaseId de la revisión previa.
+	if strings.TrimSpace(args.ReleaseID) == "" {
+		return nil, fmt.Errorf("update_site con confirm=true exige el parámetro 'releaseId' obtenido de una revisión previa (confirm=false)")
+	}
+	prep, err := store.LoadPrepared(args.ReleaseID)
+	if err != nil {
+		return nil, err
+	}
+	siteDir := siteCfg.SiteDir
+	if siteDir == "" && siteCfg.Folder != "" {
+		siteDir = filepath.Join(siteCfg.Folder, "site")
+	}
+	if hasSQLiteInFiles(siteDir, prep.FileList) && !args.AllowPublicDB {
+		return map[string]any{
+			"requiresConfirmation":       true,
+			"requiresSqliteConfirmation": true,
+			"updated":                    false,
+			"releaseId":                  args.ReleaseID,
+			"message":                    "Esta actualización incluye una base SQLite completa que quedará pública; confirmá con allowPublicDb=true.",
+		}, nil
+	}
+
+	if s.UpdateFunc != nil {
+		return s.UpdateFunc(args)
+	}
+	req := map[string]any{
+		"name":      siteCfg.Name,
+		"folder":    siteCfg.Folder,
+		"siteDir":   siteDir,
+		"releaseId": args.ReleaseID,
+		"mode":      siteCfg.Mode,
+		"port":      siteCfg.Port,
+		"publicURL": siteCfg.PublicURL,
+		"modes":     siteCfg.Modes,
+	}
+	var resp map[string]any
+	if err := callDaemonAPI(http.MethodPost, "/publish", req, &resp); err != nil {
+		return nil, err
+	}
+	resp["updated"] = true
+	resp["publicUrl"] = siteCfg.PublicURL
+	return resp, nil
+}
+
+func (s *Server) handleRollbackSite(args RollbackSiteParams) (any, error) {
+	releasesDir, err := state.ReleasesDir(args.Name)
+	if err != nil {
+		return nil, err
+	}
+	store := &release.Store{Dir: releasesDir}
+	releases, err := store.ListReleases()
+	if err != nil {
+		return nil, err
+	}
+
+	if !args.Confirm {
+		suggested := ""
+		for _, r := range releases {
+			if !r.Active {
+				suggested = r.ID
+				break
+			}
+		}
+		return map[string]any{
+			"requiresConfirmation": true,
+			"rolledBack":           false,
+			"site":                 args.Name,
+			"releases":             releases,
+			"suggestedReleaseId":   suggested,
+			"message":              "Mostrá las versiones disponibles al usuario y pedí confirmación explícita antes de volver a llamar a rollback_site con confirm=true y el releaseId elegido (la confirmación final depende del cliente MCP).",
+		}, nil
+	}
+
+	// AG-1: toda acción que cambie algo publicado exige releaseId de la revisión previa.
+	if strings.TrimSpace(args.ReleaseID) == "" {
+		return nil, fmt.Errorf("rollback_site con confirm=true exige el parámetro 'releaseId' obtenido de la revisión previa (confirm=false)")
+	}
+	found := false
+	for _, r := range releases {
+		if r.ID == args.ReleaseID {
+			found = true
+			break
+		}
+	}
+	if !found && s.RollbackFunc == nil {
+		return nil, fmt.Errorf("la release archivada %q no existe para el sitio %q", args.ReleaseID, args.Name)
+	}
+
+	if s.RollbackFunc != nil {
+		return s.RollbackFunc(args)
+	}
+	var resp map[string]any
+	if err := callDaemonAPI(http.MethodPost, "/rollback", map[string]any{
+		"name":      args.Name,
+		"releaseId": args.ReleaseID,
+	}, &resp); err != nil {
+		return nil, err
+	}
+	resp["rolledBack"] = true
+	return resp, nil
+}
+
 func (s *Server) handleStopSite(args StopSiteParams) (any, error) {
 	if s.StopFunc != nil {
 		return s.StopFunc(args)
@@ -429,7 +737,7 @@ func callDaemonOnce(method, path string, reqBody, respBody any) error {
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "daemon.json"))
 	if err != nil {
-		return fmt.Errorf("el demonio de prompt2site no está activo (%w)", err)
+		return fmt.Errorf("el demonio de Click2Site no está activo (%w)", err)
 	}
 	var info struct {
 		Port  int    `json:"port"`
@@ -452,7 +760,7 @@ func callDaemonOnce(method, path string, reqBody, respBody any) error {
 	if err != nil {
 		return err
 	}
-	hr.Header.Set("X-Prompt2site-Token", info.Token)
+	hr.Header.Set("X-Click2Site-Token", info.Token)
 	if reqBody != nil {
 		hr.Header.Set("Content-Type", "application/json")
 	}

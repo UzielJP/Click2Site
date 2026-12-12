@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"prompt2site/internal/server"
+	"click2site/internal/server"
 )
 
 // BootstrapOptions configura la preparación transparente e idempotente de un VPS
@@ -107,11 +107,13 @@ func RenderBootstrapScript(opts BootstrapOptions) (string, error) {
 	return b.String(), nil
 }
 
-// SiteCaddyConfig describe la configuración Caddy de un sitio individual (VP-5).
+// SiteCaddyConfig describe la configuración Caddy de un sitio individual (VP-5, PV-2).
 type SiteCaddyConfig struct {
-	SiteName   string
-	Domain     string
-	SiteConfig server.SiteConfig
+	SiteName      string
+	Domain        string
+	SiteConfig    server.SiteConfig
+	BasicAuthUser string // default "click2site" si BasicAuthHash != ""
+	BasicAuthHash string // hash bcrypt ($2a$/$2b$) generado localmente antes de subir
 }
 
 // RenderSiteCaddyfile genera un archivo /etc/caddy/sites-enabled/<site>.caddy
@@ -124,6 +126,20 @@ func RenderSiteCaddyfile(cfg SiteCaddyConfig) (string, error) {
 	domain, err := ValidateDomain(cfg.Domain)
 	if err != nil {
 		return "", err
+	}
+
+	if cfg.BasicAuthHash != "" {
+		authUser := strings.TrimSpace(cfg.BasicAuthUser)
+		if authUser == "" {
+			authUser = "click2site"
+		}
+		if err := ValidateBasicAuthUser(authUser); err != nil {
+			return "", err
+		}
+		if err := ValidateBcryptHash(cfg.BasicAuthHash); err != nil {
+			return "", err
+		}
+		cfg.BasicAuthUser = authUser
 	}
 
 	keys := make([]string, 0, len(cfg.SiteConfig.Headers))
@@ -142,6 +158,13 @@ func RenderSiteCaddyfile(cfg SiteCaddyConfig) (string, error) {
 	b.WriteString(domain + " {\n")
 	b.WriteString("\troot * " + rootDir + "\n")
 	b.WriteString("\tencode zstd gzip\n\n")
+
+	if cfg.BasicAuthHash != "" {
+		b.WriteString("\t# Protección básica con contraseña (PV-2 / R13)\n")
+		b.WriteString("\tbasic_auth {\n")
+		b.WriteString("\t\t" + cfg.BasicAuthUser + " " + cfg.BasicAuthHash + "\n")
+		b.WriteString("\t}\n\n")
+	}
 
 	// Tipo MIME explícito para WebAssembly.
 	b.WriteString("\t@wasm path *.wasm\n")

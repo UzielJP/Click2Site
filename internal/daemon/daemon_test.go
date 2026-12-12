@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"prompt2site/internal/secrets"
-	"prompt2site/internal/state"
-	"prompt2site/internal/tunnel"
+	"click2site/internal/secrets"
+	"click2site/internal/state"
+	"click2site/internal/tunnel"
 )
 
 // fakeTunnel emite la URL y queda vivo hasta que se cancele el contexto.

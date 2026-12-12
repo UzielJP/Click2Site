@@ -46,7 +46,7 @@ func TestInitializeAndPing(t *testing.T) {
 		t.Fatalf("initialize devolvió error: %+v", resps[0].Error)
 	}
 	raw, _ := json.Marshal(resps[0].Result)
-	if !strings.Contains(string(raw), `"name":"prompt2site"`) || !strings.Contains(string(raw), `"capabilities"`) {
+	if !strings.Contains(string(raw), `"name":"click2site"`) || !strings.Contains(string(raw), `"capabilities"`) {
 		t.Errorf("respuesta de initialize inesperada: %s", string(raw))
 	}
 	if resps[1].Error != nil {
@@ -54,7 +54,7 @@ func TestInitializeAndPing(t *testing.T) {
 	}
 }
 
-func TestToolsListReturnsSixTools(t *testing.T) {
+func TestToolsListReturnsNineTools(t *testing.T) {
 	resps := runSession(t, `{"jsonrpc":"2.0","id":10,"method":"tools/list"}`)
 	if len(resps) != 1 || resps[0].Error != nil {
 		t.Fatalf("tools/list falló: %+v", resps)
@@ -66,8 +66,8 @@ func TestToolsListReturnsSixTools(t *testing.T) {
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		t.Fatal(err)
 	}
-	if len(parsed.Tools) != 6 {
-		t.Fatalf("len(Tools) = %d, esperaba 6", len(parsed.Tools))
+	if len(parsed.Tools) != 9 {
+		t.Fatalf("len(Tools) = %d, esperaba 9", len(parsed.Tools))
 	}
 }
 

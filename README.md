@@ -72,6 +72,25 @@ sha256sum Click2Site-app_linux_amd64.tar.gz
 | **`named`** | Permanent custom domain (`https://app.yourdomain.com`) | Free Cloudflare account + your domain | Personal sites from your PC | PC must stay powered on; tunnel token stored in OS keychain. |
 | **`ssh`** *(optional fallback)* | Temporary (`*.lhr.life`) | Native `ssh` client | Automatic fallback (opt-out with `--fallback none`) | Traffic passes through `localhost.run`; URL rotates. |
 | **`vps`** | Permanent custom domain with automatic HTTPS (`Caddy`) | Your own Ubuntu/Debian LTS VPS | 24/7 production hosting | You own and maintain the VPS; zero billing/cloud lock-in. |
+| **`netlify`** | Permanent (`*.netlify.app` or custom domain) | Free Netlify account + PAT in OS keychain | 24/7 static hosting without a VPS | **Third-party servers (R11):** subject to Netlify terms/quotas; PAT grants broad account access; password protection is Pro/Enterprise only. |
+| **`vercel`** | Permanent (`*.vercel.app` or custom domain) | Vercel account + Team-scoped token | 24/7 static hosting without a VPS | **Third-party servers (R11):** **Hobby free plan is strictly personal, non-commercial use**; password protection requires paid Pro add-on or Enterprise. |
+| **`cloudflare-workers`** *(alias `cloudflare-pages`)* | Permanent (`*.workers.dev` or custom domain) | Free Cloudflare account + scoped API Token (`Workers Scripts: Edit`) | 24/7 static hosting alongside Cloudflare DNS | **Third-party servers (R11):** uses Cloudflare Workers Static Assets (recommended successor to Pages direct upload); Global API Key is rejected; password protection requires external Cloudflare Zero Trust Access. |
+
+---
+
+## 🔐 Basic Password Protection by Mode (PV-3 / R13)
+
+> **Important (R13):** Password protection is always labeled **basic protection**, never strong security — anyone who has the shared password can forward it. Click2Site **never simulates** password protection on third-party hosting providers that restrict it to paid plans: trying to publish with a password on an unsupported mode **blocks the publish** instead of exposing the site unprotected.
+
+| Mode / Provider | Basic password protection? | Details |
+|---|---|---|
+| **`quick`** *(Temporary link)* | **Yes** *(basic protection)* | Enforced by your local server before serving any bytes (salted PBKDF2-SHA256 hash, per-IP rate limiting, `HttpOnly` session cookie). Works with zero-downtime updates and rollback. |
+| **`named`** *(Custom domain tunnel)* | **Yes** *(basic protection)* | Enforced by your local server before serving any content. |
+| **`ssh`** *(SSH fallback)* | **Yes** *(basic protection)* | Enforced by your local server before exposing content through the tunnel. |
+| **`vps`** *(VPS + Caddy)* | **Yes** *(basic protection)* | Translated into Caddy `basic_auth` with a locally generated `$2a$` bcrypt hash and validated with `caddy validate` before reload (automatic rollback on error). |
+| **`netlify`** | **No** *(blocked if password set)* | Netlify password protection requires a paid Pro/Enterprise plan. Click2Site does not simulate it. |
+| **`vercel`** | **No** *(blocked if password set)* | Vercel password protection requires a paid Pro add-on or Enterprise (not available on Hobby). Click2Site does not simulate it. |
+| **`cloudflare-workers`** | **No** *(blocked if password set)* | Direct static uploads have no built-in shared password; configured separately via Cloudflare Zero Trust Access. Click2Site does not simulate it. |
 
 ---
 
@@ -93,7 +112,9 @@ sha256sum Click2Site-app_linux_amd64.tar.gz
 | `click2site templates [--json]` | List all 20 embedded templates from the engine. |
 | `click2site scaffold <folder> [--template T] [--update [--yes]] [--force]` | Generate or non-destructively update `<folder>/site/`. |
 | `click2site preview <folder> [--json]` | Serve an exact local preview on `127.0.0.1` (no tunnel). |
-| `click2site publish <folder> [--yes] [--release ID] [--json-stream]` | Prepare/scan release (exit 2 without `--yes`) and publish. |
+| `click2site publish <folder> [--mode quick\|named\|ssh\|netlify\|vercel\|cloudflare-workers] [--password-stdin\|--password-file F] [--yes] [--release ID]` | Prepare/scan release (exit 2 without `--yes`) with deterministic metadata and publish. |
+| `click2site rollback <site> [--release ID] [--yes] [--json]` | Roll back a site to an archived release while preserving the tunnel and URL. |
+| `click2site provider list\|guide\|connect\|oauth\|deploys\|rollback\|capabilities` | Guided static-hosting setup (or optional OAuth PKCE), deploys, rollback, and capability table. |
 | `click2site status [--json]` | Show active and stopped sites, cached health, and autostart state. |
 | `click2site logs <site> [--json]` | View secret-free site logs. |
 | `click2site start <site> [--json]` | Turn a previously published, stopped site back on without recreating it. |

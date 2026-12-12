@@ -304,19 +304,82 @@
                     </label>
                   </div>
 
-                  <!-- Tipo de enlace -->
+                  <!-- Tipo de enlace y hosting estático (Hito 9 · HE-2..HE-5) -->
                   <div class="link-type-block">
-                    <h3 data-i18n="step3.linkTypeTitle">¿Qué tipo de enlace querés?</h3>
-                    <div class="mode-grid" role="radiogroup" aria-label="Tipo de enlace">
+                    <h3 data-i18n="step3.linkTypeTitle">¿Dónde querés publicar tu sitio?</h3>
+                    <div class="mode-grid mode-grid-expanded" role="radiogroup" aria-label="Tipo de enlace o hosting">
                       <button type="button" class="mode-box selected" data-mode="quick" role="radio" aria-checked="true">
-                        <div class="title-with-tile"><span data-icon="link" data-size="26"></span><strong data-i18n="step3.quickTitle">Enlace temporal</strong></div>
+                        <div class="title-with-tile"><span data-icon="link" data-size="24"></span><strong data-i18n="step3.quickTitle">Enlace temporal</strong></div>
                         <span data-i18n="step3.quickDesc"></span>
                       </button>
                       <button type="button" class="mode-box" data-mode="named" role="radio" aria-checked="false">
-                        <div class="title-with-tile"><span data-icon="web" data-size="26"></span><strong data-i18n="step3.namedTitle">Enlace propio</strong></div>
+                        <div class="title-with-tile"><span data-icon="web" data-size="24"></span><strong data-i18n="step3.namedTitle">Enlace propio</strong></div>
                         <span data-i18n="step3.namedDesc"></span>
                       </button>
+                      <button type="button" class="mode-box" data-mode="netlify" role="radio" aria-checked="false">
+                        <div class="title-with-tile"><span data-icon="online" data-size="24"></span><strong>Netlify</strong></div>
+                        <span>Hosting estático en servidores de Netlify con URL estable.</span>
+                      </button>
+                      <button type="button" class="mode-box" data-mode="vercel" role="radio" aria-checked="false">
+                        <div class="title-with-tile"><span data-icon="online" data-size="24"></span><strong>Vercel</strong></div>
+                        <span>Hosting estático en Vercel (plan Hobby solo uso personal).</span>
+                      </button>
+                      <button type="button" class="mode-box" data-mode="cloudflare-workers" role="radio" aria-checked="false">
+                        <div class="title-with-tile"><span data-icon="online" data-size="24"></span><strong>Cloudflare Workers</strong></div>
+                        <span>Static Assets en Cloudflare con API Token acotado.</span>
+                      </button>
                     </div>
+                  </div>
+
+                  <!-- Aviso obligatorio R11 + conexión del proveedor externo -->
+                  <div id="provider-panel" class="aero-box hidden">
+                    <div id="provider-r11-notice" class="aero-callout-blue" style="margin:0 0 8px 0"></div>
+                    <div id="provider-terms-notice" class="muted-note" style="margin-bottom:8px"></div>
+                    <div class="row-between" style="gap:8px;flex-wrap:wrap">
+                      <span id="provider-conn-status" class="muted-note">Comprobando conexión...</span>
+                      <button id="btn-step3-connect-provider" class="pill-btn blue sm" type="button">Conectar proveedor...</button>
+                    </div>
+                    <div id="vercel-team-wrap" class="hidden" style="margin-top:8px">
+                      <label class="aero-field">
+                        <span>Team ID de Vercel (opcional, si tu token está acotado a un equipo)</span>
+                        <input id="vercel-team-input" type="text" placeholder="team_...">
+                      </label>
+                    </div>
+                    <div id="provider-switch-box" class="aero-callout-yellow hidden" style="margin-top:8px">
+                      <div id="provider-switch-msg"></div>
+                      <label class="aero-check" style="margin-top:6px">
+                        <input id="provider-switch-check" type="checkbox">
+                        <span>Confirmo cambiar de proveedor sabiendo que la URL cambia y el contenido anterior sigue publicado hasta retirarlo</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <!-- Protección básica con contraseña (Hito 10 · PV-1 y PV-3 / R13) -->
+                  <div id="password-panel" class="aero-box">
+                    <div class="row-between" style="gap:8px;flex-wrap:wrap">
+                      <strong>Protección básica con contraseña</strong>
+                      <span id="pw-cap-badge" class="style-rec-tag">Disponible</span>
+                    </div>
+                    <p id="pw-cap-note" class="muted-note" style="margin:4px 0 8px">
+                      Esta función ofrece <strong>protección básica</strong> (no seguridad fuerte). Quien tenga la contraseña puede reenviarla.
+                    </p>
+                    <label id="pw-enable-label" class="aero-check">
+                      <input id="pw-enable-check" type="checkbox">
+                      <span>Pedir contraseña antes de mostrar el sitio</span>
+                    </label>
+                    <div id="pw-input-wrap" class="hidden" style="margin-top:8px">
+                      <label class="aero-field">
+                        <span>Contraseña del sitio (mínimo 4 caracteres; solo se guarda un hash)</span>
+                        <input id="publish-password-input" type="password" autocomplete="new-password" placeholder="Escribí una contraseña compartida">
+                      </label>
+                    </div>
+                    <div id="pw-blocked-notice" class="aero-callout-yellow hidden" style="margin-top:8px"></div>
+                    <details class="tweaks-details" style="margin-top:8px">
+                      <summary>¿Dónde funciona la protección básica con contraseña? (tabla por modo)</summary>
+                      <div id="capabilities-table-wrap" class="tweaks-body">
+                        <p class="muted-note">Cargando tabla de modos...</p>
+                      </div>
+                    </details>
                   </div>
 
                   <!-- Opciones avanzadas de Enlace Propio -->
@@ -478,7 +541,8 @@
               <div class="aero-box">
                 <strong data-i18n="sites.moreTitle">Más cosas</strong>
                 <div class="more-links">
-                  <button type="button" class="tool-chip" data-tool="connections"><span data-icon="lock" data-size="20"></span>Conexiones</button>
+                  <button type="button" class="tool-chip" data-tool="connections"><span data-icon="lock" data-size="20"></span>Conexiones y hosting</button>
+                  <button type="button" class="tool-chip" data-tool="fallback"><span data-icon="link" data-size="20"></span>Respaldo</button>
                   <button type="button" class="tool-chip" data-tool="vps"><span data-icon="server" data-size="20"></span>Servidores (VPS)</button>
                   <button type="button" class="tool-chip" data-tool="dns"><span data-icon="web" data-size="20"></span>Dominio y DNS</button>
                   <button type="button" class="tool-chip" data-tool="updates"><span data-icon="online" data-size="20"></span>Actualizaciones</button>

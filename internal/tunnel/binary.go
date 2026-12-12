@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"prompt2site/internal/state"
+	"click2site/internal/state"
 )
 
 // ReleasesAPIURL es la API de releases de cloudflared (variable para tests).

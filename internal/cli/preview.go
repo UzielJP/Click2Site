@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"prompt2site/internal/release"
-	"prompt2site/internal/scaffold"
-	"prompt2site/internal/server"
+	"click2site/internal/release"
+	"click2site/internal/scaffold"
+	"click2site/internal/server"
 )
 
 // cmdPreview implementa `click2site preview <carpeta> [--max-file-size N] [--allow-secrets] [--json]` (MC-3).

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"prompt2site/internal/state"
+	"click2site/internal/state"
 )
 
 func TestStoreCRUDWithMockBackend(t *testing.T) {

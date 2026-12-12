@@ -1993,3 +1993,55 @@ body.editor-open .aero-body {
   .editor-workspace { grid-template-columns: 1fr; }
   .ed-review-grid { grid-template-columns: 1fr; }
 }
+
+/* Fase 2: Hosting estático (HE-1..HE-6), Protección básica (PV-1/PV-3) y Metadatos (MD-1) */
+.mode-grid-expanded {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 8px;
+}
+.cap-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+.cap-table th, .cap-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid #d5e4f2;
+  text-align: left;
+  vertical-align: top;
+}
+.cap-table th {
+  background: #edf6ff;
+  color: #10375c;
+  font-weight: 700;
+}
+.cap-ok { color: #166534; font-weight: 700; }
+.cap-no { color: #9a3412; font-weight: 700; }
+.md-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.md-chip {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eef6ff;
+  border: 1px solid #c3dcf2;
+  color: #16446b;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+.site-lock-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: #eaf5ff;
+  border: 1px solid #9dc9ea;
+  color: #0f4c81;
+}

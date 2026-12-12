@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"prompt2site/skills"
+	"click2site/skills"
 )
 
 // InstallResult resume los archivos creados o actualizados por install-skill.
@@ -39,7 +39,7 @@ func (c *ctx) cmdInstallSkill(args []string) int {
 		return ExitOK
 	}
 
-	fmt.Fprintln(c.out, "Skills `prompt2site-publish` y `prompt2site-make-page` instaladas correctamente:")
+	fmt.Fprintln(c.out, "Skills `click2site-publish` y `click2site-make-page` instaladas correctamente:")
 	for _, p := range res.InstalledPaths {
 		fmt.Fprintf(c.out, "  ✓ %s\n", p)
 	}
@@ -146,8 +146,8 @@ func installAllSkillsInBase(skillsBaseDir string) ([]string, error) {
 		name string
 		data []byte
 	}{
-		{"prompt2site-publish", skills.PublishSkill},
-		{"prompt2site-make-page", skills.MakePageSkill},
+		{"click2site-publish", skills.PublishSkill},
+		{"click2site-make-page", skills.MakePageSkill},
 	}
 	var out []string
 	for _, it := range items {

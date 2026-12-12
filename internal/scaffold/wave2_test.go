@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"prompt2site/internal/release"
-	"prompt2site/internal/templates"
+	"click2site/internal/release"
+	"click2site/internal/templates"
 )
 
 // TestWave2TemplatesScaffoldSecurityAndZeroFalsePositives valida PL-9 a PL-12:

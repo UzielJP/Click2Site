@@ -9,7 +9,7 @@ before:
 
 builds:
   - id: click2site
-    main: ./cmd/prompt2site
+    main: ./cmd/click2site
     binary: click2site
     env:
       - CGO_ENABLED=0
@@ -21,11 +21,26 @@ builds:
       - amd64
       - arm64
     ldflags:
-      - -s -w -X prompt2site/internal/cli.Version={{.Version}} -X prompt2site/internal/daemon.Version={{.Version}}
+      - -s -w -X click2site/internal/cli.Version={{.Version}} -X click2site/internal/daemon.Version={{.Version}}
+
+  - id: prompt2site-legacy
+    main: ./cmd/prompt2site
+    binary: prompt2site
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X click2site/internal/cli.Version={{.Version}} -X click2site/internal/daemon.Version={{.Version}}
 
   - id: click2site-ui
     dir: ui
-    main: ./cmd/prompt2site-ui
+    main: ./cmd/click2site-ui
     binary: click2site-ui
     env:
       - CGO_ENABLED=0
@@ -36,11 +51,11 @@ builds:
       - amd64
       - arm64
     ldflags:
-      - -s -w -X prompt2site-ui/app.Version={{.Version}}
+      - -s -w -X click2site-ui/app.Version={{.Version}}
 
   - id: click2site-ui-windows
     dir: ui
-    main: ./cmd/prompt2site-ui
+    main: ./cmd/click2site-ui
     binary: click2site-ui
     env:
       - CGO_ENABLED=0
@@ -50,12 +65,13 @@ builds:
       - amd64
       - arm64
     ldflags:
-      - -s -w -H=windowsgui -X prompt2site-ui/app.Version={{.Version}}
+      - -s -w -H=windowsgui -X click2site-ui/app.Version={{.Version}}
 
 archives:
   - id: cli
     builds:
       - click2site
+      - prompt2site-legacy
     format: tar.gz
     format_overrides:
       - goos: windows
@@ -70,13 +86,14 @@ archives:
       - SECURITY.md
       - README.md
       - README.es.md
-      - skills/prompt2site-publish/SKILL.md
-      - skills/prompt2site-make-page/SKILL.md
+      - skills/click2site-publish/SKILL.md
+      - skills/click2site-make-page/SKILL.md
       - docs/NAMED-TUNNEL.md
 
   - id: desktop-app
     builds:
       - click2site
+      - prompt2site-legacy
       - click2site-ui
       - click2site-ui-windows
     format: tar.gz

@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"prompt2site/internal/secrets"
-	"prompt2site/internal/server"
+	"click2site/internal/secrets"
+	"click2site/internal/server"
 )
 
 type fakeRunner struct {

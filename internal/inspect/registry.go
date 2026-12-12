@@ -198,6 +198,7 @@ func buildDefaultAssetItems(items []Item, subdir string) []ContentItem {
 			Extra: map[string]any{
 				"size":      it.Size,
 				"extension": it.Extension,
+				"modTime":   it.ModTime,
 			},
 		})
 	}

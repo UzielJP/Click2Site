@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"prompt2site/internal/server"
+	"click2site/internal/server"
 )
 
 // makeSource crea una carpeta site/ de prueba con archivos permitidos y

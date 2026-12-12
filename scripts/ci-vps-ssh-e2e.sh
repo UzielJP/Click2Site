@@ -13,11 +13,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-export PROMPT2SITE_DIR="$TMP_STATE"
-go build -o "$TMP_STATE/prompt2site" ./cmd/prompt2site
+export CLICK2SITE_DIR="$TMP_STATE"
+go build -o "$TMP_STATE/click2site" ./cmd/click2site
 
-"$TMP_STATE/prompt2site" vps add --name ci-vps --host 127.0.0.1 --port 22222 --user deploy
-PUB_KEY="$("$TMP_STATE/prompt2site" vps keygen --server ci-vps --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["key"]["publicKey"])')"
+"$TMP_STATE/click2site" vps add --name ci-vps --host 127.0.0.1 --port 22222 --user deploy
+PUB_KEY="$("$TMP_STATE/click2site" vps keygen --server ci-vps --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["key"]["publicKey"])')"
 
 docker run -d --name "$CONTAINER" -p 127.0.0.1:22222:22 debian:bookworm-slim bash -lc "
   apt-get update -qq && apt-get install -y -qq openssh-server sudo tar curl python3 >/dev/null
@@ -52,19 +52,21 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 
-"$TMP_STATE/prompt2site" vps trust --server ci-vps --yes
-"$TMP_STATE/prompt2site" vps test --server ci-vps
+"$TMP_STATE/click2site" vps trust --server ci-vps --yes
+"$TMP_STATE/click2site" vps test --server ci-vps
 
 mkdir -p "$TMP_SITE/site"
 echo "<h1>v1</h1>" > "$TMP_SITE/site/index.html"
-"$TMP_STATE/prompt2site" vps deploy "$TMP_SITE" --server ci-vps --site demo --domain demo.example.com --yes
+"$TMP_STATE/click2site" vps deploy "$TMP_SITE" --server ci-vps --site demo --domain demo.example.com --yes
 
 sleep 1
 echo "<h1>v2</h1>" > "$TMP_SITE/site/index.html"
-"$TMP_STATE/prompt2site" vps deploy "$TMP_SITE" --server ci-vps --site demo --domain demo.example.com --yes
+printf 'clave-ci-pv2\n' | "$TMP_STATE/click2site" vps deploy "$TMP_SITE" --server ci-vps --site demo --domain demo.example.com --password-stdin --yes
+docker exec "$CONTAINER" grep -q 'basic_auth' /etc/caddy/sites-enabled/demo.caddy
+docker exec "$CONTAINER" grep -q '\$2a\$' /etc/caddy/sites-enabled/demo.caddy
 
-PREV_REL="$("$TMP_STATE/prompt2site" vps releases --server ci-vps --site demo --json | python3 -c 'import json,sys; rs=json.load(sys.stdin)["releases"]; print([r["id"] for r in rs if not r["active"]][0])')"
-"$TMP_STATE/prompt2site" vps rollback --server ci-vps --site demo --release "$PREV_REL" --yes
-"$TMP_STATE/prompt2site" vps remove --server ci-vps --site demo --confirm-name demo
-"$TMP_STATE/prompt2site" vps audit --json | grep -q '"rollback"'
+PREV_REL="$("$TMP_STATE/click2site" vps releases --server ci-vps --site demo --json | python3 -c 'import json,sys; rs=json.load(sys.stdin)["releases"]; print([r["id"] for r in rs if not r["active"]][0])')"
+"$TMP_STATE/click2site" vps rollback --server ci-vps --site demo --release "$PREV_REL" --yes
+"$TMP_STATE/click2site" vps remove --server ci-vps --site demo --confirm-name demo
+"$TMP_STATE/click2site" vps audit --json | grep -q '"rollback"'
 echo "VPS SSH E2E OK"

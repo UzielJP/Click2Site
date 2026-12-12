@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"prompt2site-ui/bridge"
+	"click2site-ui/bridge"
 )
 
 func TestLoopbackSecurityPersonalFoldersAndManualUpdates(t *testing.T) {
@@ -188,10 +188,21 @@ func TestDaemonStatusHumanBytesAndPublishProgress(t *testing.T) {
 		}
 	}
 
-	args, _ := buildPublishArgs(uiPublishReq{Folder: "/tmp/demo", MaxFileSize: "512MiB"}, true)
+	args, _, cleanup := buildPublishArgs(uiPublishReq{Folder: "/tmp/demo", MaxFileSize: "512MiB"}, true)
+	defer cleanup()
 	joined := strings.Join(args, " ")
 	if !strings.Contains(joined, "--max-file-size 536870912") {
 		t.Fatalf("buildPublishArgs no convirtió 512MiB a bytes: %v", args)
+	}
+
+	// PV-1 / R4: la contraseña nunca va en los argumentos de CLI, solo por stdin.
+	pwArgs, pwStdin, pwCleanup := buildPublishArgs(uiPublishReq{Folder: "/tmp/demo", Mode: "quick", Password: "mi-clave-secreta"}, true)
+	defer pwCleanup()
+	if strings.Contains(strings.Join(pwArgs, " "), "mi-clave-secreta") {
+		t.Fatalf("la contraseña apareció en los argumentos CLI: %v", pwArgs)
+	}
+	if !strings.Contains(strings.Join(pwArgs, " "), "--password-stdin") || !strings.Contains(pwStdin, "mi-clave-secreta") {
+		t.Fatalf("esperaba --password-stdin con la contraseña en stdin: args=%v stdin=%q", pwArgs, pwStdin)
 	}
 
 	// 2. Estado de demonio sin daemon.json responde running:false sin arrancar nada.

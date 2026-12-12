@@ -7,8 +7,8 @@ import (
 	"regexp"
 	"strings"
 
-	"prompt2site/internal/inspect"
-	"prompt2site/internal/server"
+	"click2site/internal/inspect"
+	"click2site/internal/server"
 )
 
 // ValidationError describe un problema detectado en el directorio site/ generado.

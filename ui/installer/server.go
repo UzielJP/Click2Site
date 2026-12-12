@@ -16,7 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"prompt2site-ui/app"
+	"click2site-ui/app"
 )
 
 // WizardServer sirve el instalador visual de 5 pasos con barra lateral azul (PDF 1 págs. 2–7)

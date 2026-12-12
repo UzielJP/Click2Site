@@ -6,8 +6,8 @@ import (
 	"net/url"
 	"strings"
 
-	"prompt2site/internal/cloudflare"
-	"prompt2site/internal/secrets"
+	"click2site/internal/cloudflare"
+	"click2site/internal/secrets"
 )
 
 // cloudflareAPIBaseURL permite inyectar un servidor de pruebas en tests de CLI.

@@ -185,10 +185,27 @@ type GuideStep struct {
 
 // Guide contiene los pasos alineados con docs/NAMED-TUNNEL.md.
 type Guide struct {
-	DocRef  string        `json:"docRef"`
-	Warning string        `json:"warning"`
-	Mapping *PanelMapping `json:"mapping,omitempty"`
-	Steps   []GuideStep   `json:"steps"`
+	DocRef              string        `json:"docRef"`
+	Warning             string        `json:"warning"`
+	APITokenTemplateURL string        `json:"apiTokenTemplateUrl,omitempty"`
+	Mapping             *PanelMapping `json:"mapping,omitempty"`
+	Steps               []GuideStep   `json:"steps"`
+}
+
+// TunnelAPITokenTemplateURL genera una API Token Template URL oficial de
+// Cloudflare con los permisos mínimos precargados para crear túneles y registros
+// DNS desde Click2Site (argotunnel:edit + dns:edit) sin buscar menús a mano.
+func TunnelAPITokenTemplateURL() string {
+	perms, _ := json.Marshal([]map[string]string{
+		{"key": "argotunnel", "type": "edit"},
+		{"key": "dns", "type": "edit"},
+	})
+	q := url.Values{}
+	q.Set("permissionGroupKeys", string(perms))
+	q.Set("accountId", "*")
+	q.Set("zoneId", "all")
+	q.Set("name", "Click2Site-Tunnel-DNS")
+	return "https://dash.cloudflare.com/profile/api-tokens?" + q.Encode()
 }
 
 // TunnelGuide devuelve la guía paso a paso para obtener el token y configurar
@@ -207,9 +224,10 @@ func TunnelGuide(hostname string, port int) Guide {
 		hostDesc = mapping.Hostname
 	}
 	return Guide{
-		DocRef:  "docs/NAMED-TUNNEL.md",
-		Warning: "Nunca uses ni pegues tu Global API Key de Cloudflare. Usá únicamente el token específico del túnel generado en Cloudflare Zero Trust.",
-		Mapping: mapping,
+		DocRef:              "docs/NAMED-TUNNEL.md",
+		Warning:             "Nunca uses ni pegues tu Global API Key de Cloudflare. Usá únicamente el token específico del túnel generado en Cloudflare Zero Trust.",
+		APITokenTemplateURL: TunnelAPITokenTemplateURL(),
+		Mapping:             mapping,
 		Steps: []GuideStep{
 			{
 				Number: 1,
@@ -229,7 +247,7 @@ func TunnelGuide(hostname string, port int) Guide {
 			{
 				Number: 4,
 				Title:  "Guardar y publicar de forma segura",
-				Detail: "Entregá el token mediante --token-file o --token-stdin (o desde la app). prompt2site lo guarda en el llavero del sistema operativo y verifica la conexión al publicar.",
+				Detail: "Entregá el token mediante --token-file o --token-stdin (o desde la app). Click2Site lo guarda en el llavero del sistema operativo y verifica la conexión al publicar.",
 			},
 		},
 	}

@@ -2,7 +2,9 @@
   'use strict';
 
   var docs = [];
+  var searchEntries = {};
   var activeId = null;
+  var highlightIdx = -1;
   var query = '';
   var siteTitleText = 'Inicio';
 
@@ -13,26 +15,70 @@
   var viewer = document.getElementById('doc-viewer');
   var tocList = document.getElementById('doc-toc');
 
+  function formatShortDate(iso) {
+    if (!iso || typeof iso !== 'string') return '';
+    return iso.slice(0, 10);
+  }
+
+  function makeSnippet(text, q) {
+    if (!text || !q) return '';
+    var low = text.toLowerCase();
+    var pos = low.indexOf(q);
+    if (pos === -1) return '';
+    var start = Math.max(0, pos - 40);
+    var end = Math.min(text.length, pos + q.length + 70);
+    var snip = text.slice(start, end).trim();
+    if (start > 0) snip = '…' + snip;
+    if (end < text.length) snip = snip + '…';
+    return snip;
+  }
+
   function getFilteredDocs() {
-    var q = query.toLowerCase();
-    return docs.filter(function (d) {
-      return !q || (d.name && d.name.toLowerCase().indexOf(q) !== -1);
+    var q = query.trim().toLowerCase();
+    if (!q) {
+      return docs.map(function (d) { return { doc: d, snippet: '' }; });
+    }
+    var out = [];
+    docs.forEach(function (d) {
+      var idx = searchEntries[d.id] || searchEntries[d.entry] || null;
+      var titleMatch = d.name && d.name.toLowerCase().indexOf(q) !== -1;
+      var fileMatch = (idx && idx.filename && idx.filename.toLowerCase().indexOf(q) !== -1) ||
+        (d.entry && d.entry.toLowerCase().indexOf(q) !== -1);
+      var text = (idx && idx.text) ? idx.text : '';
+      var textMatch = text && text.toLowerCase().indexOf(q) !== -1;
+      if (titleMatch || fileMatch || textMatch) {
+        out.push({ doc: d, snippet: textMatch ? makeSnippet(text, q) : '' });
+      }
     });
+    return out;
   }
 
   function renderSidebar() {
     var filtered = getFilteredDocs();
     if (filtered.length === 0) {
-      docList.innerHTML = '<div class="sh-empty">Sin documentos</div>';
+      docList.innerHTML = '<div class="sh-empty">Sin coincidencias</div>';
+      highlightIdx = -1;
       return;
     }
+    if (highlightIdx >= filtered.length) highlightIdx = filtered.length - 1;
 
-    docList.innerHTML = filtered.map(function (d) {
+    docList.innerHTML = filtered.map(function (row, idx) {
+      var d = row.doc;
       var isActive = d.id === activeId ? ' active' : '';
+      var isKeySel = idx === highlightIdx ? ' kb-focus' : '';
       var ext = (d.extra && d.extra.extension) ? d.extra.extension : '';
-      return '<button type="button" class="dc-nav-item' + isActive + '" data-id="' + Prompt2siteUtils.escapeHtml(d.id) + '">' +
-        '<span>' + Prompt2siteUtils.escapeHtml(d.name) + '</span>' +
-        '<small>' + Prompt2siteUtils.escapeHtml(ext) + '</small>' +
+      var size = (d.extra && d.extra.size) ? Prompt2siteUtils.formatBytes(d.extra.size) : '';
+      var date = formatShortDate(d.extra && d.extra.modTime);
+      var metaParts = [ext, size, date].filter(Boolean).join(' · ');
+      var snipHtml = row.snippet
+        ? '<span class="dc-nav-snippet">' + Prompt2siteUtils.escapeHtml(row.snippet) + '</span>'
+        : '';
+      return '<button type="button" class="dc-nav-item' + isActive + isKeySel + '" data-id="' + Prompt2siteUtils.escapeHtml(d.id) + '" data-idx="' + idx + '">' +
+        '<span class="dc-nav-main">' +
+          '<span class="dc-nav-label">' + Prompt2siteUtils.escapeHtml(d.name) + '</span>' +
+          (metaParts ? '<small class="dc-nav-meta">' + Prompt2siteUtils.escapeHtml(metaParts) + '</small>' : '') +
+          snipHtml +
+        '</span>' +
       '</button>';
     }).join('');
 
@@ -135,8 +181,13 @@
     var type = doc.type || '';
     var safeUrl = Prompt2siteUtils.escapeHtml(doc.entry);
     var safeName = Prompt2siteUtils.escapeHtml(doc.name);
+    var metaBits = [];
+    if (doc.type) metaBits.push(doc.type.toUpperCase());
+    if (doc.extra && doc.extra.size) metaBits.push(Prompt2siteUtils.formatBytes(doc.extra.size));
+    if (doc.extra && doc.extra.modTime) metaBits.push(formatShortDate(doc.extra.modTime));
+    var metaTag = metaBits.length ? ' <small class="dc-crumb-meta">(' + Prompt2siteUtils.escapeHtml(metaBits.join(' · ')) + ')</small>' : '';
     var crumb = '<div class="dc-breadcrumb">' +
-      '<span>' + Prompt2siteUtils.escapeHtml(siteTitleText) + ' › ' + safeName + '</span>' +
+      '<span>' + Prompt2siteUtils.escapeHtml(siteTitleText) + ' › ' + safeName + metaTag + '</span>' +
       '<a href="' + safeUrl + '" download class="aero-btn" style="padding:0.24rem 0.75rem;font-size:0.8rem">Descargar</a>' +
     '</div>';
 
@@ -184,13 +235,76 @@
 
   searchInput.addEventListener('input', function () {
     query = searchInput.value || '';
+    highlightIdx = query.trim() ? 0 : -1;
     renderSidebar();
+    if (query.trim() && window.innerWidth <= 920) {
+      sidebar.classList.add('open');
+    }
   });
+
+  searchInput.addEventListener('keydown', function (ev) {
+    var filtered = getFilteredDocs();
+    if (ev.key === 'ArrowDown') {
+      ev.preventDefault();
+      if (filtered.length > 0) {
+        highlightIdx = (highlightIdx + 1) % filtered.length;
+        renderSidebar();
+      }
+    } else if (ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      if (filtered.length > 0) {
+        highlightIdx = (highlightIdx - 1 + filtered.length) % filtered.length;
+        renderSidebar();
+      }
+    } else if (ev.key === 'Enter') {
+      if (filtered.length > 0) {
+        ev.preventDefault();
+        var pick = highlightIdx >= 0 && highlightIdx < filtered.length ? filtered[highlightIdx] : filtered[0];
+        selectDoc(pick.doc.id);
+        sidebar.classList.remove('open');
+      }
+    } else if (ev.key === 'Escape') {
+      searchInput.value = '';
+      query = '';
+      highlightIdx = -1;
+      renderSidebar();
+      searchInput.blur();
+    }
+  });
+
+  document.addEventListener('keydown', function (ev) {
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
+      ev.preventDefault();
+      searchInput.focus();
+      searchInput.select();
+      return;
+    }
+    if (ev.key === '/' && !(ev.target && /INPUT|TEXTAREA|SELECT/.test(ev.target.tagName))) {
+      ev.preventDefault();
+      searchInput.focus();
+    }
+  });
+
+  function loadSearchIndex() {
+    return fetch('./search-index.json').then(function (r) {
+      if (!r.ok) return null;
+      return r.json();
+    }).then(function (idx) {
+      if (idx && Array.isArray(idx.entries)) {
+        idx.entries.forEach(function (e) {
+          if (e.id) searchEntries[e.id] = e;
+          if (e.path) searchEntries[e.path] = e;
+        });
+        if (query.trim()) renderSidebar();
+      }
+    }).catch(function () {});
+  }
 
   Prompt2siteUtils.loadContent().then(function (data) {
     if (data.title) siteTitleText = data.title;
     docs = Array.isArray(data.items) ? data.items : [];
     renderSidebar();
+    loadSearchIndex();
     if (docs.length > 0) {
       selectDoc(docs[0].id);
     }

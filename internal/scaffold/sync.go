@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"prompt2site/internal/inspect"
+	"click2site/internal/inspect"
 )
 
 // SyncOptions configura la sincronización segura de archivos y content.json en site/.
@@ -217,6 +217,10 @@ func Sync(opts SyncOptions) (*SyncResult, error) {
 	contentBytes = append(contentBytes, '\n')
 	if err := os.WriteFile(contentPath, contentBytes, 0o644); err != nil {
 		return nil, fmt.Errorf("scaffold: escribiendo content.json: %w", err)
+	}
+
+	if _, err := writeSearchIndex(outDir, &merged); err != nil {
+		return nil, fmt.Errorf("scaffold: actualizando search-index.json: %w", err)
 	}
 
 	valErrs, err := Validate(outDir)

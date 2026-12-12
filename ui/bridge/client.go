@@ -47,7 +47,7 @@ func (c *Client) RunCLIWithStdin(ctx context.Context, stdin string, args ...stri
 	cmd := exec.CommandContext(ctx, bin, fullArgs...)
 	hideWindow(cmd)
 	if c.StateDir != "" {
-		cmd.Env = append(os.Environ(), "PROMPT2SITE_DIR="+c.StateDir)
+		cmd.Env = append(os.Environ(), "CLICK2SITE_DIR="+c.StateDir, "PROMPT2SITE_DIR="+c.StateDir)
 	}
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
@@ -81,7 +81,7 @@ func (c *Client) RunCLIStreamWithStdin(ctx context.Context, stdin string, onEven
 	cmd := exec.CommandContext(ctx, bin, args...)
 	hideWindow(cmd)
 	if c.StateDir != "" {
-		cmd.Env = append(os.Environ(), "PROMPT2SITE_DIR="+c.StateDir)
+		cmd.Env = append(os.Environ(), "CLICK2SITE_DIR="+c.StateDir, "PROMPT2SITE_DIR="+c.StateDir)
 	}
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
@@ -320,6 +320,7 @@ func (c *Client) CallDaemon(ctx context.Context, method, path string, reqBody, r
 	if err != nil {
 		return 0, err
 	}
+	req.Header.Set("X-Click2Site-Token", info.Token)
 	req.Header.Set("X-Prompt2site-Token", info.Token)
 	if reqBody != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -376,6 +377,9 @@ func (c *Client) loadDaemonInfo() (*DaemonInfo, error) {
 }
 
 func defaultStateDir() (string, error) {
+	if d := os.Getenv("CLICK2SITE_DIR"); d != "" {
+		return d, nil
+	}
 	if d := os.Getenv("PROMPT2SITE_DIR"); d != "" {
 		return d, nil
 	}
@@ -384,11 +388,11 @@ func defaultStateDir() (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return filepath.Join(base, "prompt2site"), nil
+		return filepath.Join(base, "click2site"), nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".prompt2site"), nil
+	return filepath.Join(home, ".click2site"), nil
 }

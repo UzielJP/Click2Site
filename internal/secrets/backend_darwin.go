@@ -12,8 +12,9 @@ import (
 )
 
 const (
-	darwinService   = "prompt2site"
-	darwinB64Prefix = "p2s-b64:"
+	darwinService       = "click2site"
+	legacyDarwinService = "prompt2site"
+	darwinB64Prefix     = "p2s-b64:"
 )
 
 var darwinAcctRe = regexp.MustCompile(`"acct"<blob>="([^"]+)"`)
@@ -49,7 +50,18 @@ func (darwinBackend) Set(name, value string) error {
 }
 
 func (darwinBackend) Get(name string) (string, error) {
-	cmd := exec.Command("security", "find-generic-password", "-s", darwinService, "-a", name, "-w")
+	val, err := getDarwinService(darwinService, name)
+	if err == nil {
+		return val, nil
+	}
+	if err == ErrNotFound {
+		return getDarwinService(legacyDarwinService, name)
+	}
+	return "", err
+}
+
+func getDarwinService(service, name string) (string, error) {
+	cmd := exec.Command("security", "find-generic-password", "-s", service, "-a", name, "-w")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -66,7 +78,19 @@ func (darwinBackend) Get(name string) (string, error) {
 }
 
 func (darwinBackend) Delete(name string) error {
-	cmd := exec.Command("security", "delete-generic-password", "-s", darwinService, "-a", name)
+	errNew := deleteDarwinService(darwinService, name)
+	errOld := deleteDarwinService(legacyDarwinService, name)
+	if errNew == nil || errOld == nil {
+		return nil
+	}
+	if errNew != ErrNotFound {
+		return errNew
+	}
+	return errOld
+}
+
+func deleteDarwinService(service, name string) error {
+	cmd := exec.Command("security", "delete-generic-password", "-s", service, "-a", name)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
@@ -87,7 +111,7 @@ func (darwinBackend) List() ([]string, error) {
 	seen := map[string]bool{}
 	blocks := strings.Split(stdout.String(), "keychain:")
 	for _, b := range blocks {
-		if !strings.Contains(b, `"svce"<blob>="`+darwinService+`"`) {
+		if !strings.Contains(b, `"svce"<blob>="`+darwinService+`"`) && !strings.Contains(b, `"svce"<blob>="`+legacyDarwinService+`"`) {
 			continue
 		}
 		if m := darwinAcctRe.FindStringSubmatch(b); len(m) == 2 && !seen[m[1]] {

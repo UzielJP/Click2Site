@@ -8,7 +8,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"prompt2site/internal/daemon"
+	"click2site/internal/daemon"
 )
 
 // cmdDaemon implementa `click2site daemon` (uso interno: proceso de larga

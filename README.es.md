@@ -72,6 +72,25 @@ sha256sum Click2Site-app_linux_amd64.tar.gz
 | **`named`** | Permanente con tu propio dominio (`https://app.tudominio.com`) | Cuenta gratuita de Cloudflare + dominio | Sitios personales desde tu PC | La PC debe quedar encendida; token guardado en el llavero del SO. |
 | **`ssh`** *(respaldo opcional)* | Temporal (`*.lhr.life`) | Cliente `ssh` nativo | Respaldo automático (desactivable con `--fallback none`) | El tráfico pasa por `localhost.run`; la URL puede rotar. |
 | **`vps`** | Permanente con dominio propio y HTTPS automático (`Caddy`) | Tu propio VPS Ubuntu/Debian LTS | Sitios 24/7 sin dejar tu PC encendida | Vos contratás y administrás tu VPS; el proyecto no toca facturación. |
+| **`netlify`** | Permanente (`*.netlify.app` o tu dominio en Netlify) | Cuenta gratuita de Netlify + PAT en llavero | Publicar 24/7 sin terminal ni servidor propio | **Servidor de terceros (R11):** sujeto a términos/cuotas de Netlify; el PAT da acceso amplio a tu cuenta; contraseña solo en plan Pro/Enterprise. |
+| **`vercel`** | Permanente (`*.vercel.app` o tu dominio en Vercel) | Cuenta de Vercel + token acotable a Team | Sitios estáticos 24/7 sin servidor propio | **Servidor de terceros (R11):** el plan gratuito **Hobby es estrictamente personal y NO comercial**; contraseña solo en Pro (pago) o Enterprise. |
+| **`cloudflare-workers`** *(alias `cloudflare-pages`)* | Permanente (`*.workers.dev` o tu dominio en Cloudflare) | Cuenta gratuita de Cloudflare + API Token (`Workers Scripts: Edit`) | Estáticos 24/7 en la misma cuenta que tu dominio | **Servidor de terceros (R11):** usa Workers Static Assets (producto vigente de Cloudflare); nunca acepta Global API Key; sin contraseña compartida nativa (requiere Zero Trust Access aparte). |
+
+---
+
+## 🔐 Protección básica con contraseña por modo (PV-3 / R13)
+
+> **Importante (R13):** la contraseña ofrece **protección básica**, nunca seguridad fuerte. Quien tenga la contraseña puede reenviarla. Click2Site **no simula** contraseñas en proveedores que no la incluyen en el plan gratuito: si intentás publicar con contraseña en un modo sin soporte, **la publicación se bloquea** en lugar de publicar sin protección.
+
+| Modo / Proveedor | ¿Soporta contraseña básica? | Cómo funciona / Motivo |
+|---|---|---|
+| **`quick`** *(Enlace temporal)* | **Sí** *(protección básica)* | El servidor local pide contraseña antes de servir nada (hash salado PBKDF2-SHA256, límite de intentos por IP y cookie `HttpOnly`). Funciona con actualización sin caída y rollback. |
+| **`named`** *(Enlace propio)* | **Sí** *(protección básica)* | Igual que `quick`: verificación en tu servidor local antes de entregar cualquier archivo. |
+| **`ssh`** *(Respaldo SSH)* | **Sí** *(protección básica)* | Verificación en tu servidor local antes de exponer contenido por el túnel. |
+| **`vps`** *(VPS + Caddy)* | **Sí** *(protección básica)* | Se traduce a `basic_auth` de Caddy con hash bcrypt (`$2a$`) generado localmente antes de subir y validado con `caddy validate`. |
+| **`netlify`** | **No** *(bloqueado si pedís contraseña)* | En Netlify la protección con contraseña requiere plan de pago (Pro/Enterprise). Click2Site no la simula. |
+| **`vercel`** | **No** *(bloqueado si pedís contraseña)* | En Vercel requiere plan Pro + complemento de pago o Enterprise (no disponible en Hobby). Click2Site no la simula. |
+| **`cloudflare-workers`** | **No** *(bloqueado si pedís contraseña)* | La subida estática directa no incluye contraseña compartida; se configura aparte en Cloudflare Zero Trust Access. Click2Site no la simula. |
 
 ---
 
@@ -93,7 +112,9 @@ sha256sum Click2Site-app_linux_amd64.tar.gz
 | `click2site templates [--json]` | Lista las 20 plantillas disponibles en el motor. |
 | `click2site scaffold <carpeta> [--template T] [--update [--yes]] [--force]` | Genera o actualiza `<carpeta>/site/` sin perder cambios editados. |
 | `click2site preview <carpeta> [--json]` | Vista previa local exacta en `127.0.0.1` sin abrir túnel. |
-| `click2site publish <carpeta> [--yes] [--release ID] [--json-stream]` | Prepara y escanea la release (código 2 sin `--yes`) y publica. |
+| `click2site publish <carpeta> [--mode quick\|named\|ssh\|netlify\|vercel\|cloudflare-workers] [--password-stdin\|--password-file F] [--yes] [--release ID]` | Prepara y escanea la release (código 2 sin `--yes`) con metadatos deterministas y publica. |
+| `click2site rollback <sitio> [--release ID] [--yes] [--json]` | Vuelve a una versión local archivada conservando exactamente la misma URL sin reiniciar el túnel. |
+| `click2site provider list\|guide\|connect\|oauth\|deploys\|rollback\|capabilities` | Gestiona conexiones guiadas (o OAuth PKCE opcional), despliegues y rollback en Netlify, Vercel y Cloudflare Workers. |
 | `click2site status [--json]` | Estado de sitios activos/apagados, salud en caché y arranque automático. |
 | `click2site logs <sitio> [--json]` | Últimos eventos de un sitio (sin secretos). |
 | `click2site start <sitio> [--json]` | Vuelve a encender un sitio ya creado y apagado sin republicarlo de cero. |

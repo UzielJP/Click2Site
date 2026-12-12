@@ -19,10 +19,13 @@ const defaultMaxConns = 128
 
 // Options configura el servidor estático.
 type Options struct {
-	Root       string     // directorio de la release a servir
-	Addr       string     // solo loopback, formato host:puerto
-	SiteConfig SiteConfig // .prompt2site.json ya parseado (cero si no existe)
-	MaxConns   int        // 0 => defaultMaxConns
+	Root            string        // directorio de la release a servir
+	Addr            string        // solo loopback, formato host:puerto
+	SiteConfig      SiteConfig    // .prompt2site.json ya parseado (cero si no existe)
+	MaxConns        int           // 0 => defaultMaxConns
+	PasswordHash    string        // PV-1: hash PBKDF2-SHA256 salado opcional (vacío = público)
+	AuthMaxAttempts int           // 0 => defaultMaxAuthRetries (8)
+	AuthWindow      time.Duration // 0 => defaultAuthWindow (5m)
 
 	ReadHeaderTimeout time.Duration // 0 => 5 s
 	ReadTimeout       time.Duration // 0 => 10 s
@@ -32,13 +35,14 @@ type Options struct {
 
 // Server sirve una release estática solo en loopback.
 type Server struct {
-	opts     Options
-	mu       sync.RWMutex
-	root     string // raíz absoluta con symlinks resueltos
-	handler  http.Handler
-	http     *http.Server
-	ln       net.Listener
-	maxConns int
+	opts         Options
+	mu           sync.RWMutex
+	root         string // raíz absoluta con symlinks resueltos
+	passwordHash string // PV-1: solo hash salado, nunca texto plano
+	handler      http.Handler
+	http         *http.Server
+	ln           net.Listener
+	maxConns     int
 }
 
 // New valida las opciones y prepara el handler.
@@ -67,8 +71,8 @@ func New(opts Options) (*Server, error) {
 		maxConns = defaultMaxConns
 	}
 
-	s := &Server{opts: opts, root: root, maxConns: maxConns}
-	s.handler = &staticHandler{s: s}
+	s := &Server{opts: opts, root: root, passwordHash: opts.PasswordHash, maxConns: maxConns}
+	s.handler = newAuthGate(s, &staticHandler{s: s})
 	s.http = &http.Server{
 		Handler:           s.handler,
 		ReadHeaderTimeout: pick(opts.ReadHeaderTimeout, 5*time.Second),
@@ -112,6 +116,20 @@ func (s *Server) currentRoot() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.root
+}
+
+// SetPasswordHash actualiza atómicamente el hash de protección básica sin
+// reiniciar el servidor ni el túnel (PV-1 + MS-3 + EX-2).
+func (s *Server) SetPasswordHash(hash string) {
+	s.mu.Lock()
+	s.passwordHash = hash
+	s.mu.Unlock()
+}
+
+func (s *Server) currentPasswordHash() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.passwordHash
 }
 
 func pick(v, def time.Duration) time.Duration {

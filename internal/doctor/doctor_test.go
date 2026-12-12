@@ -9,7 +9,7 @@ import (
 	"os/exec"
 	"testing"
 
-	"prompt2site/internal/tunnel"
+	"click2site/internal/tunnel"
 )
 
 func TestRunChecks(t *testing.T) {

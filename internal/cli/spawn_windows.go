@@ -30,7 +30,7 @@ func startDetachedWithLog(exe, logPath string, args ...string) error {
 		return nil
 	}
 
-	if os.Getenv("PROMPT2SITE_DIR") == "" && os.Getenv("PROMPT2SITE_FAKE_CLOUDFLARED") == "" {
+	if os.Getenv("CLICK2SITE_DIR") == "" && os.Getenv("PROMPT2SITE_DIR") == "" && os.Getenv("PROMPT2SITE_FAKE_CLOUDFLARED") == "" {
 		if err := startViaWMI(exe, args...); err == nil {
 			return nil
 		}

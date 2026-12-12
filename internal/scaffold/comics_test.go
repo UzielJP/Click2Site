@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"prompt2site/internal/inspect"
+	"click2site/internal/inspect"
 )
 
 func createTestCBZ(t *testing.T, dst string, entries map[string]string) {

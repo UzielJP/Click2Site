@@ -1,6 +1,6 @@
-# Servidor MCP de `prompt2site`
+# Servidor MCP de `Click2Site` (`click2site`)
 
-`prompt2site` incluye un servidor **Model Context Protocol (MCP)** nativo en el subcomando `prompt2site mcp-serve`. Habla JSON-RPC 2.0 sobre `stdin`/`stdout` (transporte `stdio`) usando únicamente la biblioteca estándar de Go.
+`Click2Site` incluye un servidor **Model Context Protocol (MCP)** nativo en el subcomando `click2site mcp-serve`. Habla JSON-RPC 2.0 sobre `stdin`/`stdout` (transporte `stdio`) usando únicamente la biblioteca estándar de Go y se comunica con el demonio local estrictamente en `127.0.0.1` (R1 — nunca abre APIs de red externas).
 
 ---
 
@@ -15,8 +15,8 @@
 ```json
 {
   "mcpServers": {
-    "prompt2site": {
-      "command": "prompt2site",
+    "click2site": {
+      "command": "click2site",
       "args": ["mcp-serve"]
     }
   }
@@ -28,8 +28,8 @@
 ```json
 {
   "mcpServers": {
-    "prompt2site": {
-      "command": "prompt2site",
+    "click2site": {
+      "command": "click2site",
       "args": ["mcp-serve"]
     }
   }
@@ -38,37 +38,39 @@
 
 ### Antigravity / Claude Code / Gemini CLI
 
-Agregá el servidor stdio con el comando `prompt2site` y el argumento `mcp-serve` en la sección `mcpServers` de tu configuración de agente.
+Agregá el servidor stdio con el comando `click2site` y el argumento `mcp-serve` en la sección `mcpServers` de tu configuración de agente.
 
 ---
 
-## 2. Tools expuestas
+## 2. Tools expuestas (9 herramientas)
 
 | Tool | Parámetros | Descripción |
 |---|---|---|
-| `inspect_directory` | `path` *(string, req)* | Inspecciona una carpeta, clasifica archivos, sugiere el template ideal y devuelve un borrador de `content.json`. |
-| `list_templates` | *(ninguno)* | Lista los 5 templates embebidos (`docs`, `file-gallery`, `landing`, `photo-wall`, `wasm-games`) con sus metadatos. |
-| `scaffold_site` | `path` *(string, req)*, `template` *(string, opc)*, `content` *(object, opc)*, `force` *(bool, opc)* | Genera `<carpeta>/site/` completo (HTML/CSS/JS, assets copiados, `content.json`, `.prompt2site.json`) y ejecuta la validación post-scaffold. |
-| `publish_site` | `path` *(string, req)*, `name` *(string, opc)*, `mode` *(`quick`\|`named`\|`ssh`, opc)*, `confirm` *(bool, opc)*, `releaseId` *(string, req con `confirm: true`)* | **Con `confirm: false` (u omitido):** ejecuta el escáner de secretos y prepara la release en un área aparte sin modificar `current/`, devolviendo `releaseId` y `fileList` con hashes SHA-256 (`requiresConfirmation: true`). **Con `confirm: true`:** exige el `releaseId` de la revisión previa, publica exactamente esa release en el demonio y devuelve `localUrl` y `publicUrl`. |
-| `site_status` | *(ninguno)* | Devuelve el estado en vivo de todos los sitios publicados en el demonio (`GET /status`). |
-| `stop_site` | `name` *(string, opc)*, `all` *(bool, opc)* | Detiene y despublica un sitio por nombre o todos los sitios (`all: true`). |
+| `inspect_directory` | `path` *(string, req)* | Inspecciona una carpeta, clasifica archivos con metadatos deterministas (tipo, tamaño, fecha), sugiere el template ideal y devuelve un borrador de `content.json`. |
+| `list_templates` | *(ninguno)* | Lista las 20 plantillas embebidas con sus metadatos. |
+| `scaffold_site` | `path` *(string, req)*, `template` *(string, opc)*, `content` *(object, opc)*, `force` *(bool, opc)* | Genera `<carpeta>/site/` completo (HTML/CSS/JS, assets, índice de búsqueda en `docs`/`file-gallery`, `content.json`, `.prompt2site.json`) y valida el resultado. |
+| `preview_site` | `path` *(string, opc)*, `stop` *(bool, opc)*, `previewId` *(string, opc)* | Inicia o detiene una vista previa local aislada estrictamente en `127.0.0.1` sin abrir túnel ni publicar nada a internet (AG-1, R1). |
+| `publish_site` | `path` *(string, req)*, `name` *(opc)*, `mode` *(`quick`\|`named`\|`ssh`, opc)*, `confirm` *(bool, opc)*, `releaseId` *(req con `confirm: true`)*, `allowPublicDb` *(bool, opc)* | **Con `confirm: false`:** escanea secretos y prepara una release congelada en `pending/` sin tocar lo publicado, devolviendo `releaseId` y `fileList` con hashes SHA-256. **Con `confirm: true`:** exige ese `releaseId` exacto para publicar. |
+| `update_site` | `name` *(string, req)*, `confirm` *(bool, opc)*, `releaseId` *(req con `confirm: true`)*, `allowPublicDb` *(bool, opc)* | **Con `confirm: false`:** sincroniza cambios nuevos y prepara una release congelada aparte devolviendo `releaseId` sin tocar el sitio en línea. **Con `confirm: true`:** exige ese `releaseId` y actualiza en caliente conservando túnel y URL (AG-1). |
+| `rollback_site` | `name` *(string, req)*, `confirm` *(bool, opc)*, `releaseId` *(req con `confirm: true`)* | **Con `confirm: false`:** lista las releases archivadas (`r-*`) con fecha, archivos y tamaño. **Con `confirm: true`:** exige el `releaseId` exacto y lo activa sin reiniciar el túnel (conserva la URL, AG-1 / EX-2). |
+| `site_status` | *(ninguno)* | Devuelve el estado en vivo de todos los sitios publicados en el demonio (`GET /status` en `127.0.0.1`). |
+| `stop_site` | `name` *(string, opc)*, `all` *(bool, opc)* | Detiene y apaga un sitio por nombre o todos los sitios (`all: true`). |
 
 ---
 
-## 3. Regla de seguridad: Confirmación humana obligatoria
+## 3. Regla de seguridad: `releaseId` obligatorio y rol del cliente MCP
 
-La tool `publish_site` respeta el principio innegociable de `prompt2site`: **nada se expone a internet sin aprobación explícita del usuario**.
+Toda acción mutante sobre contenido publicado (`publish_site`, `update_site` y `rollback_site`) exige un flujo en dos pasos:
 
-1. El agente llama primero a `publish_site` con `confirm: false`. Esto prepara la release aparte sin tocar el sitio en línea y devuelve un `releaseId` junto con los archivos y sus hashes SHA-256.
-2. Muestra al usuario la cantidad de archivos, el tamaño total, el modo de túnel y cualquier advertencia.
-3. Solo después de que el usuario confirme, el agente invoca `publish_site` con `confirm: true` y el `releaseId` exacto de la revisión (la confirmación humana final depende del cliente MCP).
+1. **Revisión previa (`confirm: false`):** el servidor prepara o lista la versión sin tocar el sitio activo y devuelve `requiresConfirmation: true` junto con el `releaseId` exacto (y archivos/hashes cuando corresponde).
+2. **Activación (`confirm: true` + `releaseId`):** el servidor rechaza cualquier intento con `confirm: true` sin el `releaseId` exacto de la revisión previa.
+3. **Responsabilidad del cliente MCP:** el servidor MCP valida el `releaseId` técnico y el escáner de secretos, pero **la confirmación humana final depende del cliente MCP** (configurá tu cliente para pedir aprobación antes de ejecutar tools con `confirm: true`).
+4. **Sin API de red nueva (R1):** el transporte es exclusivamente `stdio` y la API del demonio sigue escuchando solo en `127.0.0.1`.
 
 ---
 
 ## 4. Prueba rápida desde la terminal
 
-Podés verificar el servidor MCP manualmente enviando mensajes JSON-RPC 2.0 por `stdin`:
-
 ```bash
-echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"0.1"}}}' | prompt2site mcp-serve
+echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"0.1"}}}' | click2site mcp-serve
 ```

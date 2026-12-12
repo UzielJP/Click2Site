@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"prompt2site/internal/daemon"
-	"prompt2site/internal/state"
-	"prompt2site/internal/tunnel"
+	"click2site/internal/daemon"
+	"click2site/internal/state"
+	"click2site/internal/tunnel"
 )
 
 // daemonInfo replica el contenido de <estado>/daemon.json.
@@ -53,6 +53,7 @@ func (c *daemonClient) do(method, path string, req, resp any) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	hr.Header.Set("X-Click2Site-Token", c.token)
 	hr.Header.Set("X-Prompt2site-Token", c.token)
 	if req != nil {
 		hr.Header.Set("Content-Type", "application/json")

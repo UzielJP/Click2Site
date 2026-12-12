@@ -45,23 +45,29 @@ func psQuote(s string) string {
 func StopRunningInDir(dir string) {
 	cleanDir := filepath.Clean(dir)
 	stableBinDir := ""
+	legacyBinDir := ""
 	if cfgDir, err := os.UserConfigDir(); err == nil && cfgDir != "" {
-		stableBinDir = filepath.Join(cfgDir, "prompt2site", "bin")
+		stableBinDir = filepath.Join(cfgDir, "click2site", "bin")
+		legacyBinDir = filepath.Join(cfgDir, "prompt2site", "bin")
 	}
 	script := fmt.Sprintf(`$d1 = %s
 $d2 = %s
+$d3 = %s
 Get-Process -Name 'click2site-ui','prompt2site-ui' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Get-Process -Name 'click2site','prompt2site' -ErrorAction SilentlyContinue | Where-Object {
   $_.Path -and (
     $_.Path.StartsWith($d1, [System.StringComparison]::OrdinalIgnoreCase) -or
-    ($d2 -and $_.Path.StartsWith($d2, [System.StringComparison]::OrdinalIgnoreCase))
+    ($d2 -and $_.Path.StartsWith($d2, [System.StringComparison]::OrdinalIgnoreCase)) -or
+    ($d3 -and $_.Path.StartsWith($d3, [System.StringComparison]::OrdinalIgnoreCase))
   )
-} | Stop-Process -Force -ErrorAction SilentlyContinue`, psQuote(cleanDir), psQuote(stableBinDir))
+} | Stop-Process -Force -ErrorAction SilentlyContinue`, psQuote(cleanDir), psQuote(stableBinDir), psQuote(legacyBinDir))
 	_ = runHiddenPS(script)
 	time.Sleep(450 * time.Millisecond)
-	if stableBinDir != "" {
-		_ = os.Remove(filepath.Join(stableBinDir, "click2site.exe"))
-		_ = os.Remove(filepath.Join(stableBinDir, "prompt2site.exe"))
+	for _, bdir := range []string{stableBinDir, legacyBinDir} {
+		if bdir != "" {
+			_ = os.Remove(filepath.Join(bdir, "click2site.exe"))
+			_ = os.Remove(filepath.Join(bdir, "prompt2site.exe"))
+		}
 	}
 }
 
@@ -197,6 +203,7 @@ if ($cur -and ($cur -like "*$dir*")) {
 		if removeUserData {
 			cfgDir, err := os.UserConfigDir()
 			if err == nil && cfgDir != "" {
+				_ = os.RemoveAll(filepath.Join(cfgDir, "click2site"))
 				_ = os.RemoveAll(filepath.Join(cfgDir, "prompt2site"))
 			}
 		}

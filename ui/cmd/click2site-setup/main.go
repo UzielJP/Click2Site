@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"prompt2site-ui/app"
-	"prompt2site-ui/installer"
+	"click2site-ui/app"
+	"click2site-ui/installer"
 )
 
 // Version inyectable vía ldflags al empaquetar.

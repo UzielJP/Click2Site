@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"prompt2site/internal/server"
-	rootTemplates "prompt2site/templates"
+	"click2site/internal/server"
+	rootTemplates "click2site/templates"
 )
 
 // TemplateMeta modela los metadatos declarados en template.json.

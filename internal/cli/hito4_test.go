@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"prompt2site/internal/cloudflare"
+	"click2site/internal/cloudflare"
 )
 
 func makeSampleCFToken(t *testing.T) string {

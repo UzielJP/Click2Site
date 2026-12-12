@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"prompt2site/internal/autostart"
+	"click2site/internal/autostart"
 )
 
 // newAutostartManager permite inyectar un stub en tests.

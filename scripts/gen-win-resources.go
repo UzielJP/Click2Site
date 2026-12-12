@@ -24,9 +24,9 @@ type rgb struct{ r, g, b float64 }
 
 func main() {
 	appAssets := flag.String("app-assets", "ui/app/frontend", "carpeta para icon.ico e icon-256.png de la app")
-	setupDir := flag.String("setup-dir", "ui/cmd/prompt2site-setup", "carpeta para recursos del instalador")
-	uninstDir := flag.String("uninstall-dir", "ui/cmd/prompt2site-uninstall", "carpeta para recursos del desinstalador")
-	uiDir := flag.String("ui-dir", "ui/cmd/prompt2site-ui", "carpeta para rsrc_windows_amd64.syso de la app")
+	setupDir := flag.String("setup-dir", "ui/cmd/click2site-setup", "carpeta para recursos del instalador")
+	uninstDir := flag.String("uninstall-dir", "ui/cmd/click2site-uninstall", "carpeta para recursos del desinstalador")
+	uiDir := flag.String("ui-dir", "ui/cmd/click2site-ui", "carpeta para rsrc_windows_amd64.syso de la app")
 	flag.Parse()
 
 	sizes := []int{16, 32, 48, 256}

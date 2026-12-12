@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"prompt2site/internal/tunnel"
+	"click2site/internal/tunnel"
 )
 
 // fakeClock: el Sleep del supervisor avanza el tiempo falso y se sincroniza

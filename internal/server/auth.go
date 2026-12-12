@@ -1,0 +1,382 @@
+package server
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"html"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	pbkdf2Iterations      = 100000
+	pbkdf2KeyLen          = 32
+	authCookieName        = "__c2s_auth"
+	authLoginPath         = "/__c2s_login"
+	authLogoutPath        = "/__c2s_logout"
+	defaultMaxAuthRetries = 8
+	defaultAuthWindow     = 5 * time.Minute
+	authSessionTTL        = 24 * time.Hour
+)
+
+// HashPassword deriva un hash PBKDF2-HMAC-SHA256 salado sin dependencias externas
+// para protección básica local y de túnel (Hito 10 · PV-1). Nunca se guarda la
+// contraseña en texto plano.
+func HashPassword(password string) (string, error) {
+	if len(password) < 4 {
+		return "", errors.New("la contraseña debe tener al menos 4 caracteres")
+	}
+	if len(password) > 256 {
+		return "", errors.New("la contraseña supera el máximo de 256 caracteres")
+	}
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
+	dk := pbkdf2SHA256([]byte(password), salt, pbkdf2Iterations, pbkdf2KeyLen)
+	return fmt.Sprintf("pbkdf2-sha256$%d$%s$%s",
+		pbkdf2Iterations,
+		base64.RawStdEncoding.EncodeToString(salt),
+		base64.RawStdEncoding.EncodeToString(dk),
+	), nil
+}
+
+// VerifyPassword compara en tiempo constante una contraseña contra un hash
+// generado por HashPassword.
+func VerifyPassword(password, storedHash string) bool {
+	parts := strings.Split(storedHash, "$")
+	if len(parts) != 4 || parts[0] != "pbkdf2-sha256" {
+		return false
+	}
+	iters, err := strconv.Atoi(parts[1])
+	if err != nil || iters < 10000 || iters > 1000000 {
+		return false
+	}
+	salt, err := base64.RawStdEncoding.DecodeString(parts[2])
+	if err != nil || len(salt) < 8 {
+		return false
+	}
+	want, err := base64.RawStdEncoding.DecodeString(parts[3])
+	if err != nil || len(want) == 0 {
+		return false
+	}
+	got := pbkdf2SHA256([]byte(password), salt, iters, len(want))
+	return subtle.ConstantTimeCompare(got, want) == 1
+}
+
+// pbkdf2SHA256 implementa RFC 2898 PBKDF2 con HMAC-SHA256 usando solo stdlib.
+func pbkdf2SHA256(password, salt []byte, iter, keyLen int) []byte {
+	hashLen := sha256.Size
+	numBlocks := (keyLen + hashLen - 1) / hashLen
+	dk := make([]byte, 0, numBlocks*hashLen)
+	var blockIdx [4]byte
+	for block := 1; block <= numBlocks; block++ {
+		binary.BigEndian.PutUint32(blockIdx[:], uint32(block))
+		mac := hmac.New(sha256.New, password)
+		mac.Write(salt)
+		mac.Write(blockIdx[:])
+		u := mac.Sum(nil)
+		t := make([]byte, len(u))
+		copy(t, u)
+		for i := 1; i < iter; i++ {
+			mac.Reset()
+			mac.Write(u)
+			u = mac.Sum(nil)
+			for j := range t {
+				t[j] ^= u[j]
+			}
+		}
+		dk = append(dk, t...)
+	}
+	return dk[:keyLen]
+}
+
+type authGate struct {
+	s          *Server
+	next       http.Handler
+	sessionKey []byte
+
+	mu       sync.Mutex
+	attempts map[string][]time.Time
+	maxTries int
+	window   time.Duration
+}
+
+func newAuthGate(s *Server, next http.Handler) *authGate {
+	key := make([]byte, 32)
+	_, _ = rand.Read(key)
+	maxTries := s.opts.AuthMaxAttempts
+	if maxTries <= 0 {
+		maxTries = defaultMaxAuthRetries
+	}
+	win := s.opts.AuthWindow
+	if win <= 0 {
+		win = defaultAuthWindow
+	}
+	return &authGate{
+		s:          s,
+		next:       next,
+		sessionKey: key,
+		attempts:   make(map[string][]time.Time),
+		maxTries:   maxTries,
+		window:     win,
+	}
+}
+
+func (g *authGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	hash := g.s.currentPasswordHash()
+	if hash == "" {
+		g.next.ServeHTTP(w, r)
+		return
+	}
+
+	// Nunca aceptar contraseñas en la URL (R4).
+	if r.URL.Query().Has("password") || r.URL.Query().Has("pass") || r.URL.Query().Has("pwd") {
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "La contraseña nunca se acepta en la URL.", http.StatusBadRequest)
+		return
+	}
+
+	if r.URL.Path == authLogoutPath && r.Method == http.MethodPost {
+		http.SetCookie(w, &http.Cookie{
+			Name:     authCookieName,
+			Value:    "",
+			Path:     "/",
+			MaxAge:   -1,
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
+		})
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+
+	// 1. Validar cookie de sesión firmada.
+	if c, err := r.Cookie(authCookieName); err == nil && g.verifyCookie(c.Value, hash) {
+		if r.URL.Path == authLoginPath {
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		g.next.ServeHTTP(w, r)
+		return
+	}
+
+	clientIP := clientKeyFromRequest(r)
+
+	// 2. Validar formulario POST /__c2s_login.
+	if r.URL.Path == authLoginPath && r.Method == http.MethodPost {
+		if g.isRateLimited(clientIP) {
+			g.renderLogin(w, r, http.StatusTooManyRequests, "Demasiados intentos fallidos. Esperá unos minutos antes de volver a probar.")
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 4096)
+		if err := r.ParseForm(); err != nil {
+			g.renderLogin(w, r, http.StatusBadRequest, "Solicitud inválida.")
+			return
+		}
+		pw := r.PostFormValue("password")
+		if !VerifyPassword(pw, hash) {
+			g.recordFailure(clientIP)
+			if g.isRateLimited(clientIP) {
+				g.renderLogin(w, r, http.StatusTooManyRequests, "Demasiados intentos fallidos. Esperá unos minutos antes de volver a probar.")
+				return
+			}
+			g.renderLogin(w, r, http.StatusUnauthorized, "Contraseña incorrecta.")
+			return
+		}
+		g.clearFailures(clientIP)
+		g.setSessionCookie(w, r, hash)
+		target := sanitizeNextRedirect(r.PostFormValue("next"))
+		http.Redirect(w, r, target, http.StatusSeeOther)
+		return
+	}
+
+	// 3. Validar HTTP Basic Auth opcional (p. ej. clientes API / scripts).
+	if _, pass, ok := r.BasicAuth(); ok {
+		if g.isRateLimited(clientIP) {
+			w.Header().Set("Retry-After", strconv.Itoa(int(g.window.Seconds())))
+			http.Error(w, "Demasiados intentos fallidos.", http.StatusTooManyRequests)
+			return
+		}
+		if VerifyPassword(pass, hash) {
+			g.clearFailures(clientIP)
+			g.next.ServeHTTP(w, r)
+			return
+		}
+		g.recordFailure(clientIP)
+		w.Header().Set("WWW-Authenticate", `Basic realm="Click2Site - Proteccion basica"`)
+		http.Error(w, "Contraseña incorrecta.", http.StatusUnauthorized)
+		return
+	}
+
+	// 4. Ninguna credencial válida -> pedir contraseña antes de servir nada.
+	g.renderLogin(w, r, http.StatusUnauthorized, "")
+}
+
+func (g *authGate) setSessionCookie(w http.ResponseWriter, r *http.Request, hash string) {
+	exp := time.Now().Add(authSessionTTL).Unix()
+	payload := strconv.FormatInt(exp, 10)
+	sig := g.signToken(payload, hash)
+	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	http.SetCookie(w, &http.Cookie{
+		Name:     authCookieName,
+		Value:    payload + "." + sig,
+		Path:     "/",
+		MaxAge:   int(authSessionTTL.Seconds()),
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (g *authGate) verifyCookie(val, hash string) bool {
+	parts := strings.SplitN(val, ".", 2)
+	if len(parts) != 2 {
+		return false
+	}
+	exp, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil || time.Now().Unix() > exp {
+		return false
+	}
+	want := g.signToken(parts[0], hash)
+	return subtle.ConstantTimeCompare([]byte(parts[1]), []byte(want)) == 1
+}
+
+func (g *authGate) signToken(payload, hash string) string {
+	mac := hmac.New(sha256.New, g.sessionKey)
+	mac.Write([]byte(hash))
+	mac.Write([]byte("|"))
+	mac.Write([]byte(payload))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func (g *authGate) isRateLimited(ip string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	cutoff := time.Now().Add(-g.window)
+	list := g.prune(g.attempts[ip], cutoff)
+	g.attempts[ip] = list
+	return len(list) >= g.maxTries
+}
+
+func (g *authGate) recordFailure(ip string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	now := time.Now()
+	cutoff := now.Add(-g.window)
+	list := g.prune(g.attempts[ip], cutoff)
+	g.attempts[ip] = append(list, now)
+}
+
+func (g *authGate) clearFailures(ip string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.attempts, ip)
+}
+
+func (g *authGate) prune(ts []time.Time, cutoff time.Time) []time.Time {
+	out := ts[:0]
+	for _, t := range ts {
+		if t.After(cutoff) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func clientKeyFromRequest(r *http.Request) string {
+	if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
+		return cf
+	}
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		if first, _, ok := strings.Cut(xff, ","); ok {
+			return strings.TrimSpace(first)
+		}
+		return xff
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil && host != "" {
+		return host
+	}
+	return r.RemoteAddr
+}
+
+func sanitizeNextRedirect(raw string) string {
+	if raw == "" || !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.ContainsAny(raw, "\r\n") {
+		return "/"
+	}
+	if raw == authLoginPath || raw == authLogoutPath {
+		return "/"
+	}
+	return raw
+}
+
+func (g *authGate) renderLogin(w http.ResponseWriter, r *http.Request, status int, errMsg string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
+	if status == http.StatusTooManyRequests {
+		w.Header().Set("Retry-After", strconv.Itoa(int(g.window.Seconds())))
+	}
+	w.WriteHeader(status)
+
+	nextPath := sanitizeNextRedirect(r.URL.RequestURI())
+	if r.URL.Path == authLoginPath {
+		nextPath = sanitizeNextRedirect(r.PostFormValue("next"))
+	}
+	errHTML := ""
+	if errMsg != "" {
+		errHTML = `<div class="err" role="alert">` + html.EscapeString(errMsg) + `</div>`
+	}
+	page := `<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sitio protegido · Protección básica</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;font-family:"Segoe UI",system-ui,sans-serif;background:linear-gradient(160deg,#dff3ff 0%,#eef9ff 48%,#d2f0df 100%);color:#102a43}
+  .card{width:100%;max-width:420px;background:rgba(255,255,255,.88);border:1px solid rgba(255,255,255,.95);border-radius:16px;box-shadow:0 16px 40px rgba(15,61,94,.16),inset 0 1px 0 #fff;padding:24px}
+  .badge{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;color:#0b5d8a;background:linear-gradient(180deg,#e9f7ff,#cdeeff);border:1px solid #9bd3f4;margin-bottom:10px}
+  h1{margin:0 0 8px;font-size:21px;color:#0f2f4c}
+  p{margin:0 0 14px;font-size:14px;line-height:1.45;color:#33536d}
+  label{display:block;font-size:13px;font-weight:600;margin-bottom:6px;color:#123859}
+  input[type=password]{width:100%;padding:10px 12px;border-radius:9px;border:1px solid #8eb8d6;font-size:15px;outline:none;background:#fff}
+  input[type=password]:focus{border-color:#0f82c4;box-shadow:0 0 0 3px rgba(15,130,196,.18)}
+  button{margin-top:14px;width:100%;padding:11px 16px;border-radius:10px;border:1px solid #167346;background:linear-gradient(180deg,#59d185 0%,#28a45c 52%,#1f8e4d 100%);color:#fff;font-weight:700;font-size:15px;cursor:pointer;box-shadow:0 3px 8px rgba(31,142,77,.25),inset 0 1px 0 rgba(255,255,255,.55)}
+  button:hover{filter:brightness(1.04)}
+  .err{margin:0 0 12px;padding:10px 12px;border-radius:9px;background:#fff1f0;border:1px solid #f4a4a0;color:#9b1c1c;font-size:13px;font-weight:600}
+  .note{margin-top:14px;padding:10px 12px;border-radius:9px;background:#f0f7fc;border:1px solid #cfe4f5;font-size:12px;color:#3c5b74;line-height:1.4}
+</style>
+</head>
+<body>
+  <main class="card">
+    <span class="badge">Protección básica</span>
+    <h1>Ingresá la contraseña</h1>
+    <p>Este sitio está resguardado con una contraseña compartida antes de mostrar su contenido.</p>
+    ` + errHTML + `
+    <form method="post" action="` + authLoginPath + `">
+      <input type="hidden" name="next" value="` + html.EscapeString(nextPath) + `">
+      <label for="pw">Contraseña del sitio</label>
+      <input id="pw" name="password" type="password" autocomplete="current-password" required autofocus>
+      <button type="submit">Entrar al sitio</button>
+    </form>
+    <div class="note">
+      Aviso: esta función ofrece <strong>protección básica</strong>, no seguridad fuerte. Quien tenga la contraseña puede reenviarla a otras personas.
+    </div>
+  </main>
+</body>
+</html>`
+	_, _ = w.Write([]byte(page))
+}

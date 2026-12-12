@@ -1,3 +1,3 @@
-module prompt2site-ui
+module click2site-ui
 
 go 1.27

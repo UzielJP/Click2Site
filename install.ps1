@@ -28,9 +28,9 @@ if (Get-Command go -ErrorAction SilentlyContinue) {
     $GoBin = "C:\Program Files\Go\bin\go.exe"
 }
 
-if ((Test-Path "cmd\prompt2site\main.go") -and $GoBin) {
+if ((Test-Path "cmd\click2site\main.go") -and $GoBin) {
     Write-Host "==> Compilando desde el código fuente local..." -ForegroundColor Yellow
-    & $GoBin build -o $TargetExe ./cmd/prompt2site
+    & $GoBin build -o $TargetExe ./cmd/click2site
 } else {
     $TempDir = Join-Path $env:TEMP "click2site-install-$(Get-Random)"
     New-Item -ItemType Directory -Force -Path $TempDir | Out-Null

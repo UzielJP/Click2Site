@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"prompt2site/internal/templates"
+	"click2site/internal/templates"
 )
 
 func TestScanPatterns(t *testing.T) {

@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"prompt2site/internal/cloudflare"
-	"prompt2site/internal/dns"
+	"click2site/internal/cloudflare"
+	"click2site/internal/dns"
 )
 
 // cmdDNS implementa `click2site dns guide|check|diagnose|cf-create|cf-delete` (DN-1 a DN-4).

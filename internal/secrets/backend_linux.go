@@ -12,8 +12,9 @@ import (
 )
 
 const (
-	linuxService   = "prompt2site"
-	linuxB64Prefix = "p2s-b64:"
+	linuxService       = "click2site"
+	legacyLinuxService = "prompt2site"
+	linuxB64Prefix     = "p2s-b64:"
 )
 
 type linuxBackend struct{}
@@ -36,7 +37,7 @@ func (linuxBackend) Set(name, value string) error {
 	if strings.ContainsAny(value, "\r\n") || strings.HasPrefix(value, linuxB64Prefix) {
 		stored = linuxB64Prefix + base64.StdEncoding.EncodeToString([]byte(value))
 	}
-	cmd := exec.Command("secret-tool", "store", "--label=prompt2site: "+name, "service", linuxService, "account", name)
+	cmd := exec.Command("secret-tool", "store", "--label=click2site: "+name, "service", linuxService, "account", name)
 	cmd.Stdin = strings.NewReader(stored)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -47,7 +48,18 @@ func (linuxBackend) Set(name, value string) error {
 }
 
 func (linuxBackend) Get(name string) (string, error) {
-	cmd := exec.Command("secret-tool", "lookup", "service", linuxService, "account", name)
+	val, err := getLinuxService(linuxService, name)
+	if err == nil {
+		return val, nil
+	}
+	if err == ErrNotFound {
+		return getLinuxService(legacyLinuxService, name)
+	}
+	return "", err
+}
+
+func getLinuxService(service, name string) (string, error) {
+	cmd := exec.Command("secret-tool", "lookup", "service", service, "account", name)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -70,7 +82,16 @@ func (linuxBackend) Get(name string) (string, error) {
 }
 
 func (linuxBackend) Delete(name string) error {
-	cmd := exec.Command("secret-tool", "clear", "service", linuxService, "account", name)
+	errNew := deleteLinuxService(linuxService, name)
+	errOld := deleteLinuxService(legacyLinuxService, name)
+	if errNew == nil || errOld == nil {
+		return nil
+	}
+	return errNew
+}
+
+func deleteLinuxService(service, name string) error {
+	cmd := exec.Command("secret-tool", "clear", "service", service, "account", name)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
@@ -80,25 +101,27 @@ func (linuxBackend) Delete(name string) error {
 }
 
 func (linuxBackend) List() ([]string, error) {
-	cmd := exec.Command("secret-tool", "search", "--all", "service", linuxService)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		if strings.TrimSpace(stderr.String()) == "" && stdout.Len() == 0 {
-			return nil, nil
-		}
-		return nil, mapLinuxErr(stderr.String(), err)
-	}
 	var out []string
 	seen := map[string]bool{}
-	for _, line := range strings.Split(stdout.String(), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "attribute.account = ") {
-			acct := strings.TrimSpace(strings.TrimPrefix(line, "attribute.account = "))
-			if acct != "" && !seen[acct] {
-				seen[acct] = true
-				out = append(out, acct)
+	for _, service := range []string{linuxService, legacyLinuxService} {
+		cmd := exec.Command("secret-tool", "search", "--all", "service", service)
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		if err := cmd.Run(); err != nil {
+			if strings.TrimSpace(stderr.String()) == "" && stdout.Len() == 0 {
+				continue
+			}
+			return nil, mapLinuxErr(stderr.String(), err)
+		}
+		for _, line := range strings.Split(stdout.String(), "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "attribute.account = ") {
+				acct := strings.TrimSpace(strings.TrimPrefix(line, "attribute.account = "))
+				if acct != "" && !seen[acct] {
+					seen[acct] = true
+					out = append(out, acct)
+				}
 			}
 		}
 	}

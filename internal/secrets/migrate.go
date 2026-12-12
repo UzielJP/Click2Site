@@ -2,8 +2,9 @@ package secrets
 
 import (
 	"fmt"
+	"strings"
 
-	"prompt2site/internal/state"
+	"click2site/internal/state"
 )
 
 // NamedTokenKey devuelve el identificador de secreto asociado a un sitio named.
@@ -12,12 +13,21 @@ func NamedTokenKey(siteName string) string {
 }
 
 // AffectedSites devuelve los nombres de sitios registrados en state.json que
-// dejarían de funcionar si se elimina la credencial name (CS-2).
+// dejarían de funcionar o actualizarse si se elimina la credencial name (CS-2, HE-1).
 func AffectedSites(st *state.File, name string) []string {
 	if st == nil || name == "" {
 		return nil
 	}
 	var affected []string
+	if strings.HasPrefix(name, "provider:") {
+		prov := strings.TrimPrefix(name, "provider:")
+		for _, s := range st.Sites {
+			if s.Provider == prov || s.Mode == prov {
+				affected = append(affected, s.Name)
+			}
+		}
+		return affected
+	}
 	for _, s := range st.Sites {
 		if s.Mode != "named" && s.TunnelTokenRef == "" {
 			continue

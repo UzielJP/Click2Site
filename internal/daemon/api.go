@@ -14,27 +14,30 @@ import (
 	"strings"
 	"time"
 
-	"prompt2site/internal/cloudflare"
-	"prompt2site/internal/release"
-	"prompt2site/internal/scaffold"
-	"prompt2site/internal/secrets"
-	"prompt2site/internal/server"
-	"prompt2site/internal/state"
+	"click2site/internal/cloudflare"
+	"click2site/internal/provider"
+	"click2site/internal/release"
+	"click2site/internal/scaffold"
+	"click2site/internal/secrets"
+	"click2site/internal/server"
+	"click2site/internal/state"
 )
 
 // publishRequest es el cuerpo de POST /publish.
 type publishRequest struct {
-	Name         string   `json:"name"`
-	Folder       string   `json:"folder"`
-	SiteDir      string   `json:"siteDir"`
-	ReleaseID    string   `json:"releaseId,omitempty"`
-	Mode         string   `json:"mode"`
-	Port         int      `json:"port"`
-	AllowSecrets bool     `json:"allowSecrets"`
-	MaxFileSize  int64    `json:"maxFileSize"`
-	PublicURL    string   `json:"publicURL,omitempty"`
-	TunnelToken  string   `json:"tunnelToken,omitempty"`
-	Modes        []string `json:"modes,omitempty"`
+	Name          string   `json:"name"`
+	Folder        string   `json:"folder"`
+	SiteDir       string   `json:"siteDir"`
+	ReleaseID     string   `json:"releaseId,omitempty"`
+	Mode          string   `json:"mode"`
+	Port          int      `json:"port"`
+	AllowSecrets  bool     `json:"allowSecrets"`
+	MaxFileSize   int64    `json:"maxFileSize"`
+	PublicURL     string   `json:"publicURL,omitempty"`
+	TunnelToken   string   `json:"tunnelToken,omitempty"`
+	Modes         []string `json:"modes,omitempty"`
+	PasswordHash  string   `json:"passwordHash,omitempty"`  // PV-1: solo hash salado, nunca texto plano
+	ClearPassword bool     `json:"clearPassword,omitempty"` // PV-1: quitar protección básica explícitamente
 }
 
 // pendingChanges resume archivos nuevos, modificados o quitados en la carpeta
@@ -49,20 +52,23 @@ type pendingChanges struct {
 
 // siteStatus es lo que devuelve GET /status.
 type siteStatus struct {
-	Name           string          `json:"name"`
-	Folder         string          `json:"folder,omitempty"`
-	Mode           string          `json:"mode"`
-	Modes          []string        `json:"modes,omitempty"`
-	Port           int             `json:"port"`
-	LocalURL       string          `json:"localUrl"`
-	PublicURL      string          `json:"publicUrl,omitempty"`
-	Status         string          `json:"status"`
-	StatusReason   string          `json:"statusReason,omitempty"`
-	Healthy        bool            `json:"healthy"`
-	CreatedAt      string          `json:"createdAt,omitempty"`
-	LastRecovery   string          `json:"lastRecovery,omitempty"`
-	MaxFileSize    int64           `json:"maxFileSize,omitempty"`
-	PendingChanges *pendingChanges `json:"pendingChanges,omitempty"`
+	Name              string          `json:"name"`
+	Folder            string          `json:"folder,omitempty"`
+	Mode              string          `json:"mode"`
+	Modes             []string        `json:"modes,omitempty"`
+	Port              int             `json:"port"`
+	LocalURL          string          `json:"localUrl"`
+	PublicURL         string          `json:"publicUrl,omitempty"`
+	Status            string          `json:"status"`
+	StatusReason      string          `json:"statusReason,omitempty"`
+	Healthy           bool            `json:"healthy"`
+	CreatedAt         string          `json:"createdAt,omitempty"`
+	LastRecovery      string          `json:"lastRecovery,omitempty"`
+	MaxFileSize       int64           `json:"maxFileSize,omitempty"`
+	Provider          string          `json:"provider,omitempty"`
+	ProviderDeployID  string          `json:"providerDeployId,omitempty"`
+	PasswordProtected bool            `json:"passwordProtected,omitempty"`
+	PendingChanges    *pendingChanges `json:"pendingChanges,omitempty"`
 }
 
 var siteNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
@@ -77,6 +83,8 @@ func (d *Daemon) api() http.Handler {
 	mux.HandleFunc("/logs", d.handleLogs)
 	mux.HandleFunc("/start", d.handleStart)
 	mux.HandleFunc("/update", d.handleUpdate)
+	mux.HandleFunc("/releases", d.handleReleases)
+	mux.HandleFunc("/rollback", d.handleRollback)
 	mux.HandleFunc("/stop", d.handleStop)
 	mux.HandleFunc("/remove", d.handleRemove)
 	mux.HandleFunc("/preview", d.handlePreview)
@@ -90,11 +98,14 @@ func (d *Daemon) api() http.Handler {
 	return d.auth(mux)
 }
 
-// auth exige el token (X-Prompt2site-Token o Authorization: Bearer). Nunca se
-// loguea el token.
+// auth exige el token (X-Click2Site-Token, alias heredado X-Prompt2site-Token o
+// Authorization: Bearer). Nunca se loguea el token.
 func (d *Daemon) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		tok := r.Header.Get("X-Prompt2site-Token")
+		tok := r.Header.Get("X-Click2Site-Token")
+		if tok == "" {
+			tok = r.Header.Get("X-Prompt2site-Token")
+		}
 		if tok == "" {
 			if ah := r.Header.Get("Authorization"); strings.HasPrefix(ah, "Bearer ") {
 				tok = strings.TrimPrefix(ah, "Bearer ")
@@ -271,6 +282,15 @@ func (d *Daemon) handlePublish(w http.ResponseWriter, r *http.Request) {
 		if req.MaxFileSize > 0 {
 			updated.MaxFileSize = req.MaxFileSize
 		}
+		if req.ClearPassword {
+			updated.PasswordHash = ""
+			updated.PasswordProtected = false
+			runningSite.setPasswordHash("")
+		} else if req.PasswordHash != "" {
+			updated.PasswordHash = req.PasswordHash
+			updated.PasswordProtected = true
+			runningSite.setPasswordHash(req.PasswordHash)
+		}
 		port := updated.Port
 		d.st.Upsert(updated)
 		d.st.Save()
@@ -282,12 +302,13 @@ func (d *Daemon) handlePublish(w http.ResponseWriter, r *http.Request) {
 			d.logs.add(req.Name, fmt.Sprintf("republicado en caliente (%d archivos, túnel y URL conservados)", sum.Files))
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"site":      req.Name,
-			"releaseId": sum.ReleaseID,
-			"mode":      updated.Mode,
-			"localUrl":  fmt.Sprintf("http://127.0.0.1:%d", port),
-			"files":     sum.Files,
-			"bytes":     sum.Bytes,
+			"site":              req.Name,
+			"releaseId":         sum.ReleaseID,
+			"mode":              updated.Mode,
+			"localUrl":          fmt.Sprintf("http://127.0.0.1:%d", port),
+			"files":             sum.Files,
+			"bytes":             sum.Bytes,
+			"passwordProtected": updated.PasswordProtected,
 		})
 		return
 	}
@@ -307,24 +328,30 @@ func (d *Daemon) handlePublish(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	pwHash := req.PasswordHash
+	if pwHash == "" && !req.ClearPassword && exists {
+		pwHash = old.PasswordHash
+	}
 	cfg := state.Site{
-		Name:           req.Name,
-		Folder:         req.Folder,
-		SiteDir:        req.SiteDir,
-		Mode:           req.Mode,
-		Port:           port,
-		PublicURL:      req.PublicURL,
-		TunnelToken:    "", // CS-1: nunca persistir token en texto plano en state.json
-		TunnelTokenRef: tokenRef,
-		Status:         "running",
-		ReleaseDir:     sum.ReleaseDir,
-		CreatedAt:      time.Now().Format(time.RFC3339),
-		SPA:            serverCfg.SPA,
-		CleanURLs:      serverCfg.CleanURLs,
-		Headers:        serverCfg.Headers,
-		Modes:          modes,
-		FixedURL:       req.Mode == "named" && req.PublicURL != "",
-		MaxFileSize:    req.MaxFileSize,
+		Name:              req.Name,
+		Folder:            req.Folder,
+		SiteDir:           req.SiteDir,
+		Mode:              req.Mode,
+		Port:              port,
+		PublicURL:         req.PublicURL,
+		TunnelToken:       "", // CS-1: nunca persistir token en texto plano en state.json
+		TunnelTokenRef:    tokenRef,
+		Status:            "running",
+		ReleaseDir:        sum.ReleaseDir,
+		CreatedAt:         time.Now().Format(time.RFC3339),
+		SPA:               serverCfg.SPA,
+		CleanURLs:         serverCfg.CleanURLs,
+		Headers:           serverCfg.Headers,
+		Modes:             modes,
+		FixedURL:          req.Mode == "named" && req.PublicURL != "",
+		MaxFileSize:       req.MaxFileSize,
+		PasswordHash:      pwHash,
+		PasswordProtected: pwHash != "",
 	}
 	if exists {
 		cfg.CreatedAt = old.CreatedAt
@@ -349,12 +376,13 @@ func (d *Daemon) handlePublish(w http.ResponseWriter, r *http.Request) {
 	}
 	d.logs.add(req.Name, fmt.Sprintf("publicado (%d archivos, modo %s)", sum.Files, req.Mode))
 	writeJSON(w, http.StatusOK, map[string]any{
-		"site":      req.Name,
-		"releaseId": sum.ReleaseID,
-		"mode":      req.Mode,
-		"localUrl":  fmt.Sprintf("http://127.0.0.1:%d", port),
-		"files":     sum.Files,
-		"bytes":     sum.Bytes,
+		"site":              req.Name,
+		"releaseId":         sum.ReleaseID,
+		"mode":              req.Mode,
+		"localUrl":          fmt.Sprintf("http://127.0.0.1:%d", port),
+		"files":             sum.Files,
+		"bytes":             sum.Bytes,
+		"passwordProtected": cfg.PasswordProtected,
 	})
 }
 
@@ -407,6 +435,7 @@ func (d *Daemon) handleStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.mu.Lock()
+	d.syncExternalSitesLocked()
 	snapshot := make([]state.Site, len(d.st.Sites))
 	copy(snapshot, d.st.Sites)
 	running := make(map[string]*site, len(d.sites))
@@ -421,19 +450,26 @@ func (d *Daemon) handleStatus(w http.ResponseWriter, r *http.Request) {
 		if len(modes) == 0 {
 			modes = defaultModes(s.Mode)
 		}
+		localURL := ""
+		if s.Port > 0 {
+			localURL = fmt.Sprintf("http://127.0.0.1:%d", s.Port)
+		}
 		st := siteStatus{
-			Name:         s.Name,
-			Folder:       s.Folder,
-			Mode:         s.Mode,
-			Modes:        modes,
-			Port:         s.Port,
-			LocalURL:     fmt.Sprintf("http://127.0.0.1:%d", s.Port),
-			PublicURL:    s.PublicURL,
-			Status:       s.Status,
-			StatusReason: s.StatusReason,
-			CreatedAt:    s.CreatedAt,
-			LastRecovery: s.LastRecovery,
-			MaxFileSize:  s.MaxFileSize,
+			Name:              s.Name,
+			Folder:            s.Folder,
+			Mode:              s.Mode,
+			Modes:             modes,
+			Port:              s.Port,
+			LocalURL:          localURL,
+			PublicURL:         s.PublicURL,
+			Status:            s.Status,
+			StatusReason:      s.StatusReason,
+			CreatedAt:         s.CreatedAt,
+			LastRecovery:      s.LastRecovery,
+			MaxFileSize:       s.MaxFileSize,
+			Provider:          s.Provider,
+			ProviderDeployID:  s.ProviderDeployID,
+			PasswordProtected: s.PasswordProtected || s.PasswordHash != "",
 		}
 		if s.Folder != "" {
 			diff := scaffold.QuickDiff(s.Folder, s.SiteDir, s.MaxFileSize)
@@ -451,6 +487,8 @@ func (d *Daemon) handleStatus(w http.ResponseWriter, r *http.Request) {
 			if rs, ok := running[s.Name]; ok && rs.sup != nil {
 				st.Healthy = rs.sup.Healthy()
 			}
+		} else if s.Provider != "" && s.Status == "published" && s.PublicURL != "" {
+			st.Healthy = true
 		}
 		sites = append(sites, st)
 	}
@@ -714,6 +752,148 @@ func (d *Daemon) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		"modified":   modified,
 		"removed":    removed,
 		"hotUpdated": hotUpdated,
+	})
+}
+
+// handleReleases lista las releases locales (activa y archivadas) de un sitio (EX-2).
+func (d *Daemon) handleReleases(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	name := strings.TrimSpace(r.URL.Query().Get("name"))
+	if name == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "se espera el parámetro name"})
+		return
+	}
+	d.mu.Lock()
+	cfg, exists := d.st.Get(name)
+	d.mu.Unlock()
+	if !exists {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": fmt.Sprintf("sitio %q no encontrado", name)})
+		return
+	}
+	store := &release.Store{Dir: filepath.Join(d.stateDir, "releases", name)}
+	list, err := store.ListReleases()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	activeID := ""
+	for _, rec := range list {
+		if rec.Active {
+			activeID = rec.ID
+			break
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"site":          name,
+		"activeRelease": activeID,
+		"status":        cfg.Status,
+		"localUrl":      fmt.Sprintf("http://127.0.0.1:%d", cfg.Port),
+		"publicUrl":     cfg.PublicURL,
+		"releases":      list,
+	})
+}
+
+// handleRollback activa una release archivada sin reiniciar el túnel y
+// conservando exactamente la misma URL pública (EX-2, MS-3).
+func (d *Daemon) handleRollback(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Name      string `json:"name"`
+		ReleaseID string `json:"releaseId"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "cuerpo inválido"})
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	targetID := strings.TrimSpace(req.ReleaseID)
+	if name == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "se espera el nombre del sitio"})
+		return
+	}
+
+	d.mu.Lock()
+	cfg, exists := d.st.Get(name)
+	runningSite := d.sites[name]
+	d.mu.Unlock()
+	if !exists {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": fmt.Sprintf("sitio %q no encontrado", name)})
+		return
+	}
+
+	store := &release.Store{Dir: filepath.Join(d.stateDir, "releases", name)}
+	list, err := store.ListReleases()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	prevActive := ""
+	for _, rec := range list {
+		if rec.Active {
+			prevActive = rec.ID
+		} else if targetID == "" {
+			targetID = rec.ID
+		}
+	}
+	if targetID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "no hay ninguna release anterior archivada para volver atrás"})
+		return
+	}
+
+	rec, err := store.ActivateExisting(targetID)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, release.ErrReleaseNotFound) {
+			status = http.StatusBadRequest
+		}
+		writeJSON(w, status, map[string]any{"error": err.Error()})
+		return
+	}
+
+	hotSwapped := false
+	if runningSite != nil && cfg.Status == "running" {
+		serverCfg := server.SiteConfig{
+			Version:   1,
+			SPA:       cfg.SPA,
+			CleanURLs: cfg.CleanURLs,
+			Headers:   cfg.Headers,
+		}
+		if _, err := runningSite.updateRelease(rec.Path, serverCfg); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		hotSwapped = true
+	}
+
+	d.mu.Lock()
+	updated := d.currentSite(name)
+	updated.ReleaseDir = rec.Path
+	d.st.Upsert(updated)
+	_ = d.st.Save()
+	d.mu.Unlock()
+
+	if hotSwapped {
+		d.logs.add(name, fmt.Sprintf("rollback en caliente: %s -> %s (mismo enlace)", prevActive, rec.ID))
+	} else {
+		d.logs.add(name, fmt.Sprintf("rollback: %s -> %s", prevActive, rec.ID))
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"site":              updated.Name,
+		"releaseId":         rec.ID,
+		"previousReleaseId": prevActive,
+		"files":             rec.Files,
+		"bytes":             rec.Bytes,
+		"status":            updated.Status,
+		"localUrl":          fmt.Sprintf("http://127.0.0.1:%d", updated.Port),
+		"publicUrl":         updated.PublicURL,
+		"hotSwapped":        hotSwapped,
 	})
 }
 
@@ -1053,6 +1233,7 @@ func (d *Daemon) handleConnectionsDelete(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	d.mu.Lock()
+	d.syncExternalSitesLocked()
 	affected := secrets.AffectedSites(d.st, req.Name)
 	d.mu.Unlock()
 	if !req.Confirm {
@@ -1102,15 +1283,16 @@ func (d *Daemon) handleConnectionsConsentFile(w http.ResponseWriter, r *http.Req
 	})
 }
 
-// handleSiteFallback actualiza el orden de respaldo de un sitio (CS-5).
+// handleSiteFallback actualiza el orden de respaldo de un sitio (CS-5 + HE-5).
 func (d *Daemon) handleSiteFallback(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
 		return
 	}
 	var req struct {
-		Name  string   `json:"name"`
-		Modes []string `json:"modes"`
+		Name                  string   `json:"name"`
+		Modes                 []string `json:"modes"`
+		ConfirmProviderSwitch bool     `json:"confirmProviderSwitch,omitempty"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "cuerpo inválido"})
@@ -1120,38 +1302,83 @@ func (d *Daemon) handleSiteFallback(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "name y al menos un modo son obligatorios"})
 		return
 	}
-	for _, m := range req.Modes {
+	normModes := make([]string, 0, len(req.Modes))
+	externalProviders := map[string]bool{}
+	for _, raw := range req.Modes {
+		m := strings.ToLower(strings.TrimSpace(raw))
+		if provider.IsExternalProvider(m) {
+			m = provider.CanonicalName(m)
+			externalProviders[m] = true
+			normModes = append(normModes, m)
+			continue
+		}
 		switch m {
 		case "quick", "named", "ssh":
+			normModes = append(normModes, m)
 		default:
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "modo inválido: " + m})
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "modo inválido: " + raw})
 			return
 		}
 	}
+	// HE-5: nunca publicar/configurar dos proveedores externos simultáneos sin confirmación explícita.
+	if len(externalProviders) > 1 && !req.ConfirmProviderSwitch {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"requiresConfirmation": true,
+			"error":                "un sitio nunca se publica en dos proveedores externos a la vez sin confirmación explícita (cambiar de proveedor cambia la URL y deja el contenido anterior en el proveedor viejo hasta retirarlo)",
+		})
+		return
+	}
 	d.mu.Lock()
+	d.syncExternalSitesLocked()
 	s, ok := d.st.Get(req.Name)
 	if !ok {
 		d.mu.Unlock()
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "sitio no encontrado"})
 		return
 	}
-	s.Modes = append([]string(nil), req.Modes...)
+	prevProvider := s.Provider
+	s.Modes = append([]string(nil), normModes...)
 	d.st.Upsert(s)
 	_ = d.st.Save()
 	d.mu.Unlock()
 
-	warning := fallbackURLWarning(req.Modes)
-	d.logs.add(req.Name, "orden de respaldo actualizado: "+strings.Join(req.Modes, ", "))
+	warning := fallbackURLWarning(normModes, prevProvider)
+	d.logs.add(req.Name, "orden de respaldo actualizado: "+strings.Join(normModes, ", "))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"site":             req.Name,
-		"modes":            req.Modes,
+		"modes":            normModes,
 		"urlChangeWarning": warning,
 	})
 }
 
-func fallbackURLWarning(modes []string) string {
+func (d *Daemon) syncExternalSitesLocked() {
+	disk, err := state.Load()
+	if err != nil || disk == nil {
+		return
+	}
+	for _, s := range disk.Sites {
+		if s.Provider == "" && s.Status != "published" {
+			continue
+		}
+		if _, running := d.sites[s.Name]; !running {
+			d.st.Upsert(s)
+		}
+	}
+}
+
+func fallbackURLWarning(modes []string, prevProvider string) string {
 	if len(modes) == 0 {
 		return ""
+	}
+	for _, m := range modes {
+		if provider.IsExternalProvider(m) {
+			if prevProvider != "" && provider.CanonicalName(prevProvider) != m {
+				return fmt.Sprintf("Cambiar de %s a %s cambiará la URL pública y el contenido anterior seguirá publicado en %s hasta que lo retires manualmente.", prevProvider, m, prevProvider)
+			}
+			if len(modes) > 1 {
+				return "Usar proveedores externos en el orden de respaldo cambiará la URL pública y el contenido anterior seguirá en el proveedor viejo hasta que lo retires manualmente."
+			}
+		}
 	}
 	if modes[0] == "named" {
 		for _, m := range modes[1:] {

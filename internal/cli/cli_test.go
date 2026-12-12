@@ -13,13 +13,13 @@ import (
 	"testing"
 	"time"
 
-	"prompt2site/internal/autostart"
-	"prompt2site/internal/daemon"
-	"prompt2site/internal/doctor"
-	"prompt2site/internal/inspect"
-	"prompt2site/internal/release"
-	"prompt2site/internal/state"
-	"prompt2site/internal/tunnel"
+	"click2site/internal/autostart"
+	"click2site/internal/daemon"
+	"click2site/internal/doctor"
+	"click2site/internal/inspect"
+	"click2site/internal/release"
+	"click2site/internal/state"
+	"click2site/internal/tunnel"
 )
 
 // newProject crea <dir>/proyecto/site con un index.html.

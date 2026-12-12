@@ -86,9 +86,9 @@ elif [ -x "$HOME/sdk/go/bin/go" ]; then
 fi
 
 # Si tenemos go localmente y estamos en el árbol fuente, podemos compilar directo
-if [ -f "cmd/prompt2site/main.go" ] && [ -n "$GO_BIN" ]; then
+if [ -f "cmd/click2site/main.go" ] && [ -n "$GO_BIN" ]; then
     echo "==> Compilando desde el código fuente local..."
-    "$GO_BIN" build -o "$INSTALL_DIR/click2site" ./cmd/prompt2site
+    "$GO_BIN" build -o "$INSTALL_DIR/click2site" ./cmd/click2site
 else
     TMP_DIR="$(mktemp -d)"
     trap 'rm -rf "$TMP_DIR"' EXIT

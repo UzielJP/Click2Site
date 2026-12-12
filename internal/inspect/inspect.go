@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 // DefaultMaxFileSize es el límite de tamaño por archivo por defecto (64 MiB),
@@ -41,7 +42,8 @@ type Item struct {
 	RelPath     string `json:"relPath"`
 	Extension   string `json:"extension"`
 	Size        int64  `json:"size"`
-	Type        string `json:"type"` // wasm, image, pdf, etc.
+	ModTime     string `json:"modTime,omitempty"` // MD-1: fecha determinista RFC3339 UTC
+	Type        string `json:"type"`              // wasm, image, pdf, etc.
 	Description string `json:"description,omitempty"`
 }
 
@@ -151,6 +153,7 @@ func InspectWithOptions(dir string, opts Options) (*Result, error) {
 			RelPath:   relSlash,
 			Extension: ext,
 			Size:      info.Size(),
+			ModTime:   info.ModTime().UTC().Format(time.RFC3339),
 			Type:      fileType,
 		})
 		return nil
@@ -217,12 +220,42 @@ func BuildContentWithRoot(title string, items []Item, templateName, rootDir stri
 		}
 		if spec.BuildItems != nil {
 			c.Items = spec.BuildItems(items, rootDir)
+			enrichDeterministicMetadata(c.Items, items)
 			return c
 		}
 	}
 
 	c.Items = buildDefaultAssetItems(items, "assets")
+	enrichDeterministicMetadata(c.Items, items)
 	return c
+}
+
+// enrichDeterministicMetadata garantiza que todos los ítems de content.json
+// incluyan metadatos deterministas (tipo, tamaño, extensión y fecha RFC3339)
+// calculados por el motor sin IA ni llamadas externas (MD-1, R6).
+func enrichDeterministicMetadata(contentItems []ContentItem, srcItems []Item) {
+	byID := make(map[string]Item, len(srcItems))
+	for _, it := range srcItems {
+		byID[it.ID] = it
+	}
+	for i := range contentItems {
+		src, ok := byID[contentItems[i].ID]
+		if !ok {
+			continue
+		}
+		if contentItems[i].Extra == nil {
+			contentItems[i].Extra = map[string]any{}
+		}
+		if _, exists := contentItems[i].Extra["size"]; !exists {
+			contentItems[i].Extra["size"] = src.Size
+		}
+		if _, exists := contentItems[i].Extra["extension"]; !exists {
+			contentItems[i].Extra["extension"] = src.Extension
+		}
+		if _, exists := contentItems[i].Extra["modTime"]; !exists && src.ModTime != "" {
+			contentItems[i].Extra["modTime"] = src.ModTime
+		}
+	}
 }
 
 func buildWasmItems(items []Item) []ContentItem {
@@ -256,6 +289,7 @@ func buildWasmItems(items []Item) []ContentItem {
 				Extra: map[string]any{
 					"size":      it.Size,
 					"extension": it.Extension,
+					"modTime":   it.ModTime,
 				},
 			})
 		}
@@ -302,6 +336,7 @@ func buildWasmItems(items []Item) []ContentItem {
 			"wasm":      "games/" + w.RelPath,
 			"size":      w.Size,
 			"extension": w.Extension,
+			"modTime":   w.ModTime,
 		}
 		if _, ok := byRel[dirIndexHTML]; ok {
 			extra["html"] = "games/" + dirIndexHTML
@@ -349,6 +384,7 @@ func buildPhotoItems(items []Item) []ContentItem {
 			Extra: map[string]any{
 				"size":      it.Size,
 				"extension": it.Extension,
+				"modTime":   it.ModTime,
 			},
 		})
 	}
@@ -375,6 +411,7 @@ func buildDocItems(items []Item) []ContentItem {
 			Extra: map[string]any{
 				"size":      it.Size,
 				"extension": it.Extension,
+				"modTime":   it.ModTime,
 			},
 		})
 	}

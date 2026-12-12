@@ -3,7 +3,7 @@ package cli
 import (
 	"fmt"
 
-	"prompt2site/internal/templates"
+	"click2site/internal/templates"
 )
 
 // cmdTemplates implementa `click2site templates [--json]` para que la app de

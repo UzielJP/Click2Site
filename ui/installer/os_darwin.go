@@ -78,7 +78,13 @@ func RunUninstall(targetDir string, removeUserData bool, skipOS bool) error {
 		_ = exec.Command(engine, "stop", "--all").Run()
 		_ = exec.Command(engine, "autostart", "off").Run()
 		if removeUserData {
+			home, _ := os.UserHomeDir()
+			if home != "" {
+				_ = os.RemoveAll(filepath.Join(home, ".click2site"))
+				_ = os.RemoveAll(filepath.Join(home, ".prompt2site"))
+			}
 			if cfgDir, err := os.UserConfigDir(); err == nil {
+				_ = os.RemoveAll(filepath.Join(cfgDir, "click2site"))
 				_ = os.RemoveAll(filepath.Join(cfgDir, "prompt2site"))
 			}
 		}

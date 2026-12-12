@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"prompt2site/internal/inspect"
-	"prompt2site/internal/release"
-	"prompt2site/internal/templates"
+	"click2site/internal/inspect"
+	"click2site/internal/release"
+	"click2site/internal/templates"
 )
 
 // TestWave3AdvancedTemplatesAndGuards valida PL-14, PL-15, PL-16 y PL-17:

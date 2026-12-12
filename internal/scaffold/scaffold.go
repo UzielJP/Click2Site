@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"prompt2site/internal/inspect"
-	"prompt2site/internal/server"
-	"prompt2site/internal/state"
-	"prompt2site/internal/templates"
+	"click2site/internal/inspect"
+	"click2site/internal/server"
+	"click2site/internal/state"
+	"click2site/internal/templates"
 )
 
 // Options configura la generación de site/.
@@ -278,6 +278,13 @@ func Run(opts Options) (*Result, error) {
 	res.ContentPath = contentPath
 	res.Files++
 	res.Bytes += int64(len(contentBytes))
+
+	if idxBytes, err := writeSearchIndex(outDir, &content); err != nil {
+		return nil, fmt.Errorf("scaffold: escribiendo search-index.json: %w", err)
+	} else if idxBytes > 0 {
+		res.Files++
+		res.Bytes += idxBytes
+	}
 
 	// 8. Generar .prompt2site.json desde template.json.prompt2siteConfig.
 	cfg := meta.Prompt2siteConfig

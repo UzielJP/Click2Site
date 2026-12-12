@@ -40,11 +40,14 @@ type Options struct {
 	AllowSecrets bool  // bandera explícita para saltear el escáner
 }
 
-// FileEntry describe un archivo incluido en la release con su hash SHA-256.
+// FileEntry describe un archivo incluido en la release con su hash SHA-256 y
+// metadatos deterministas (MD-1: tipo, tamaño, fecha RFC3339).
 type FileEntry struct {
-	Path   string `json:"path"`
-	Size   int64  `json:"size"`
-	SHA256 string `json:"sha256"`
+	Path    string `json:"path"`
+	Size    int64  `json:"size"`
+	Type    string `json:"type,omitempty"`
+	ModTime string `json:"modTime,omitempty"`
+	SHA256  string `json:"sha256"`
 }
 
 // Summary describe el resultado de preparar o activar una release.
@@ -254,6 +257,107 @@ func (s *Store) ArchivedDirs() []string {
 	}
 	sort.Sort(sort.Reverse(sort.StringSlice(archives)))
 	return archives
+}
+
+// ReleaseRecord describe una release local (activa o archivada) disponible para rollback (EX-2).
+type ReleaseRecord struct {
+	ID        string `json:"id"`
+	CreatedAt string `json:"createdAt"`
+	Files     int    `json:"files"`
+	Bytes     int64  `json:"bytes"`
+	Active    bool   `json:"active"`
+	Path      string `json:"-"`
+}
+
+// ListReleases lista todas las releases locales (r-*) ordenadas de más reciente a
+// más antigua, con fecha, cantidad de archivos, tamaño total y marca de activa.
+func (s *Store) ListReleases() ([]ReleaseRecord, error) {
+	entries, err := os.ReadDir(s.Dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("release: listando releases: %w", err)
+	}
+	active := s.activeName()
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() && releaseNameRe.MatchString(e.Name()) {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(names)))
+
+	out := make([]ReleaseRecord, 0, len(names))
+	for _, name := range names {
+		dir := filepath.Join(s.Dir, name)
+		files, totalBytes := countDirStats(dir)
+		createdAt := parseReleaseTimestamp(name, dir)
+		out = append(out, ReleaseRecord{
+			ID:        name,
+			CreatedAt: createdAt,
+			Files:     files,
+			Bytes:     totalBytes,
+			Active:    name == active,
+			Path:      dir,
+		})
+	}
+	return out, nil
+}
+
+// ActivateExisting activa una release ya archivada (r-*) actualizando el puntero
+// `active` de forma atómica sin eliminar la release previa (EX-2).
+func (s *Store) ActivateExisting(id string) (ReleaseRecord, error) {
+	if !releaseNameRe.MatchString(id) {
+		return ReleaseRecord{}, fmt.Errorf("%w: identificador inválido %q", ErrReleaseNotFound, id)
+	}
+	dir := filepath.Join(s.Dir, id)
+	fi, err := os.Stat(dir)
+	if err != nil || !fi.IsDir() {
+		return ReleaseRecord{}, fmt.Errorf("%w: %s", ErrReleaseNotFound, id)
+	}
+	if err := s.writeActivePointer(id); err != nil {
+		return ReleaseRecord{}, fmt.Errorf("release: actualizando puntero activo: %w", err)
+	}
+	files, totalBytes := countDirStats(dir)
+	return ReleaseRecord{
+		ID:        id,
+		CreatedAt: parseReleaseTimestamp(id, dir),
+		Files:     files,
+		Bytes:     totalBytes,
+		Active:    true,
+		Path:      dir,
+	}, nil
+}
+
+func countDirStats(root string) (int, int64) {
+	var files int
+	var total int64
+	_ = filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		files++
+		if info, iErr := d.Info(); iErr == nil {
+			total += info.Size()
+		}
+		return nil
+	})
+	return files, total
+}
+
+func parseReleaseTimestamp(name, dir string) string {
+	// Formato esperado: r-20060102-150405.000000[-N]
+	trimmed := strings.TrimPrefix(name, "r-")
+	if len(trimmed) >= 15 {
+		if ts, err := time.Parse("20060102-150405", trimmed[:15]); err == nil {
+			return ts.UTC().Format(time.RFC3339)
+		}
+	}
+	if fi, err := os.Stat(dir); err == nil {
+		return fi.ModTime().UTC().Format(time.RFC3339)
+	}
+	return ""
 }
 
 func (s *Store) activeName() string {
@@ -516,12 +620,41 @@ func (s *Store) stage(src, dst string, maxSize int64, sum *Summary) error {
 		sum.Files++
 		sum.Bytes += n
 		sum.FileList = append(sum.FileList, FileEntry{
-			Path:   filepath.ToSlash(rel),
-			Size:   n,
-			SHA256: sumHex,
+			Path:    filepath.ToSlash(rel),
+			Size:    n,
+			Type:    classifyReleaseExt(filepath.Ext(name)),
+			ModTime: info.ModTime().UTC().Format(time.RFC3339),
+			SHA256:  sumHex,
 		})
 		return nil
 	})
+}
+
+func classifyReleaseExt(ext string) string {
+	switch strings.ToLower(ext) {
+	case ".html", ".htm", ".css", ".js", ".mjs":
+		return "web"
+	case ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".svg", ".ico", ".bmp":
+		return "image"
+	case ".pdf":
+		return "pdf"
+	case ".cbz", ".cbr":
+		return "comic"
+	case ".md", ".markdown":
+		return "markdown"
+	case ".txt", ".doc", ".docx", ".odt", ".rtf", ".epub":
+		return "doc"
+	case ".mp3", ".wav", ".ogg", ".flac", ".aac", ".m4a", ".opus":
+		return "audio"
+	case ".mp4", ".webm", ".mkv", ".mov", ".avi":
+		return "video"
+	case ".wasm":
+		return "wasm"
+	case ".json", ".csv", ".tsv", ".xml", ".yaml", ".yml", ".toml", ".sql", ".db", ".sqlite", ".sqlite3":
+		return "data"
+	default:
+		return "other"
+	}
 }
 
 func copyFileAndHash(src, dst string) (int64, string, error) {

@@ -22,8 +22,8 @@ import (
 	"strings"
 	"time"
 
-	"prompt2site/internal/release"
-	"prompt2site/internal/server"
+	"click2site/internal/release"
+	"click2site/internal/server"
 )
 
 // CommandRunner abstrae la ejecución de comandos externos (ssh, ssh-keygen,
@@ -198,25 +198,28 @@ func (s *Store) RunBootstrap(ctx context.Context, profile ServerProfile, opts Bo
 
 // DeployOptions configura la subida y activación atómica en un VPS (VP-5, VP-6, VP-7).
 type DeployOptions struct {
-	Profile      ServerProfile
-	SiteName     string
-	Domain       string
-	SiteDir      string
-	ReleaseID    string // si se preparó antes (opcional)
-	MaxFileSize  int64
-	AllowSecrets bool
-	KeepPrevious int // default: 3 releases anteriores además de la activa
+	Profile       ServerProfile
+	SiteName      string
+	Domain        string
+	SiteDir       string
+	ReleaseID     string // si se preparó antes (opcional)
+	MaxFileSize   int64
+	AllowSecrets  bool
+	KeepPrevious  int    // default: 3 releases anteriores además de la activa
+	BasicAuthUser string // PV-2: usuario de basic_auth en Caddy (default "click2site")
+	BasicAuthHash string // PV-2: hash bcrypt generado localmente antes de subir
 }
 
 // DeployPlan resume qué se va a subir al VPS antes de pedir confirmación (VP-6).
 type DeployPlan struct {
-	ServerName string          `json:"serverName"`
-	Host       string          `json:"host"`
-	SiteName   string          `json:"siteName"`
-	Domain     string          `json:"domain"`
-	Summary    release.Summary `json:"summary"`
-	Caddyfile  string          `json:"caddyfile"`
-	StagedDir  string          `json:"-"`
+	ServerName        string          `json:"serverName"`
+	Host              string          `json:"host"`
+	SiteName          string          `json:"siteName"`
+	Domain            string          `json:"domain"`
+	Summary           release.Summary `json:"summary"`
+	Caddyfile         string          `json:"caddyfile"`
+	PasswordProtected bool            `json:"passwordProtected,omitempty"`
+	StagedDir         string          `json:"-"`
 }
 
 // PrepareDeploy congela la release, corre el escáner de secretos y genera el
@@ -238,9 +241,11 @@ func (s *Store) PrepareDeploy(opts DeployOptions) (DeployPlan, error) {
 		}
 	}
 	caddyfile, err := RenderSiteCaddyfile(SiteCaddyConfig{
-		SiteName:   opts.SiteName,
-		Domain:     domain,
-		SiteConfig: siteCfg,
+		SiteName:      opts.SiteName,
+		Domain:        domain,
+		SiteConfig:    siteCfg,
+		BasicAuthUser: opts.BasicAuthUser,
+		BasicAuthHash: opts.BasicAuthHash,
 	})
 	if err != nil {
 		return DeployPlan{}, err
@@ -260,13 +265,14 @@ func (s *Store) PrepareDeploy(opts DeployOptions) (DeployPlan, error) {
 		return DeployPlan{}, err
 	}
 	return DeployPlan{
-		ServerName: opts.Profile.Name,
-		Host:       opts.Profile.Host,
-		SiteName:   opts.SiteName,
-		Domain:     domain,
-		Summary:    sum,
-		Caddyfile:  caddyfile,
-		StagedDir:  filepath.Join(relStore.Dir, "pending", sum.ReleaseID),
+		ServerName:        opts.Profile.Name,
+		Host:              opts.Profile.Host,
+		SiteName:          opts.SiteName,
+		Domain:            domain,
+		Summary:           sum,
+		Caddyfile:         caddyfile,
+		PasswordProtected: opts.BasicAuthHash != "",
+		StagedDir:         filepath.Join(relStore.Dir, "pending", sum.ReleaseID),
 	}, nil
 }
 
@@ -374,13 +380,24 @@ func (s *Store) DeployRelease(ctx context.Context, opts DeployOptions, plan Depl
 	}
 
 	// 7. Verificar desde el servidor que Caddy responde realmente sin depender del DNS (VP-7).
-	// Si falla y había versión previa, dispara rollback automático.
-	probeCmd := fmt.Sprintf(
-		"curl -fsS --max-time 8 -k --resolve %s:443:127.0.0.1 https://%s/ >/dev/null 2>&1 || "+
-			"curl -fsS --max-time 8 -H %s http://127.0.0.1/ >/dev/null 2>&1",
-		shellQuote(domain), shellQuote(domain),
-		shellQuote("Host: "+domain),
-	)
+	// Si tiene protección básica (PV-2), 401 Unauthorized confirma que Caddy y basic_auth están activos.
+	var probeCmd string
+	if opts.BasicAuthHash != "" {
+		probeCmd = fmt.Sprintf(
+			"code=$(curl -sS -o /dev/null -w '%%{http_code}' --max-time 8 -k --resolve %s:443:127.0.0.1 https://%s/ 2>/dev/null || "+
+				"curl -sS -o /dev/null -w '%%{http_code}' --max-time 8 -H %s http://127.0.0.1/ 2>/dev/null || echo 000); "+
+				"case \"$code\" in 200|301|302|401) exit 0;; *) echo \"HTTP $code\"; exit 1;; esac",
+			shellQuote(domain), shellQuote(domain),
+			shellQuote("Host: "+domain),
+		)
+	} else {
+		probeCmd = fmt.Sprintf(
+			"curl -fsS --max-time 8 -k --resolve %s:443:127.0.0.1 https://%s/ >/dev/null 2>&1 || "+
+				"curl -fsS --max-time 8 -H %s http://127.0.0.1/ >/dev/null 2>&1",
+			shellQuote(domain), shellQuote(domain),
+			shellQuote("Host: "+domain),
+		)
+	}
 	if out, err := s.runSSH(ctx, opts.Profile, "verify-local-serving", probeCmd, nil); err != nil {
 		rolled := false
 		if prevTarget != "" {

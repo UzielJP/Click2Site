@@ -15,6 +15,9 @@
   let preparedHasSqlite = false;
   let preparedSecretsBlocked = false;
   let preparedFindings = [];
+  let preparedNeedsSwitchConfirm = false;
+  let providersCache = [];
+  let capabilitiesCache = [];
   let lastPublishedUrl = '';
   let lastPublishedMode = 'quick';
   let knownUrls = {};
@@ -968,12 +971,287 @@
     return true;
   }
 
+  /* ================= PROVEEDORES, CAPACIDADES (HE-1..HE-6, PV-1/PV-3) ================= */
+  function isExternalProviderMode(mode) {
+    return mode === 'netlify' || mode === 'vercel' || mode === 'cloudflare-workers';
+  }
+
+  function friendlyModeName(mode) {
+    switch (mode) {
+      case 'named': return 'Enlace propio';
+      case 'ssh': return 'Respaldo SSH';
+      case 'vps': return 'Servidor propio (VPS)';
+      case 'netlify': return 'Netlify';
+      case 'vercel': return 'Vercel';
+      case 'cloudflare-workers': return 'Cloudflare Workers';
+      default: return 'Enlace temporal';
+    }
+  }
+
+  async function loadProvidersAndCapabilities() {
+    const res = await api('GET', '/api/providers', undefined, 15000);
+    if (res.ok && res.data) {
+      providersCache = res.data.providers || [];
+      capabilitiesCache = res.data.capabilities || [];
+    } else {
+      const capRes = await api('GET', '/api/capabilities', undefined, 15000);
+      if (capRes.ok && capRes.data) capabilitiesCache = capRes.data.capabilities || [];
+    }
+    renderCapabilitiesTable();
+    syncStep3ModePanels();
+  }
+
+  function renderCapabilitiesTable() {
+    const wrap = document.getElementById('capabilities-table-wrap');
+    if (!wrap) return;
+    if (!capabilitiesCache.length) {
+      wrap.innerHTML = '<p class="muted-note">No se pudo cargar la tabla de modos.</p>';
+      return;
+    }
+    const rows = capabilitiesCache.map((c) => {
+      const supported = c.passwordProtection === 'supported';
+      const badge = supported
+        ? '<span class="cap-ok">Sí (protección básica)</span>'
+        : '<span class="cap-no">No disponible</span>';
+      return '<tr><td><strong>' + esc(c.displayName || c.mode) + '</strong></td><td>' + badge + '</td><td>' + esc(c.passwordProtectionNote || '') + '</td></tr>';
+    }).join('');
+    wrap.innerHTML =
+      '<table class="cap-table"><thead><tr><th>Modo / Proveedor</th><th>Contraseña</th><th>Detalle</th></tr></thead><tbody>' +
+      rows + '</tbody></table>' +
+      '<p class="muted-note" style="margin-top:6px">Click2Site nunca simula protección en proveedores que no la ofrecen en el plan gratuito; si intentás publicar con contraseña ahí, la publicación se bloquea.</p>';
+  }
+
+  function syncStep3ModePanels() {
+    const ext = isExternalProviderMode(currentMode);
+    const namedEl = document.getElementById('named-fields');
+    if (namedEl) namedEl.classList.toggle('hidden', currentMode !== 'named');
+    const provPanel = document.getElementById('provider-panel');
+    if (provPanel) provPanel.classList.toggle('hidden', !ext);
+    const vcWrap = document.getElementById('vercel-team-wrap');
+    if (vcWrap) vcWrap.classList.toggle('hidden', currentMode !== 'vercel');
+
+    if (ext) {
+      const pInfo = providersCache.find((p) => p.provider === currentMode);
+      const r11 = document.getElementById('provider-r11-notice');
+      const terms = document.getElementById('provider-terms-notice');
+      const st = document.getElementById('provider-conn-status');
+      const btn = document.getElementById('btn-step3-connect-provider');
+      if (r11) {
+        r11.textContent = (pInfo && pInfo.guide && pInfo.guide.thirdPartyNotice) ||
+          ('Atención (R11): tu contenido quedará alojado en servidores externos de ' + friendlyModeName(currentMode) + ', bajo sus condiciones, y será público.');
+      }
+      if (terms) {
+        terms.textContent = (pInfo && pInfo.guide && pInfo.guide.freeTierNotice) || '';
+      }
+      if (st) {
+        st.innerHTML = (pInfo && pInfo.connected)
+          ? '<strong class="cap-ok">✓ Conectado en el llavero seguro</strong>'
+          : '<strong class="cap-no">! Sin conectar todavía</strong> · Conectá tu cuenta antes de publicar.';
+      }
+      if (btn) {
+        btn.textContent = (pInfo && pInfo.connected) ? 'Cambiar conexión...' : 'Conectar ' + friendlyModeName(currentMode) + '...';
+      }
+    }
+
+    // PV-3: sincronizar disponibilidad real de protección básica con contraseña.
+    const cap = capabilitiesCache.find((c) => c.mode === currentMode);
+    const pwSupported = cap ? cap.passwordProtection === 'supported' : !ext;
+    const pwBadge = document.getElementById('pw-cap-badge');
+    const pwCheck = document.getElementById('pw-enable-check');
+    const pwWrap = document.getElementById('pw-input-wrap');
+    const pwInput = document.getElementById('publish-password-input');
+    const pwBlocked = document.getElementById('pw-blocked-notice');
+    if (pwBadge) {
+      pwBadge.textContent = pwSupported ? 'Disponible' : 'No disponible en este modo';
+    }
+    if (pwCheck) {
+      pwCheck.disabled = !pwSupported;
+      if (!pwSupported) {
+        pwCheck.checked = false;
+        if (pwInput) pwInput.value = '';
+        if (pwWrap) pwWrap.classList.add('hidden');
+      }
+    }
+    if (pwBlocked) {
+      pwBlocked.classList.toggle('hidden', pwSupported);
+      if (!pwSupported) {
+        pwBlocked.textContent = (cap && cap.passwordProtectionNote) ||
+          'Este proveedor no ofrece protección con contraseña en su plan gratuito. Click2Site no la simula; si necesitás contraseña, elegí Enlace temporal, Enlace propio o VPS.';
+      }
+    }
+    updatePublishButtonState();
+  }
+
+  async function openProviderConnectModal(provName) {
+    if (!providersCache.length) await loadProvidersAndCapabilities();
+    const pInfo = providersCache.find((p) => p.provider === provName);
+    const guide = (pInfo && pInfo.guide) || {
+      provider: provName,
+      displayName: friendlyModeName(provName),
+      tokenUrl: '',
+      revokeUrl: '',
+      steps: [],
+      scopeWarning: '',
+      freeTierNotice: '',
+      oauthSupported: false
+    };
+
+    const stepsHtml = (guide.steps || []).map((st, idx) =>
+      '<div class="aero-box" style="padding:8px 10px"><strong>' + (idx + 1) + '.</strong> ' + esc(st) + '</div>'
+    ).join('');
+
+    const openBtnLabel = guide.tokenUrlPrefilled
+      ? 'Abrir formulario prearmado en ' + guide.displayName + ' (permisos ya elegidos) ↗'
+      : 'Abrir página de tokens de ' + guide.displayName + ' ↗';
+
+    const builtInOAuthHtml = (guide.oauthSupported && guide.oauthClientConfigured)
+      ? '<div class="aero-callout-blue" style="margin:8px 0">' +
+          '<div class="row-between" style="gap:8px;flex-wrap:wrap">' +
+            '<div><strong>Conexión automática por navegador (1 clic)</strong><div class="muted-note">Entrá con Google o tu cuenta en ' + esc(guide.displayName) + '; Click2Site recibe solo el token en <code>127.0.0.1</code> y nunca ve tu contraseña.</div></div>' +
+            '<button id="m-oauth-direct" class="pill-btn green sm" type="button">Iniciar sesión con ' + esc(guide.displayName) + '</button>' +
+          '</div>' +
+        '</div>'
+      : '';
+
+    const oauthHtml = (guide.oauthSupported && !guide.oauthClientConfigured)
+      ? '<details class="tweaks-details" style="margin-top:8px"><summary>Opción avanzada: conectar por navegador (OAuth 2.0 + PKCE)</summary>' +
+          '<div class="tweaks-body">' +
+            '<p class="muted-note">' + esc(guide.oauthNote || '') + ' Podés entrar en ' + esc(guide.displayName) + ' con Google u otro método; Click2Site escucha en <code>http://127.0.0.1:48731/callback</code> y se apaga al terminar.</p>' +
+            '<label class="aero-field"><span>Client ID registrado en ' + esc(guide.displayName) + '</span><input id="m-oauth-cid" type="text" placeholder="Client ID público (PKCE sin secreto)"></label>' +
+            '<button id="m-oauth-go" class="pill-btn silver sm" type="button">Autorizar en el navegador (OAuth)</button>' +
+          '</div></details>'
+      : '';
+
+    const html =
+      '<p class="muted-note">Podés iniciar sesión en <strong>' + esc(guide.displayName) + '</strong> con Google, GitHub o correo. Click2Site guarda únicamente el token en el llavero seguro del sistema y nunca lo muestra completo.</p>' +
+      builtInOAuthHtml +
+      (guide.tokenUrl ? '<div style="margin:8px 0"><button id="m-prov-open-url" class="pill-btn blue sm" type="button">' + esc(openBtnLabel) + '</button></div>' : '') +
+      '<div class="stack-sm">' + stepsHtml + '</div>' +
+      (guide.scopeWarning ? '<div class="aero-callout-yellow" style="margin-top:8px">' + esc(guide.scopeWarning) + '</div>' : '') +
+      (guide.freeTierNotice ? '<div class="aero-callout-blue" style="margin-top:8px">' + esc(guide.freeTierNotice) + '</div>' : '') +
+      '<label class="aero-field" style="margin-top:10px"><span>Pegá tu token de ' + esc(guide.displayName) + '</span>' +
+        '<div style="display:flex;gap:6px;align-items:center">' +
+          '<input id="m-prov-token" type="password" autocomplete="off" style="flex:1" placeholder="Pegá el token aquí (no se muestra completo)">' +
+          '<button id="m-prov-paste" class="pill-btn silver sm" type="button" title="Pegar token desde el portapapeles">Pegar</button>' +
+        '</div></label>' +
+      '<label class="aero-check" style="margin-top:8px"><input id="m-prov-confirm-test" type="checkbox">' +
+        '<span>Acepto realizar una llamada de prueba a ' + esc(guide.displayName) + ' para verificar la conexión antes de guardarla en el llavero</span></label>' +
+      '<div id="m-prov-err" class="aero-callout-red hidden" style="margin-top:8px"></div>' +
+      '<div style="margin-top:10px"><button id="m-prov-save" class="pill-btn green sm" type="button">Probar y guardar conexión</button></div>' +
+      oauthHtml;
+
+    await openModal({
+      title: 'Conectar ' + guide.displayName,
+      html: html,
+      hideConfirm: true,
+      cancelLabel: 'Cerrar',
+      wide: true,
+      onOpen: (bodyEl, closeCur) => {
+        const openBtn = bodyEl.querySelector('#m-prov-open-url');
+        if (openBtn && guide.tokenUrl) {
+          openBtn.onclick = () => api('POST', '/api/open-url', { url: guide.tokenUrl }, 10000);
+        }
+        const pasteBtn = bodyEl.querySelector('#m-prov-paste');
+        if (pasteBtn) {
+          pasteBtn.onclick = async () => {
+            try {
+              if (navigator.clipboard && navigator.clipboard.readText) {
+                const clip = (await navigator.clipboard.readText() || '').trim();
+                if (clip) {
+                  bodyEl.querySelector('#m-prov-token').value = clip;
+                  showToast('Token pegado (oculto por seguridad)');
+                }
+              }
+            } catch (_) {
+              bodyEl.querySelector('#m-prov-token').focus();
+              showToast('Presioná Ctrl+V para pegar el token');
+            }
+          };
+        }
+        const errEl = bodyEl.querySelector('#m-prov-err');
+        const showModalErr = (msg) => {
+          errEl.textContent = msg;
+          errEl.classList.remove('hidden');
+        };
+        const runOAuthFlow = async (btnEl, cid) => {
+          errEl.classList.add('hidden');
+          btnEl.disabled = true;
+          const oldTxt = btnEl.textContent;
+          btnEl.textContent = 'Esperando autorización en el navegador...';
+          try {
+            const payload = { provider: provName };
+            if (cid) payload.clientId = cid;
+            const r = await api('POST', '/api/providers/oauth', payload, 185000);
+            if (!r.ok || (r.data && r.data.error)) {
+              showModalErr(extractErrMsg(r.data, 'No se pudo completar la conexión OAuth.'));
+              return;
+            }
+            closeCur();
+            showToast('¡Conexión OAuth con ' + guide.displayName + ' guardada en el llavero!');
+            await loadProvidersAndCapabilities();
+          } finally {
+            btnEl.disabled = false;
+            btnEl.textContent = oldTxt;
+          }
+        };
+        const directOAuthBtn = bodyEl.querySelector('#m-oauth-direct');
+        if (directOAuthBtn) {
+          directOAuthBtn.onclick = () => runOAuthFlow(directOAuthBtn, '');
+        }
+        const saveBtn = bodyEl.querySelector('#m-prov-save');
+        if (saveBtn) {
+          saveBtn.onclick = async () => {
+            errEl.classList.add('hidden');
+            const tok = bodyEl.querySelector('#m-prov-token').value.trim();
+            const confirmTest = bodyEl.querySelector('#m-prov-confirm-test').checked;
+            if (!tok) { showModalErr('Pegá primero el token del proveedor.'); return; }
+            if (!confirmTest) { showModalErr('Marcá la casilla para aceptar la llamada de prueba al proveedor (HE-1).'); return; }
+            saveBtn.disabled = true;
+            saveBtn.textContent = 'Probando conexión...';
+            try {
+              const r = await api('POST', '/api/providers/connect', {
+                provider: provName,
+                token: tok,
+                confirmTest: true
+              }, 35000);
+              if (!r.ok || (r.data && r.data.error)) {
+                showModalErr(extractErrMsg(r.data, 'No se pudo verificar el token con el proveedor.'));
+                return;
+              }
+              closeCur();
+              showToast('¡Conexión con ' + guide.displayName + ' verificada y guardada en el llavero!');
+              await loadProvidersAndCapabilities();
+            } finally {
+              saveBtn.disabled = false;
+              saveBtn.textContent = 'Probar y guardar conexión';
+            }
+          };
+        }
+        const oauthBtn = bodyEl.querySelector('#m-oauth-go');
+        if (oauthBtn) {
+          oauthBtn.onclick = () => {
+            const cid = (bodyEl.querySelector('#m-oauth-cid').value || '').trim();
+            if (!cid) { showModalErr('Ingresá el Client ID de tu app OAuth (o usá el enlace prearmado arriba sin registrar nada).'); return; }
+            runOAuthFlow(oauthBtn, cid);
+          };
+        }
+      }
+    });
+  }
+
   /* ================= PASO 3: REVISIÓN Y PUBLICACIÓN ================= */
   function updatePublishButtonState() {
     const baseOk = document.getElementById('confirm-publish-check').checked;
     const sqlOk = !preparedHasSqlite || document.getElementById('sqlite-confirm-check').checked;
+    const switchEl = document.getElementById('provider-switch-check');
+    const switchOk = !preparedNeedsSwitchConfirm || (switchEl && switchEl.checked);
+    const pwCheck = document.getElementById('pw-enable-check');
+    const pwInput = document.getElementById('publish-password-input');
+    const pwOk = !(pwCheck && pwCheck.checked) || ((pwInput && pwInput.value.length >= 4));
+    const extConnected = !isExternalProviderMode(currentMode) ||
+      Boolean(providersCache.find((p) => p.provider === currentMode && p.connected));
     const ready = Boolean(preparedReleaseId) && !preparedSecretsBlocked && !isPreparing && !isPublishing;
-    document.getElementById('btn-confirm-publish').disabled = !(ready && baseOk && sqlOk);
+    document.getElementById('btn-confirm-publish').disabled = !(ready && baseOk && sqlOk && switchOk && pwOk && extConnected);
   }
 
   async function preparePublish() {
@@ -996,6 +1274,11 @@
     preparedHasSqlite = false;
     preparedSecretsBlocked = false;
     preparedFindings = [];
+    preparedNeedsSwitchConfirm = false;
+    const swBox = document.getElementById('provider-switch-box');
+    const swChk = document.getElementById('provider-switch-check');
+    if (swBox) swBox.classList.add('hidden');
+    if (swChk) swChk.checked = false;
     step3Valid = false;
     recheckBtn.disabled = true;
     syncStepper();
@@ -1019,6 +1302,11 @@
       const cleanName = slugifySiteName(nameInput.value.trim() || 'mi-sitio');
       nameInput.value = cleanName;
 
+      const pwCheck = document.getElementById('pw-enable-check');
+      const pwVal = (pwCheck && pwCheck.checked && !pwCheck.disabled)
+        ? (document.getElementById('publish-password-input').value || '')
+        : '';
+
       const { ok, data } = await api('POST', '/api/publish/prepare', {
         folder: currentFolder,
         name: cleanName,
@@ -1027,7 +1315,9 @@
         sshFallback: document.getElementById('ssh-fallback-check').checked,
         publicUrl: document.getElementById('named-url-input').value.trim(),
         port: Number(document.getElementById('named-port-input').value || 0),
-        tunnelToken: document.getElementById('named-token-input').value.trim()
+        tunnelToken: document.getElementById('named-token-input').value.trim(),
+        teamId: (document.getElementById('vercel-team-input') && document.getElementById('vercel-team-input').value.trim()) || '',
+        password: pwVal
       }, 95000);
 
       rows.innerHTML = '';
@@ -1100,16 +1390,43 @@
       document.getElementById('step3-subtitle').textContent =
         t('step3.subtitle') + ' Revisión n.º ' + preparedReleaseId.slice(-6) + '.';
 
+      const typeSummary = data.typeSummary || [];
+      const mdChipsHtml = typeSummary.length
+        ? '<div class="md-chips">' + typeSummary.map((tb) =>
+            '<span class="md-chip">' + esc(String(tb.type || 'other').toUpperCase()) + ': ' + esc(String(tb.count)) + ' (' + esc(formatBytes(tb.bytes || 0)) + ')</span>'
+          ).join('') + '</div>'
+        : '';
       const okRow = document.createElement('div');
       okRow.className = 'prep-row';
       okRow.innerHTML =
         '<span class="status-orb ok">✓</span>' +
         '<div class="prep-row-body">' +
-          '<strong>' + fileCount + ' archivos listos</strong> (' + esc(formatBytes(data.bytes || 0)) + '). Se van a publicar.' +
-          (files.length ? '<details style="margin-top:4px"><summary class="link-btn" style="font-size:.82rem">Ver lista de archivos</summary><ul class="clean-list">' +
-            files.slice(0, 60).map((f) => '<li><code>' + esc(f.path) + '</code> (' + esc(formatBytes(f.size)) + ')</li>').join('') + '</ul></details>' : '') +
+          '<strong>' + fileCount + ' archivos listos</strong> (' + esc(formatBytes(data.bytes || 0)) + '). Se van a publicar en <strong>' + esc(friendlyModeName(currentMode)) + '</strong>.' +
+          mdChipsHtml +
+          (files.length ? '<details style="margin-top:6px"><summary class="link-btn" style="font-size:.82rem">Ver lista ordenada de archivos (tipo, tamaño y fecha)</summary><ul class="clean-list">' +
+            files.slice(0, 80).map((f) => {
+              const dt = f.modTime ? ' · ' + String(f.modTime).slice(0, 10) : '';
+              const tp = f.type ? '[' + f.type + '] ' : '';
+              return '<li><code>' + esc(f.path) + '</code> <span class="muted-note">' + esc(tp + formatBytes(f.size) + dt) + '</span></li>';
+            }).join('') + '</ul></details>' : '') +
         '</div>';
       rows.appendChild(okRow);
+
+      if (data.thirdPartyNotice) {
+        const r11Box = document.createElement('div');
+        r11Box.className = 'aero-callout-blue';
+        r11Box.innerHTML = '<strong>' + esc(data.thirdPartyNotice) + '</strong>' +
+          (data.freeTierNotice ? '<div class="muted-note" style="margin-top:4px">' + esc(data.freeTierNotice) + '</div>' : '');
+        rows.appendChild(r11Box);
+      }
+
+      if (data.requiresProviderSwitchConfirmation && data.switchWarning) {
+        preparedNeedsSwitchConfirm = true;
+        const swBox = document.getElementById('provider-switch-box');
+        const swMsg = document.getElementById('provider-switch-msg');
+        if (swMsg) swMsg.textContent = data.switchWarning;
+        if (swBox) swBox.classList.remove('hidden');
+      }
 
       if (excluded.length) {
         const hasBig = excluded.some((e) => /tama|size|MiB|MB|grande|límite/i.test(e));
@@ -1229,6 +1546,11 @@
     document.getElementById('step3-footer-note').textContent = 'Subiendo tu página y creando el enlace seguro...';
 
     try {
+      const pwCheck = document.getElementById('pw-enable-check');
+      const pwVal = (pwCheck && pwCheck.checked && !pwCheck.disabled)
+        ? (document.getElementById('publish-password-input').value || '')
+        : '';
+      const swChk = document.getElementById('provider-switch-check');
       const startRes = await api('POST', '/api/publish/start', {
         folder: currentFolder,
         name: slugifySiteName(document.getElementById('publish-name-input').value.trim() || 'mi-sitio'),
@@ -1239,6 +1561,9 @@
         publicUrl: document.getElementById('named-url-input').value.trim(),
         port: Number(document.getElementById('named-port-input').value || 0),
         tunnelToken: document.getElementById('named-token-input').value.trim(),
+        teamId: (document.getElementById('vercel-team-input') && document.getElementById('vercel-team-input').value.trim()) || '',
+        confirmProviderSwitch: Boolean(preparedNeedsSwitchConfirm && swChk && swChk.checked),
+        password: pwVal,
         allowSecrets: Boolean(allowSecrets),
         confirmSecretsSecondCheck: Boolean(allowSecrets),
         allowPublicDb: Boolean(preparedHasSqlite && document.getElementById('sqlite-confirm-check').checked)
@@ -1322,7 +1647,10 @@
     const sites = data.sites || [];
     list.innerHTML = '';
 
-    const isSiteRunning = (s) => (s.status || s.state) === 'running';
+    const isSiteRunning = (s) => {
+      const st = (s.status || s.state || '').toLowerCase();
+      return st === 'running' || st === 'published';
+    };
     const onlineCount = sites.filter(isSiteRunning).length;
     lastKnownOnlineCount = onlineCount;
     badge.textContent = String(onlineCount);
@@ -1354,13 +1682,15 @@
 
     sites.forEach((s) => {
       const st = (s.status || s.state || 'stopped').toLowerCase();
-      const online = st === 'running';
+      const isExtProv = Boolean(s.provider) || isExternalProviderMode(s.mode);
+      const online = st === 'running' || (isExtProv && st === 'published');
       const warnState = st === 'waiting_keychain' || st === 'degraded' || (online && !s.publicUrl);
-      const modeTxt = s.mode === 'named' ? 'Enlace propio' : (s.mode === 'vps' ? 'Servidor propio' : 'Enlace temporal');
-      const stateTxt = online ? (s.publicUrl ? 'En línea' : 'Conectando...') : (warnState ? 'Atención' : 'Apagado');
+      const modeTxt = friendlyModeName(s.provider || s.mode);
+      const stateTxt = online ? (s.publicUrl ? (isExtProv ? 'Publicado' : 'En línea') : 'Conectando...') : (warnState ? 'Atención' : 'Apagado');
       const orbCls = online && s.publicUrl ? 'ok' : (warnState ? 'warn' : 'idle');
       const orbSym = online && s.publicUrl ? '✓' : (warnState ? '!' : '·');
       const displayUrl = (online && s.publicUrl) ? s.publicUrl.replace(/^https?:\/\//, '') : '—';
+      const lockBadge = s.passwordProtected ? '<span class="site-lock-badge" title="Protección básica con contraseña (quien tenga la contraseña puede reenviarla)">🔒 Protección básica</span>' : '';
       const pending = s.pendingChanges || null;
       const pendingCount = pending ? (pending.count || 0) : 0;
       const oversizedList = (pending && Array.isArray(pending.oversized)) ? pending.oversized : [];
@@ -1393,19 +1723,20 @@
       row.className = 'site-row';
       row.innerHTML =
         '<span class="status-orb ' + orbCls + '" title="' + esc(stateTxt) + '" aria-label="' + esc(stateTxt) + '">' + orbSym + '</span>' +
-        '<div><div class="site-name">' + esc(s.name) + '</div><div class="site-sub">' + esc(modeTxt + ' · ' + stateTxt) + '</div>' + pendingHtml + '</div>' +
+        '<div><div class="site-name">' + esc(s.name) + lockBadge + '</div><div class="site-sub">' + esc(modeTxt + ' · ' + stateTxt) + '</div>' + pendingHtml + '</div>' +
         '<div class="site-url">' + esc(displayUrl) + '</div>' +
         '<div class="row-actions">' +
           (online
             ? '<button class="pill-btn silver sm act-open" type="button"' + (s.publicUrl ? '' : ' disabled') + '>Abrir</button>' +
               '<button class="pill-btn silver sm act-copy" type="button"' + (s.publicUrl ? '' : ' disabled') + '>Copiar</button>' +
               (s.folder ? '<button class="pill-btn silver sm act-customize" type="button">Personalizar</button>' : '') +
-              (s.folder ? '<button class="' + updCls + '" type="button">' + updLabel + '</button>' : '') +
-              '<button class="pill-btn silver sm act-logs" type="button">Registros</button>' +
-              '<button class="pill-btn silver sm act-stop" type="button">Apagar</button>'
+              (s.folder && !isExtProv ? '<button class="' + updCls + '" type="button">' + updLabel + '</button>' : '') +
+              '<button class="pill-btn silver sm act-rollback" type="button">Versiones</button>' +
+              (!isExtProv ? '<button class="pill-btn silver sm act-logs" type="button">Registros</button><button class="pill-btn silver sm act-stop" type="button">Apagar</button>' : '<button class="pill-btn silver sm act-remove" type="button">Quitar</button>')
             : '<button class="pill-btn green sm act-start" type="button">Encender</button>' +
               (s.folder ? '<button class="pill-btn silver sm act-customize" type="button">Personalizar</button>' : '') +
               (s.folder ? '<button class="' + updCls + '" type="button">' + updLabel + '</button>' : '') +
+              '<button class="pill-btn silver sm act-rollback" type="button">Versiones</button>' +
               '<button class="pill-btn silver sm act-logs" type="button">Registros</button>' +
               '<button class="pill-btn silver sm act-remove" type="button">Quitar</button>') +
         '</div>';
@@ -1515,7 +1846,93 @@
           await runQuickSiteUpdate({});
         };
       }
-      row.querySelector('.act-logs').onclick = async () => {
+      const rbBtn = row.querySelector('.act-rollback');
+      if (rbBtn) {
+        rbBtn.onclick = async () => {
+          if (isExtProv) {
+            const res = await api('GET', '/api/providers/deploys?name=' + encodeURIComponent(s.name), undefined, 25000);
+            const deploys = (res.data && res.data.deploys) || [];
+            const listHtml = deploys.length
+              ? deploys.map((d) => {
+                  const badge = d.active ? '<span class="style-rec-tag">Activa ahora</span>' : '<button class="pill-btn blue sm act-do-rb" data-rel-id="' + esc(d.id) + '" type="button">Activar este despliegue</button>';
+                  return '<div class="prep-row"><div class="prep-row-body"><strong>' + esc(d.id) + '</strong><div class="muted-note">' + esc(d.createdAt || '') + ' · ' + esc(d.state || '') + '</div></div>' + badge + '</div>';
+                }).join('')
+              : '<p class="muted-note">' + esc(extractErrMsg(res.data, 'No se encontraron despliegues previos en ' + modeTxt + '.')) + '</p>';
+            await openModal({
+              title: 'Despliegues en ' + modeTxt + ' — «' + s.name + '»',
+              html: '<p class="muted-note">Activar un despliegue anterior conserva la misma URL en ' + esc(modeTxt) + '.</p><div class="stack-sm">' + listHtml + '</div>',
+              hideConfirm: true,
+              cancelLabel: 'Cerrar',
+              wide: true,
+              onOpen: (bodyEl, closeCur) => {
+                bodyEl.querySelectorAll('.act-do-rb').forEach((b) => {
+                  b.onclick = async () => {
+                    const did = b.getAttribute('data-rel-id');
+                    closeCur();
+                    const ok = await openModal({
+                      title: '¿Restaurar despliegue en ' + modeTxt + '?',
+                      html: '<p>Se activará el despliegue <code>' + esc(did) + '</code> en <strong>' + esc(modeTxt) + '</strong> conservando la misma URL.</p>',
+                      confirmLabel: 'Sí, restaurar',
+                      cancelLabel: 'Cancelar',
+                      variant: 'blue'
+                    });
+                    if (!ok) return;
+                    const r = await api('POST', '/api/providers/rollback', { name: s.name, deployId: did }, 35000);
+                    if (!r.ok || (r.data && r.data.error)) {
+                      showAlert(extractErrMsg(r.data, 'No se pudo restaurar ese despliegue.'));
+                      return;
+                    }
+                    showToast('¡Listo! Despliegue ' + did + ' restaurado en ' + modeTxt);
+                    loadSites();
+                  };
+                });
+              }
+            });
+            return;
+          }
+          const res = await api('GET', '/api/sites/releases?name=' + encodeURIComponent(s.name), undefined, 15000);
+          const releases = (res.data && res.data.releases) || [];
+          const listHtml = releases.length
+            ? releases.map((rel) => {
+                const when = rel.createdAt ? new Date(rel.createdAt).toLocaleString() : rel.id;
+                const badge = rel.active ? '<span class="style-rec-tag">Activa ahora</span>' : '<button class="pill-btn blue sm act-do-rb" data-rel-id="' + esc(rel.id) + '" type="button">Volver a esta versión</button>';
+                return '<div class="prep-row"><div class="prep-row-body"><strong>' + esc(rel.id) + '</strong><div class="muted-note">' + esc(when) + ' · ' + esc(String(rel.files || 0)) + ' archivos · ' + esc(formatBytes(rel.bytes || 0)) + '</div></div>' + badge + '</div>';
+              }).join('')
+            : '<p class="muted-note">Todavía no hay versiones archivadas anteriores para este sitio. Cada vez que actualizás, Click2Site guarda hasta 3 versiones previas.</p>';
+          await openModal({
+            title: 'Versiones anteriores de «' + s.name + '»',
+            html: '<p class="muted-note">Volver a una versión anterior conserva exactamente el mismo enlace sin reiniciar el túnel.</p><div class="stack-sm">' + listHtml + '</div>',
+            hideConfirm: true,
+            cancelLabel: 'Cerrar',
+            wide: true,
+            onOpen: (bodyEl, closeCur) => {
+              bodyEl.querySelectorAll('.act-do-rb').forEach((b) => {
+                b.onclick = async () => {
+                  const rid = b.getAttribute('data-rel-id');
+                  closeCur();
+                  const ok = await openModal({
+                    title: '¿Volver «' + s.name + '» a la versión anterior?',
+                    html: '<p>Se activará la release <code>' + esc(rid) + '</code> sin reiniciar el túnel y conservando el mismo enlace.</p>',
+                    confirmLabel: 'Sí, volver atrás',
+                    cancelLabel: 'Cancelar',
+                    variant: 'blue'
+                  });
+                  if (!ok) return;
+                  const r = await api('POST', '/api/sites/rollback', { name: s.name, releaseId: rid, confirm: true }, 20000);
+                  if (!r.ok || (r.data && r.data.error)) {
+                    showAlert(extractErrMsg(r.data, 'No se pudo restaurar esa versión.'));
+                    return;
+                  }
+                  showToast('¡Listo! «' + s.name + '» volvió a ' + rid + ' (mismo enlace)');
+                  loadSites();
+                };
+              });
+            }
+          });
+        };
+      }
+      const logsBtn = row.querySelector('.act-logs');
+      if (logsBtn) logsBtn.onclick = async () => {
         const res = await api('GET', '/api/sites/logs?name=' + encodeURIComponent(s.name), undefined, 15000);
         const events = (res.data && res.data.events) || [];
         const lines = events.length
@@ -1572,35 +1989,78 @@
   /* ================= HERRAMIENTAS AVANZADAS ("Más cosas", Pág. 4) ================= */
   async function openAdvancedTool(tool) {
     if (tool === 'connections') {
-      const [cRes, gRes] = await Promise.all([api('GET', '/api/connections'), api('GET', '/api/cloudflare/guide')]);
+      const [cRes, gRes, pRes] = await Promise.all([
+        api('GET', '/api/connections'),
+        api('GET', '/api/cloudflare/guide'),
+        api('GET', '/api/providers')
+      ]);
       const conns = (cRes.data && cRes.data.connections) || [];
       const steps = ((gRes.data && gRes.data.guide && gRes.data.guide.steps) || []);
-      let html = '<h3>Credenciales en el llavero seguro</h3>';
+      const provs = (pRes.data && pRes.data.providers) || [];
+      if (provs.length) providersCache = provs;
+      if (pRes.data && pRes.data.capabilities) capabilitiesCache = pRes.data.capabilities;
+
+      let html = '<h3>Hosting estático (Netlify, Vercel, Cloudflare Workers)</h3>' +
+        '<p class="muted-note">Publicá sin servidor propio ni terminal. Los tokens se guardan solo en el llavero seguro y nunca se muestran completos.</p>' +
+        '<div class="stack-sm">' +
+        provs.map((p) => {
+          const stBadge = p.connected
+            ? '<span class="style-rec-tag">Conectado</span>'
+            : '<span class="muted-note">Sin conectar</span>';
+          return '<div class="prep-row"><div class="prep-row-body"><strong>' + esc(p.displayName) + '</strong> ' + stBadge +
+            '<div class="muted-note">' + esc((p.guide && p.guide.freeTierNotice) || '') + '</div></div>' +
+            '<button class="pill-btn blue sm act-connect-prov" data-prov="' + esc(p.provider) + '" type="button">' + (p.connected ? 'Reconectar' : 'Conectar') + '</button></div>';
+        }).join('') +
+        '</div>';
+
+      html += '<h3 style="margin-top:12px">Credenciales guardadas en el llavero (sin valores)</h3>';
       if (!conns.length) {
         html += '<p class="muted-note">No hay credenciales guardadas todavía.</p>';
       } else {
-        html += conns.map((c) =>
-          '<div class="prep-row"><div class="prep-row-body"><strong>' + esc(c.name) + '</strong> <span class="muted-note">(' + esc(c.type) + ')</span></div>' +
-          '<button class="pill-btn silver sm del-conn" data-name="' + esc(c.name) + '" type="button">Borrar</button></div>'
-        ).join('');
+        html += conns.map((c) => {
+          const aff = (c.affectedSites && c.affectedSites.length)
+            ? '<div class="muted-note">Sitios que la usan: ' + esc(c.affectedSites.join(', ')) + '</div>'
+            : '';
+          return '<div class="prep-row"><div class="prep-row-body"><strong>' + esc(c.name) + '</strong> <span class="muted-note">(' + esc(c.type) + ')</span>' + aff + '</div>' +
+            '<button class="pill-btn silver sm del-conn" data-name="' + esc(c.name) + '" type="button">Borrar</button></div>';
+        }).join('');
       }
-      html += '<h3 style="margin-top:8px">Cómo conectar tu dominio propio con Cloudflare</h3>' +
-        steps.map((st, idx) => '<div class="aero-box"><strong>' + (idx + 1) + '. ' + esc(st.title) + '</strong><p class="muted-note">' + esc(st.body) + '</p></div>').join('');
+      const cfTplUrl = (gRes.data && gRes.data.guide && gRes.data.guide.apiTokenTemplateUrl) || '';
+      html += '<h3 style="margin-top:12px">Cómo conectar tu dominio propio con Cloudflare</h3>' +
+        (cfTplUrl ? '<div style="margin:6px 0 8px"><button id="m-cf-tunnel-tpl" class="pill-btn blue sm" type="button">Abrir formulario prearmado de API Token (Túnel + DNS) ↗</button></div>' : '') +
+        steps.map((st, idx) => '<div class="aero-box"><strong>' + (idx + 1) + '. ' + esc(st.title) + '</strong><p class="muted-note">' + esc(st.detail || st.body || '') + '</p></div>').join('');
 
       await openModal({
-        title: 'Conexiones y dominio propio',
+        title: 'Conexiones, hosting estático y dominio propio',
         html: html,
         hideConfirm: true,
         cancelLabel: 'Cerrar',
         wide: true,
         onOpen: (bodyEl, closeCur) => {
+          const cfTplBtn = bodyEl.querySelector('#m-cf-tunnel-tpl');
+          if (cfTplBtn && cfTplUrl) {
+            cfTplBtn.onclick = () => api('POST', '/api/open-url', { url: cfTplUrl }, 10000);
+          }
+          bodyEl.querySelectorAll('.act-connect-prov').forEach((b) => {
+            b.onclick = async () => {
+              const prov = b.getAttribute('data-prov');
+              closeCur();
+              await openProviderConnectModal(prov);
+              openAdvancedTool('connections');
+            };
+          });
           bodyEl.querySelectorAll('.del-conn').forEach((b) => {
             b.onclick = async () => {
               const name = b.getAttribute('data-name');
               closeCur();
+              const checkRes = await api('POST', '/api/connections/delete', { name: name, confirm: false });
+              const affList = (checkRes.data && checkRes.data.affectedSites) || [];
+              const affMsg = affList.length
+                ? '<div class="aero-callout-yellow" style="margin-top:8px"><strong>Atención:</strong> estos sitios dejarán de poder actualizarse o reconectarse hasta guardar un token nuevo: <code>' + esc(affList.join(', ')) + '</code>.</div>'
+                : '<p>Ningún sitio registrado usa esta credencial actualmente.</p>';
               const ok = await openModal({
                 title: '¿Borrar «' + name + '»?',
-                html: '<p>Si un sitio usa este token, dejará de poder reconectarse hasta guardar uno nuevo.</p>',
+                html: '<p>Se quitará la credencial del llavero seguro.</p>' + affMsg,
                 confirmLabel: 'Sí, borrar',
                 cancelLabel: 'Cancelar',
                 variant: 'red'
@@ -1608,10 +2068,93 @@
               if (ok) {
                 await api('POST', '/api/connections/delete', { name: name, confirm: true });
                 showToast('Conexión borrada');
+                await loadProvidersAndCapabilities();
               }
               openAdvancedTool('connections');
             };
           });
+        }
+      });
+      return;
+    }
+
+    if (tool === 'fallback') {
+      const sRes = await api('GET', '/api/sites', undefined, 15000);
+      const sites = (sRes.data && sRes.data.sites) || [];
+      if (!sites.length) {
+        await openModal({
+          title: 'Orden de respaldo (HE-5)',
+          html: '<p class="muted-note">Todavía no publicaste ningún sitio. Cuando publiques uno, podrás elegir su orden de respaldo (incluyendo Netlify, Vercel y Cloudflare Workers).</p>',
+          hideConfirm: true,
+          cancelLabel: 'Cerrar'
+        });
+        return;
+      }
+      const allModes = [
+        { id: 'quick', label: 'Enlace temporal (quick)' },
+        { id: 'named', label: 'Enlace propio (named)' },
+        { id: 'ssh', label: 'Respaldo SSH (localhost.run)' },
+        { id: 'netlify', label: 'Netlify (hosting estático)' },
+        { id: 'vercel', label: 'Vercel (hosting estático)' },
+        { id: 'cloudflare-workers', label: 'Cloudflare Workers (Static Assets)' }
+      ];
+      const optsHtml = sites.map((s) => '<option value="' + esc(s.name) + '">' + esc(s.name + ' (' + friendlyModeName(s.provider || s.mode) + ')') + '</option>').join('');
+      const checksHtml = allModes.map((m) =>
+        '<label class="aero-check"><input type="checkbox" class="fb-mode-chk" value="' + esc(m.id) + '"><span>' + esc(m.label) + '</span></label>'
+      ).join('');
+      await openModal({
+        title: 'Orden de respaldo con proveedores (HE-5)',
+        html:
+          '<p class="muted-note">Elegí los modos permitidos para un sitio. Cambiar de proveedor cambia la URL pública y el contenido anterior sigue en el proveedor viejo hasta retirarlo manualmente.</p>' +
+          '<label class="aero-field"><span>Sitio</span><select id="fb-site-sel">' + optsHtml + '</select></label>' +
+          '<div class="stack-sm" style="margin-top:8px">' + checksHtml + '</div>' +
+          '<div id="fb-warn-box" class="aero-callout-yellow hidden" style="margin-top:8px"></div>' +
+          '<div style="margin-top:10px"><button id="fb-save-btn" class="pill-btn blue sm" type="button">Guardar orden de respaldo</button></div>',
+        hideConfirm: true,
+        cancelLabel: 'Cerrar',
+        wide: true,
+        onOpen: (bodyEl) => {
+          const sel = bodyEl.querySelector('#fb-site-sel');
+          const warnBox = bodyEl.querySelector('#fb-warn-box');
+          const syncChecks = () => {
+            const cur = sites.find((s) => s.name === sel.value);
+            const active = new Set((cur && cur.modes) || [cur ? (cur.provider || cur.mode) : 'quick']);
+            bodyEl.querySelectorAll('.fb-mode-chk').forEach((c) => { c.checked = active.has(c.value); });
+          };
+          sel.onchange = syncChecks;
+          syncChecks();
+
+          bodyEl.querySelector('#fb-save-btn').onclick = async () => {
+            const picked = Array.from(bodyEl.querySelectorAll('.fb-mode-chk:checked')).map((c) => c.value);
+            if (!picked.length) {
+              warnBox.textContent = 'Elegí al menos un modo.';
+              warnBox.classList.remove('hidden');
+              return;
+            }
+            let r = await api('POST', '/api/sites/fallback', { name: sel.value, modes: picked });
+            if (r.status === 409 && r.data && r.data.requiresConfirmation) {
+              const confirmDual = await openModal({
+                title: '¿Confirmar dos proveedores externos?',
+                html: '<p>' + esc(r.data.error || 'Un sitio nunca se publica en dos proveedores externos a la vez sin confirmación explícita.') + '</p>',
+                confirmLabel: 'Sí, confirmo',
+                cancelLabel: 'Cancelar',
+                variant: 'red'
+              });
+              if (!confirmDual) return;
+              r = await api('POST', '/api/sites/fallback', { name: sel.value, modes: picked, confirmProviderSwitch: true });
+            }
+            if (!r.ok || (r.data && r.data.error)) {
+              warnBox.textContent = extractErrMsg(r.data, 'No se pudo guardar el orden de respaldo.');
+              warnBox.classList.remove('hidden');
+              return;
+            }
+            if (r.data && r.data.urlChangeWarning) {
+              warnBox.textContent = r.data.urlChangeWarning;
+              warnBox.classList.remove('hidden');
+            }
+            showToast('Orden de respaldo guardado para «' + sel.value + '»');
+            loadSites();
+          };
         }
       });
       return;
@@ -1952,7 +2495,7 @@
           x.classList.toggle('selected', sel);
           x.setAttribute('aria-checked', String(sel));
         });
-        document.getElementById('named-fields').classList.toggle('hidden', currentMode !== 'named');
+        syncStep3ModePanels();
         preparedReleaseId = '';
         step3Valid = false;
         syncStepper();
@@ -1960,6 +2503,29 @@
         preparePublish();
       };
     });
+    const connectStep3Btn = document.getElementById('btn-step3-connect-provider');
+    if (connectStep3Btn) {
+      connectStep3Btn.onclick = async () => {
+        await openProviderConnectModal(currentMode);
+        if (step1Valid) await preparePublish();
+      };
+    }
+    const pwChk = document.getElementById('pw-enable-check');
+    if (pwChk) {
+      pwChk.onchange = () => {
+        const wrap = document.getElementById('pw-input-wrap');
+        if (wrap) wrap.classList.toggle('hidden', !pwChk.checked);
+        if (!pwChk.checked) {
+          const inp = document.getElementById('publish-password-input');
+          if (inp) inp.value = '';
+        }
+        updatePublishButtonState();
+      };
+    }
+    const pwInp = document.getElementById('publish-password-input');
+    if (pwInp) pwInp.oninput = updatePublishButtonState;
+    const swChk = document.getElementById('provider-switch-check');
+    if (swChk) swChk.onchange = updatePublishButtonState;
     document.getElementById('confirm-publish-check').onchange = updatePublishButtonState;
     document.getElementById('sqlite-confirm-check').onchange = updatePublishButtonState;
     document.getElementById('btn-step3-back').onclick = () => goToStep(2);
@@ -2063,6 +2629,7 @@
     loadDoctor();
     loadSites();
     loadDaemonStatus();
+    loadProvidersAndCapabilities();
 
     if (new URLSearchParams(window.location.search).get('guide') === '1') {
       openModal({

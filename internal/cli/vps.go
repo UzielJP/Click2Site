@@ -6,10 +6,10 @@ import (
 	"os"
 	"path/filepath"
 
-	"prompt2site/internal/release"
-	"prompt2site/internal/secrets"
-	"prompt2site/internal/state"
-	"prompt2site/internal/vps"
+	"click2site/internal/release"
+	"click2site/internal/secrets"
+	"click2site/internal/state"
+	"click2site/internal/vps"
 )
 
 // cmdVPS implementa `click2site vps ...` para gestionar servidores VPS propios
@@ -26,7 +26,7 @@ func (c *ctx) cmdVPS(args []string) int {
   click2site vps trust --server N [--yes] [--json]
   click2site vps test --server N [--json]
   click2site vps bootstrap --server N [--firewall] [--ssh-port 22] [--yes] [--json]
-  click2site vps deploy <carpeta> --server N --site S --domain D [--allow-secrets] [--yes] [--json]
+  click2site vps deploy <carpeta> --server N --site S --domain D [--password-file F | --password-stdin] [--auth-user U] [--allow-secrets] [--yes] [--json]
   click2site vps releases --server N --site S [--json]
   click2site vps rollback --server N --site S --release R [--yes] [--json]
   click2site vps status --domain D [--server N] [--json]
@@ -298,7 +298,8 @@ func (c *ctx) cmdVPSBootstrap(args []string) int {
 
 func (c *ctx) cmdVPSDeploy(args []string) int {
 	var serverName, siteName, domain, releaseID string
-	var allowSecrets, yes bool
+	var passwordFile, authUser string
+	var allowSecrets, passwordStdin, yes bool
 	var maxFileSize int64
 	fs := c.newFlagSet("vps deploy")
 	fs.StringVar(&serverName, "server", "", "nombre del servidor VPS")
@@ -307,12 +308,34 @@ func (c *ctx) cmdVPSDeploy(args []string) int {
 	fs.StringVar(&releaseID, "release", "", "release preparada previamente")
 	fs.BoolVar(&allowSecrets, "allow-secrets", false, "permitir subir aunque el escáner encuentre secretos")
 	fs.Int64Var(&maxFileSize, "max-file-size", 0, "límite máximo por archivo")
+	fs.StringVar(&passwordFile, "password-file", "", "archivo con la contraseña para Caddy basic_auth (PV-2; el hash se genera localmente)")
+	fs.BoolVar(&passwordStdin, "password-stdin", false, "leer contraseña de protección básica desde stdin (PV-2)")
+	fs.StringVar(&authUser, "auth-user", "click2site", "usuario para Caddy basic_auth (PV-2)")
 	fs.BoolVar(&yes, "yes", false, "confirmar subida y activación en el VPS")
 	if ok, code := c.parseFlags(fs, args); !ok {
 		return code
 	}
 	if fs.NArg() != 1 {
 		return c.fail("invalid_args", "click2site vps deploy: indicá la carpeta del proyecto")
+	}
+	if passwordFile != "" && passwordStdin {
+		return c.fail("invalid_args", "click2site vps deploy: indicá solo --password-file o --password-stdin")
+	}
+	var basicAuthHash string
+	if passwordFile != "" || passwordStdin {
+		if err := vps.ValidateBasicAuthUser(authUser); err != nil {
+			return c.fail("invalid_args", "click2site vps deploy: %v", err)
+		}
+		rawPw, err := c.readSecretFromSource(passwordFile, passwordStdin)
+		if err != nil {
+			return c.fail("invalid_args", "click2site vps deploy: %v", err)
+		}
+		// PV-2: el hash bcrypt se genera localmente antes de subir nada al VPS.
+		h, err := vps.HashBcrypt(rawPw, vps.DefaultBcryptCost)
+		if err != nil {
+			return c.fail("invalid_args", "click2site vps deploy: %v", err)
+		}
+		basicAuthHash = h
 	}
 	st, err := c.openVPSStore()
 	if err != nil {
@@ -334,13 +357,15 @@ func (c *ctx) cmdVPSDeploy(args []string) int {
 		siteName = sanitizeName(filepath.Base(abs))
 	}
 	opts := vps.DeployOptions{
-		Profile:      prof,
-		SiteName:     siteName,
-		Domain:       domain,
-		SiteDir:      siteDir,
-		ReleaseID:    releaseID,
-		MaxFileSize:  maxFileSize,
-		AllowSecrets: allowSecrets,
+		Profile:       prof,
+		SiteName:      siteName,
+		Domain:        domain,
+		SiteDir:       siteDir,
+		ReleaseID:     releaseID,
+		MaxFileSize:   maxFileSize,
+		AllowSecrets:  allowSecrets,
+		BasicAuthUser: authUser,
+		BasicAuthHash: basicAuthHash,
 	}
 	plan, err := st.PrepareDeploy(opts)
 	if err != nil {
@@ -357,6 +382,9 @@ func (c *ctx) cmdVPSDeploy(args []string) int {
 		}
 		fmt.Fprintf(c.out, "Destino VPS: %s (%s) — Sitio: %s — Dominio: https://%s\n", plan.ServerName, plan.Host, plan.SiteName, plan.Domain)
 		fmt.Fprintf(c.out, "Release preparada: %s (%d archivos, %d bytes)\n", plan.Summary.ReleaseID, plan.Summary.Files, plan.Summary.Bytes)
+		if plan.PasswordProtected {
+			fmt.Fprintln(c.out, "Acceso: protección básica con contraseña vía Caddy basic_auth (quien tenga la contraseña puede reenviarla).")
+		}
 		fmt.Fprintf(c.out, "Caddyfile a validar:\n%s\n", plan.Caddyfile)
 		fmt.Fprintln(c.errOut, "Volvé a ejecutar con --yes para subir y activar en el VPS (código 2).")
 		return ExitNeedConfirm

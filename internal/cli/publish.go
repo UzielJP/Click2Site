@@ -1,41 +1,49 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
-	"prompt2site/internal/cloudflare"
-	"prompt2site/internal/release"
-	"prompt2site/internal/scaffold"
-	"prompt2site/internal/secrets"
-	"prompt2site/internal/server"
-	"prompt2site/internal/state"
+	"click2site/internal/cloudflare"
+	"click2site/internal/provider"
+	"click2site/internal/release"
+	"click2site/internal/scaffold"
+	"click2site/internal/secrets"
+	"click2site/internal/server"
+	"click2site/internal/state"
 )
 
 // publishWaitTimeout controla cuánto espera publish la URL pública (60 s por defecto; sobreescribible en tests).
 var publishWaitTimeout = 60 * time.Second
 
 type publishOpts struct {
-	name          string
-	mode          string
-	port          int
-	yes           bool
-	releaseID     string
-	allowSecrets  bool
-	maxFileSize   int64
-	publicURL     string
-	tokenFile     string
-	tokenStdin    bool
-	tunnelToken   string
-	fallback      string
-	jsonStream    bool
-	verifyNamed   bool
-	allowPublicDB bool
+	name                  string
+	mode                  string
+	port                  int
+	yes                   bool
+	releaseID             string
+	allowSecrets          bool
+	maxFileSize           int64
+	publicURL             string
+	tokenFile             string
+	tokenStdin            bool
+	tunnelToken           string
+	fallback              string
+	jsonStream            bool
+	verifyNamed           bool
+	allowPublicDB         bool
+	teamID                string
+	confirmProviderSwitch bool
+	passwordFile          string
+	passwordStdin         bool
+	clearPassword         bool
 }
 
 // cmdPublish implementa `click2site publish`.
@@ -43,20 +51,25 @@ func (c *ctx) cmdPublish(args []string) int {
 	opts := publishOpts{mode: "quick"}
 	fs := c.newFlagSet("publish")
 	fs.StringVar(&opts.name, "name", "", "nombre del sitio (por defecto, el de la carpeta)")
-	fs.StringVar(&opts.mode, "mode", "quick", "modo de túnel: quick, named o ssh")
+	fs.StringVar(&opts.mode, "mode", "quick", "modo: quick, named, ssh, netlify, vercel o cloudflare-workers")
 	fs.IntVar(&opts.port, "port", 0, "puerto local (0 = automático)")
 	fs.BoolVar(&opts.yes, "yes", false, "publicar sin pedir confirmación")
 	fs.StringVar(&opts.releaseID, "release", "", "ID de la release preparada previamente a publicar")
 	fs.BoolVar(&opts.allowSecrets, "allow-secrets", false, "publicar aunque el escáner encuentre secretos")
 	fs.Int64Var(&opts.maxFileSize, "max-file-size", 0, "tamaño máximo de archivo en bytes (0 = 64 MiB)")
 	fs.StringVar(&opts.publicURL, "public-url", "", "URL pública para el modo named (https://...)")
-	fs.StringVar(&opts.tokenFile, "token-file", "", "ruta a un archivo que contiene el token del túnel named")
-	fs.BoolVar(&opts.tokenStdin, "token-stdin", false, "leer el token del túnel named desde stdin")
+	fs.StringVar(&opts.tokenFile, "token-file", "", "ruta a un archivo que contiene el token")
+	fs.BoolVar(&opts.tokenStdin, "token-stdin", false, "leer el token desde stdin")
 	fs.StringVar(&opts.tunnelToken, "tunnel-token", "", "OBSOLETO: usá --token-file o --token-stdin (se eliminará en la próxima versión)")
-	fs.StringVar(&opts.fallback, "fallback", "", "orden de respaldo de modos separado por comas (p. ej. quick,ssh o none)")
+	fs.StringVar(&opts.fallback, "fallback", "", "orden de respaldo separado por comas (quick, ssh, named, netlify, vercel, cloudflare-workers o none)")
 	fs.BoolVar(&opts.jsonStream, "json-stream", false, "emitir eventos de progreso en formato NDJSON (un evento por línea)")
 	fs.BoolVar(&opts.verifyNamed, "verify", false, "comprobar que la URL pública en modo named responda con el contenido publicado")
 	fs.BoolVar(&opts.allowPublicDB, "allow-public-db", false, "confirmación aparte requerida al publicar bases de datos SQLite (se publica la base completa sin escaneo binario)")
+	fs.StringVar(&opts.teamID, "team-id", "", "Team ID opcional al desplegar en Vercel")
+	fs.BoolVar(&opts.confirmProviderSwitch, "confirm-provider-switch", false, "confirmación explícita al cambiar de proveedor o incluir más de un proveedor externo")
+	fs.StringVar(&opts.passwordFile, "password-file", "", "archivo con la contraseña de protección básica (PV-1; nunca como argumento)")
+	fs.BoolVar(&opts.passwordStdin, "password-stdin", false, "leer contraseña de protección básica desde stdin (PV-1)")
+	fs.BoolVar(&opts.clearPassword, "clear-password", false, "quitar protección básica con contraseña del sitio")
 
 	if ok, code := c.parseFlags(fs, args); !ok {
 		return code
@@ -64,10 +77,38 @@ func (c *ctx) cmdPublish(args []string) int {
 	if fs.NArg() != 1 {
 		return c.publishFail(opts.jsonStream, "validate", "invalid_args", "click2site publish: se espera exactamente una carpeta")
 	}
-	switch opts.mode {
-	case "quick", "named", "ssh":
-	default:
-		return c.publishFail(opts.jsonStream, "validate", "invalid_args", "click2site publish: modo inválido %q (quick, named o ssh)", opts.mode)
+	if provider.IsExternalProvider(opts.mode) {
+		opts.mode = provider.CanonicalName(opts.mode)
+	}
+	isExternal := provider.IsExternalProvider(opts.mode)
+	if !isExternal {
+		switch opts.mode {
+		case "quick", "named", "ssh":
+		default:
+			return c.publishFail(opts.jsonStream, "validate", "invalid_args", "click2site publish: modo inválido %q (quick, named, ssh, netlify, vercel o cloudflare-workers)", opts.mode)
+		}
+	}
+	wantsPassword := opts.passwordFile != "" || opts.passwordStdin
+	if wantsPassword {
+		if opts.tokenStdin && opts.passwordStdin {
+			return c.publishFail(opts.jsonStream, "validate", "invalid_args", "click2site publish: no podés usar --token-stdin y --password-stdin a la vez; usá --password-file o --token-file")
+		}
+		// PV-3: bloquear publicación con contraseña en modos sin soporte real.
+		if err := provider.CheckPasswordSupport(opts.mode); err != nil {
+			return c.publishFail(opts.jsonStream, "validate", provider.ErrorCode(err), "click2site publish: %v", err)
+		}
+	}
+	var passwordHash string
+	if wantsPassword {
+		rawPw, err := c.resolvePassword(&opts)
+		if err != nil {
+			return c.publishFail(opts.jsonStream, "validate", "invalid_args", "click2site publish: %v", err)
+		}
+		h, err := server.HashPassword(rawPw)
+		if err != nil {
+			return c.publishFail(opts.jsonStream, "validate", "invalid_args", "click2site publish: %v", err)
+		}
+		passwordHash = h
 	}
 	token, err := c.resolveTunnelToken(&opts)
 	if err != nil {
@@ -117,12 +158,34 @@ func (c *ctx) cmdPublish(args []string) int {
 		}
 	}
 	modes := opts.fallbackModes()
-	for _, m := range modes {
+	externalInModes := map[string]bool{}
+	for i, m := range modes {
+		if provider.IsExternalProvider(m) {
+			modes[i] = provider.CanonicalName(m)
+			externalInModes[modes[i]] = true
+			continue
+		}
 		switch m {
 		case "quick", "named", "ssh":
 		default:
 			return c.publishFail(opts.jsonStream, "validate", "invalid_args", "click2site publish: modo de respaldo inválido %q", m)
 		}
+	}
+	if len(externalInModes) > 1 && !opts.confirmProviderSwitch {
+		msg := "un sitio nunca se publica en dos proveedores externos a la vez sin confirmación explícita (--confirm-provider-switch)"
+		if opts.jsonStream {
+			c.emitStream("confirm", "needs_confirmation", msg, map[string]any{"requiresProviderSwitchConfirmation": true, "modes": modes}, nil)
+			return ExitNeedConfirm
+		}
+		if c.json {
+			_ = c.outputJSON(map[string]any{"requiresConfirmation": true, "requiresProviderSwitchConfirmation": true, "modes": modes, "message": msg})
+			return ExitNeedConfirm
+		}
+		fmt.Fprintf(c.errOut, "click2site publish: %s (código de salida 2).\n", msg)
+		return ExitNeedConfirm
+	}
+	if isExternal {
+		return c.publishToExternalProvider(abs, siteDir, folder, name, opts, modes)
 	}
 	releasesDir, err := state.ReleasesDir(name)
 	if err != nil {
@@ -143,6 +206,9 @@ func (c *ctx) cmdPublish(args []string) int {
 		sum, err = store.LoadPrepared(opts.releaseID)
 		if err != nil {
 			return c.publishFail(opts.jsonStream, "prepare", "not_found", "click2site publish: %v", err)
+		}
+		if passwordHash != "" {
+			sum.Warnings = append(sum.Warnings, "protección básica con contraseña (PV-1 / R13): se pedirá contraseña antes de mostrar el sitio, pero esto es protección básica (quien tenga la contraseña puede reenviarla)")
 		}
 		if !opts.yes {
 			if opts.jsonStream {
@@ -217,6 +283,9 @@ func (c *ctx) cmdPublish(args []string) int {
 			}
 		}
 
+		if passwordHash != "" {
+			sum.Warnings = append(sum.Warnings, "protección básica con contraseña (PV-1 / R13): se pedirá contraseña antes de mostrar el sitio, pero esto es protección básica (quien tenga la contraseña puede reenviarla)")
+		}
 		if !opts.yes {
 			if opts.jsonStream {
 				c.emitStream("confirm", "needs_confirmation", "Se requiere confirmación antes de publicar", c.summaryMap(sum, opts, modes, panelMapping), nil)
@@ -269,17 +338,19 @@ func (c *ctx) cmdPublish(args []string) int {
 	}
 
 	req := map[string]any{
-		"name":         name,
-		"folder":       abs,
-		"siteDir":      siteDir,
-		"releaseId":    sum.ReleaseID,
-		"mode":         opts.mode,
-		"port":         opts.port,
-		"allowSecrets": opts.allowSecrets,
-		"maxFileSize":  opts.maxFileSize,
-		"publicURL":    opts.publicURL,
-		"tunnelToken":  opts.tunnelToken,
-		"modes":        modes,
+		"name":          name,
+		"folder":        abs,
+		"siteDir":       siteDir,
+		"releaseId":     sum.ReleaseID,
+		"mode":          opts.mode,
+		"port":          opts.port,
+		"allowSecrets":  opts.allowSecrets,
+		"maxFileSize":   opts.maxFileSize,
+		"publicURL":     opts.publicURL,
+		"tunnelToken":   opts.tunnelToken,
+		"modes":         modes,
+		"passwordHash":  passwordHash,
+		"clearPassword": opts.clearPassword,
 	}
 	var resp publishResp
 	if _, err := client.do(http.MethodPost, "/publish", req, &resp); err != nil {
@@ -398,11 +469,12 @@ func (c *ctx) cmdPublish(args []string) int {
 	}
 	if c.json {
 		outMap := map[string]any{
-			"site":      resp.Site,
-			"releaseId": resp.ReleaseID,
-			"mode":      resp.Mode,
-			"localUrl":  resp.LocalURL,
-			"publicUrl": publicURL,
+			"site":              resp.Site,
+			"releaseId":         resp.ReleaseID,
+			"mode":              resp.Mode,
+			"localUrl":          resp.LocalURL,
+			"publicUrl":         publicURL,
+			"passwordProtected": passwordHash != "" || resp.PasswordProtected,
 		}
 		if panelMapping != nil {
 			outMap["panelMapping"] = panelMapping
@@ -416,10 +488,269 @@ func (c *ctx) cmdPublish(args []string) int {
 	fmt.Fprintf(c.out, "Sitio %q publicado.\n", resp.Site)
 	fmt.Fprintf(c.out, "Local: %s\n", resp.LocalURL)
 	fmt.Fprintf(c.out, "Público: %s\n", publicURL)
+	if passwordHash != "" || resp.PasswordProtected {
+		fmt.Fprintln(c.out, "Acceso: protección básica con contraseña (quien tenga la contraseña puede reenviarla).")
+	}
 	if resp.Mode == "quick" {
 		fmt.Fprintln(c.errOut, "Aviso: el modo quick usa una URL temporal de Cloudflare, pensada solo para pruebas.")
 	}
 	return ExitOK
+}
+
+// publishToExternalProvider ejecuta el flujo completo R2/R3/R11/HE-2..HE-5 para
+// proveedores de hosting estático (Netlify, Vercel, Cloudflare Workers Static Assets).
+func (c *ctx) publishToExternalProvider(abs, siteDir, folder, name string, opts publishOpts, modes []string) int {
+	p, err := lookupProviderHook(opts.mode)
+	if err != nil {
+		return c.publishFail(opts.jsonStream, "validate", provider.ErrorCode(err), "click2site publish: %v", err)
+	}
+	if err := provider.ValidateSiteName(p.Name(), name); err != nil {
+		return c.publishFail(opts.jsonStream, "validate", provider.ErrorCode(err), "click2site publish: %v", err)
+	}
+
+	releasesDir, err := state.ReleasesDir(name)
+	if err != nil {
+		return c.publishFail(opts.jsonStream, "prepare", "internal_error", "click2site publish: %v", err)
+	}
+	if err := state.Ensure(filepath.Dir(releasesDir)); err != nil {
+		return c.publishFail(opts.jsonStream, "prepare", "internal_error", "click2site publish: %v", err)
+	}
+	store := &release.Store{Dir: releasesDir}
+
+	st, _ := state.Load()
+	var existing state.Site
+	var hasExisting bool
+	if st != nil {
+		existing, hasExisting = st.Get(name)
+	}
+	prevProvider := ""
+	if hasExisting {
+		if existing.Provider != "" {
+			prevProvider = existing.Provider
+		} else if existing.Mode != "" && existing.Mode != p.Name() {
+			prevProvider = existing.Mode
+		}
+	}
+
+	var sum release.Summary
+	if opts.jsonStream {
+		c.emitStream("prepare", "started", "Preparando y escaneando la release para "+p.DisplayName(), nil, nil)
+	}
+	if opts.releaseID != "" {
+		sum, err = store.LoadPrepared(opts.releaseID)
+		if err != nil {
+			return c.publishFail(opts.jsonStream, "prepare", "not_found", "click2site publish: %v", err)
+		}
+	} else {
+		if fi, err := os.Stat(siteDir); err != nil || !fi.IsDir() {
+			if _, scErr := scaffold.Run(scaffold.Options{SourceDir: abs, MaxFileSize: opts.maxFileSize}); scErr != nil {
+				return c.publishFail(opts.jsonStream, "prepare", "scaffold_error", "click2site publish: no existe %s y falló el scaffold automático (%v)", siteDir, scErr)
+			}
+		}
+		if _, err := loadSiteConfig(siteDir); err != nil {
+			return c.publishFail(opts.jsonStream, "prepare", "invalid_config", "click2site publish: %v", err)
+		}
+		sum, err = store.Prepare(siteDir, release.Options{
+			MaxFileSize:  opts.maxFileSize,
+			AllowSecrets: opts.allowSecrets,
+		})
+		if err != nil {
+			if se, ok := err.(*release.SecretsError); ok {
+				if opts.jsonStream {
+					c.emitStream("scan", "error", "El escáner de secretos bloqueó la publicación", nil, &cliErrorBody{
+						Code:     "secrets_found",
+						Message:  "secretos encontrados",
+						Findings: se.Findings,
+					})
+					return ExitError
+				}
+				c.printSecrets(se)
+				return ExitError
+			}
+			return c.publishFail(opts.jsonStream, "prepare", "internal_error", "click2site publish: %v", err)
+		}
+	}
+
+	guide := p.Guide()
+	switchWarning := ""
+	if prevProvider != "" && provider.CanonicalName(prevProvider) != p.Name() {
+		switchWarning = fmt.Sprintf(
+			"Este sitio estaba publicado en %q. Cambiar a %q cambiará la URL pública y el contenido anterior seguirá publicado en %q hasta que lo retires manualmente.",
+			prevProvider, p.DisplayName(), prevProvider,
+		)
+		sum.Warnings = append(sum.Warnings, switchWarning)
+	}
+	if hasSQLiteFiles(siteDir, sum.FileList) {
+		sum.Warnings = append(sum.Warnings, "aviso crítico de base de datos (PL-15): se publica la base SQLite completa y el escáner no revisa binarios; requiere confirmación aparte con --allow-public-db")
+	}
+
+	summaryPayload := c.summaryMap(sum, opts, modes, nil)
+	summaryPayload["provider"] = p.Name()
+	summaryPayload["providerDisplayName"] = p.DisplayName()
+	summaryPayload["thirdPartyNotice"] = guide.ThirdPartyNotice
+	summaryPayload["freeTierNotice"] = guide.FreeTierNotice
+	summaryPayload["publicNotice"] = "El sitio publicado será accesible públicamente desde internet."
+	if switchWarning != "" {
+		summaryPayload["switchWarning"] = switchWarning
+		summaryPayload["requiresProviderSwitchConfirmation"] = true
+	}
+
+	if !opts.yes {
+		if opts.jsonStream {
+			c.emitStream("confirm", "needs_confirmation", "Se requiere confirmación antes de publicar en "+p.DisplayName(), summaryPayload, nil)
+			return ExitNeedConfirm
+		}
+		if c.json {
+			_ = c.outputJSON(summaryPayload)
+			return ExitNeedConfirm
+		}
+		c.printPublishSummary(sum, opts, modes, nil, folder)
+		fmt.Fprintf(c.out, "Proveedor externo: %s\n", p.DisplayName())
+		fmt.Fprintf(c.out, "%s\n", guide.ThirdPartyNotice)
+		if guide.FreeTierNotice != "" {
+			fmt.Fprintf(c.out, "Condiciones del plan gratuito: %s\n", guide.FreeTierNotice)
+		}
+		if switchWarning != "" {
+			fmt.Fprintf(c.out, "Aviso de cambio de proveedor: %s\n", switchWarning)
+		}
+		fmt.Fprintln(c.errOut, "click2site publish: sin --yes solo se muestra el resumen (código de salida 2).")
+		return ExitNeedConfirm
+	}
+
+	if hasSQLiteFiles(siteDir, sum.FileList) && !opts.allowPublicDB {
+		msg := "esta publicación incluye una base de datos SQLite completa que quedará pública; confirmá agregando --allow-public-db"
+		summaryPayload["requiresSqliteConfirmation"] = true
+		summaryPayload["message"] = msg
+		if opts.jsonStream {
+			c.emitStream("confirm", "needs_confirmation", msg, summaryPayload, nil)
+			return ExitNeedConfirm
+		}
+		if c.json {
+			_ = c.outputJSON(summaryPayload)
+			return ExitNeedConfirm
+		}
+		fmt.Fprintf(c.errOut, "click2site publish: %s (código de salida 2).\n", msg)
+		return ExitNeedConfirm
+	}
+
+	// HE-5: cambiar de un proveedor externo existente a otro exige confirmación explícita.
+	if hasExisting && existing.Provider != "" && existing.Provider != p.Name() && !opts.confirmProviderSwitch {
+		msg := switchWarning + " Agregá --confirm-provider-switch para confirmar."
+		summaryPayload["requiresProviderSwitchConfirmation"] = true
+		summaryPayload["message"] = msg
+		if opts.jsonStream {
+			c.emitStream("confirm", "needs_confirmation", msg, summaryPayload, nil)
+			return ExitNeedConfirm
+		}
+		if c.json {
+			_ = c.outputJSON(summaryPayload)
+			return ExitNeedConfirm
+		}
+		fmt.Fprintf(c.errOut, "click2site publish: %s (código de salida 2).\n", msg)
+		return ExitNeedConfirm
+	}
+
+	tok := opts.tunnelToken
+	if tok == "" {
+		stDir, dErr := state.Dir()
+		if dErr != nil {
+			return c.publishFail(opts.jsonStream, "publish", "internal_error", "click2site publish: %v", dErr)
+		}
+		secStore := secrets.OpenForStateDir(stDir)
+		tok, err = secStore.Get(provider.SecretName(p.Name()))
+		if err != nil || strings.TrimSpace(tok) == "" {
+			return c.publishFail(opts.jsonStream, "publish", provider.ErrCodeAuthInvalid, "click2site publish: no hay token guardado para %s; conectalo primero con `click2site provider connect %s`", p.DisplayName(), p.Name())
+		}
+	}
+
+	if opts.jsonStream {
+		c.emitStream("publish", "started", "Subiendo release congelada "+sum.ReleaseID+" a "+p.DisplayName(), map[string]any{
+			"provider":  p.Name(),
+			"releaseId": sum.ReleaseID,
+		}, nil)
+	}
+
+	siteReq := provider.SiteRequest{
+		Name:   name,
+		TeamID: opts.teamID,
+	}
+	if hasExisting && existing.Provider == p.Name() {
+		siteReq.SiteID = existing.ProviderSiteID
+		siteReq.AccountID = existing.ProviderAccountID
+		if siteReq.TeamID == "" {
+			siteReq.TeamID = existing.ProviderTeamID
+		}
+	}
+
+	depCtx, cancel := context.WithTimeout(c.runCtx, 2*time.Minute)
+	defer cancel()
+	res, siteInfo, err := provider.DeployPrepared(depCtx, p, store, tok, sum.ReleaseID, siteReq)
+	if err != nil {
+		return c.publishFail(opts.jsonStream, "publish", provider.ErrorCode(err), "click2site publish: %v", err)
+	}
+
+	if st == nil {
+		st, _ = state.Load()
+	}
+	if st != nil {
+		created := time.Now().Format(time.RFC3339)
+		if hasExisting && existing.CreatedAt != "" {
+			created = existing.CreatedAt
+		}
+		rec := state.Site{
+			Name:              name,
+			Folder:            abs,
+			SiteDir:           siteDir,
+			Mode:              p.Name(),
+			PublicURL:         res.URL,
+			Status:            "published",
+			CreatedAt:         created,
+			Modes:             modes,
+			FixedURL:          true,
+			MaxFileSize:       opts.maxFileSize,
+			Provider:          p.Name(),
+			ProviderSiteID:    siteInfo.ID,
+			ProviderDeployID:  res.DeployID,
+			ProviderAccountID: siteInfo.AccountID,
+			ProviderTeamID:    siteInfo.TeamID,
+		}
+		st.Upsert(rec)
+		_ = st.Save()
+	}
+
+	outMap := map[string]any{
+		"site":             name,
+		"releaseId":        sum.ReleaseID,
+		"mode":             p.Name(),
+		"provider":         p.Name(),
+		"providerSiteId":   siteInfo.ID,
+		"deployId":         res.DeployID,
+		"publicUrl":        res.URL,
+		"uploadedFiles":    res.UploadedFiles,
+		"totalFiles":       res.TotalFiles,
+		"preservedUrl":     res.PreservedURL,
+		"thirdPartyNotice": guide.ThirdPartyNotice,
+	}
+	if opts.jsonStream {
+		c.emitStream("publish", "ok", "Sitio publicado en "+res.URL, outMap, nil)
+		return ExitOK
+	}
+	if c.json {
+		_ = c.outputJSON(outMap)
+		return ExitOK
+	}
+	fmt.Fprintf(c.out, "Sitio %q publicado en %s.\n", name, p.DisplayName())
+	fmt.Fprintf(c.out, "Público: %s\n", res.URL)
+	fmt.Fprintf(c.out, "Despliegue: %s (%d/%d archivos subidos)\n", res.DeployID, res.UploadedFiles, res.TotalFiles)
+	fmt.Fprintf(c.out, "%s\n", guide.ThirdPartyNotice)
+	return ExitOK
+}
+
+func (c *ctx) resolvePassword(opts *publishOpts) (string, error) {
+	if opts.passwordFile != "" && opts.passwordStdin {
+		return "", fmt.Errorf("indicá solo una fuente de contraseña (--password-file o --password-stdin)")
+	}
+	return c.readSecretFromSource(opts.passwordFile, opts.passwordStdin)
 }
 
 func (c *ctx) publishFail(stream bool, step, code, format string, args ...any) int {
@@ -580,6 +911,35 @@ func (c *ctx) summaryMap(sum release.Summary, opts publishOpts, modes []string, 
 			break
 		}
 	}
+	type typeBucket struct {
+		Type  string `json:"type"`
+		Count int    `json:"count"`
+		Bytes int64  `json:"bytes"`
+	}
+	byType := map[string]*typeBucket{}
+	for _, f := range sum.FileList {
+		t := f.Type
+		if t == "" {
+			t = "other"
+		}
+		b, ok := byType[t]
+		if !ok {
+			b = &typeBucket{Type: t}
+			byType[t] = b
+		}
+		b.Count++
+		b.Bytes += f.Size
+	}
+	typeSummary := make([]typeBucket, 0, len(byType))
+	for _, b := range byType {
+		typeSummary = append(typeSummary, *b)
+	}
+	sort.Slice(typeSummary, func(i, j int) bool {
+		if typeSummary[i].Count != typeSummary[j].Count {
+			return typeSummary[i].Count > typeSummary[j].Count
+		}
+		return typeSummary[i].Type < typeSummary[j].Type
+	})
 	payload := map[string]any{
 		"requiresConfirmation": true,
 		"releaseId":            sum.ReleaseID,
@@ -588,6 +948,7 @@ func (c *ctx) summaryMap(sum release.Summary, opts publishOpts, modes []string, 
 		"files":                sum.Files,
 		"bytes":                sum.Bytes,
 		"fileList":             sum.FileList,
+		"typeSummary":          typeSummary,
 		"excluded":             sum.Excluded,
 		"unreviewed":           sum.Unreviewed,
 		"warnings":             sum.Warnings,
@@ -628,14 +989,22 @@ func (c *ctx) printPublishSummary(sum release.Summary, opts publishOpts, modes [
 	if len(sum.FileList) > 0 {
 		fmt.Fprintln(c.out, "Archivos incluidos:")
 		for _, f := range sum.FileList {
-			fmt.Fprintf(c.out, "  - %s (%d bytes, sha256: %s)\n", f.Path, f.Size, f.SHA256)
+			meta := ""
+			if f.Type != "" {
+				meta += "[" + f.Type + "] "
+			}
+			dateStr := ""
+			if len(f.ModTime) >= 10 {
+				dateStr = ", " + f.ModTime[:10]
+			}
+			fmt.Fprintf(c.out, "  - %s %s(%d bytes%s, sha256: %s)\n", f.Path, meta, f.Size, dateStr, f.SHA256)
 		}
 	}
 	for _, u := range sum.Unreviewed {
 		fmt.Fprintf(c.out, "Sin revisar (binario): %s\n", u)
 	}
 	for _, w := range sum.Warnings {
-		if strings.HasPrefix(w, "hay archivos") || strings.HasPrefix(w, "aviso de privacidad") || strings.HasPrefix(w, "aviso de respaldo") || strings.HasPrefix(w, "aviso crítico") {
+		if strings.HasPrefix(w, "hay archivos") || strings.HasPrefix(w, "aviso de privacidad") || strings.HasPrefix(w, "aviso de respaldo") || strings.HasPrefix(w, "aviso crítico") || strings.HasPrefix(w, "protección básica") || strings.HasPrefix(w, "Este sitio estaba publicado") {
 			fmt.Fprintf(c.out, "Aviso: %s\n", w)
 		} else {
 			fmt.Fprintf(c.out, "Aviso: %s quedó excluido (nunca se publica)\n", w)
@@ -654,24 +1023,28 @@ func (c *ctx) printPublishSummary(sum release.Summary, opts publishOpts, modes [
 
 // publishResp es la respuesta de POST /publish.
 type publishResp struct {
-	Site      string `json:"site"`
-	ReleaseID string `json:"releaseId,omitempty"`
-	Mode      string `json:"mode"`
-	LocalURL  string `json:"localUrl"`
+	Site              string `json:"site"`
+	ReleaseID         string `json:"releaseId,omitempty"`
+	Mode              string `json:"mode"`
+	LocalURL          string `json:"localUrl"`
+	PasswordProtected bool   `json:"passwordProtected,omitempty"`
 }
 
 // statusResp es la respuesta de GET /status.
 type statusResp struct {
 	Sites []struct {
-		Name         string `json:"name"`
-		Mode         string `json:"mode"`
-		Port         int    `json:"port"`
-		LocalURL     string `json:"localUrl"`
-		PublicURL    string `json:"publicUrl"`
-		Status       string `json:"status"`
-		Healthy      bool   `json:"healthy"`
-		CreatedAt    string `json:"createdAt"`
-		LastRecovery string `json:"lastRecovery"`
+		Name              string `json:"name"`
+		Mode              string `json:"mode"`
+		Port              int    `json:"port"`
+		LocalURL          string `json:"localUrl"`
+		PublicURL         string `json:"publicUrl"`
+		Status            string `json:"status"`
+		Healthy           bool   `json:"healthy"`
+		CreatedAt         string `json:"createdAt"`
+		LastRecovery      string `json:"lastRecovery"`
+		Provider          string `json:"provider,omitempty"`
+		ProviderDeployID  string `json:"providerDeployId,omitempty"`
+		PasswordProtected bool   `json:"passwordProtected,omitempty"`
 	} `json:"sites"`
 }
 
@@ -726,6 +1099,8 @@ func (o *publishOpts) fallbackModes() []string {
 		return []string{"named", "ssh"}
 	case "ssh":
 		return []string{"ssh"}
+	case "netlify", "vercel", "cloudflare-workers", "mock":
+		return []string{o.mode}
 	default:
 		return []string{"quick", "ssh"}
 	}

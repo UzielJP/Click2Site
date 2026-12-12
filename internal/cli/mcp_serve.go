@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"prompt2site/internal/mcp"
+	"click2site/internal/mcp"
 )
 
 // cmdMCPServe implementa `click2site mcp-serve`.

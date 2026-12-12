@@ -37,7 +37,7 @@ func main() {
 	fmt.Println("==> Generando los 3 íconos Frutiger Aero y recursos Win32 (.syso)...")
 	runGoRun(rootDir, "scripts/gen-win-resources.go")
 
-	setupPayloadPath := filepath.Join(rootDir, "ui", "cmd", "prompt2site-setup", "payload.tar.gz")
+	setupPayloadPath := filepath.Join(rootDir, "ui", "cmd", "click2site-setup", "payload.tar.gz")
 	emptyPlaceholder := makeEmptyTarGz()
 	defer func() {
 		_ = os.WriteFile(setupPayloadPath, emptyPlaceholder, 0o644)
@@ -178,20 +178,20 @@ func makeEmptyTarGz() []byte {
 
 func buildWindows(rootDir, outDir, standaloneSetup, setupPayloadPath, version string) {
 	must(os.MkdirAll(outDir, 0o755))
-	engineLD := fmt.Sprintf("-s -w -X prompt2site/internal/cli.Version=%s -X prompt2site/internal/daemon.Version=%s", version, version)
-	uiLD := fmt.Sprintf("-s -w -H=windowsgui -X prompt2site-ui/app.Version=%s", version)
+	engineLD := fmt.Sprintf("-s -w -X click2site/internal/cli.Version=%s -X click2site/internal/daemon.Version=%s", version, version)
+	uiLD := fmt.Sprintf("-s -w -H=windowsgui -X click2site-ui/app.Version=%s", version)
 	setupLD := fmt.Sprintf("-s -w -H=windowsgui -X main.Version=%s", version)
 
 	engineOut := filepath.Join(outDir, "click2site.exe")
 	uiOut := filepath.Join(outDir, "click2site-ui.exe")
 	uninstOut := filepath.Join(outDir, "click2site-uninstall.exe")
 	icoSrc := filepath.Join(rootDir, "ui", "app", "frontend", "icon.ico")
-	uninstIcoSrc := filepath.Join(rootDir, "ui", "cmd", "prompt2site-uninstall", "icon.ico")
+	uninstIcoSrc := filepath.Join(rootDir, "ui", "cmd", "click2site-uninstall", "icon.ico")
 	pngSrc := filepath.Join(rootDir, "ui", "app", "frontend", "icon-256.png")
 
-	goBuild(rootDir, "windows", "amd64", engineOut, engineLD, "./cmd/prompt2site")
-	goBuild(filepath.Join(rootDir, "ui"), "windows", "amd64", uiOut, uiLD, "./cmd/prompt2site-ui")
-	goBuild(filepath.Join(rootDir, "ui"), "windows", "amd64", uninstOut, setupLD, "./cmd/prompt2site-uninstall")
+	goBuild(rootDir, "windows", "amd64", engineOut, engineLD, "./cmd/click2site")
+	goBuild(filepath.Join(rootDir, "ui"), "windows", "amd64", uiOut, uiLD, "./cmd/click2site-ui")
+	goBuild(filepath.Join(rootDir, "ui"), "windows", "amd64", uninstOut, setupLD, "./cmd/click2site-uninstall")
 	copyFile(icoSrc, filepath.Join(outDir, "icon.ico"), 0o644)
 	copyFile(uninstIcoSrc, filepath.Join(outDir, "uninstall-icon.ico"), 0o644)
 	copyLegalDocs(rootDir, outDir)
@@ -210,15 +210,15 @@ func buildWindows(rootDir, outDir, standaloneSetup, setupPayloadPath, version st
 		"click2site-uninstall.exe": true,
 	})
 	must(os.WriteFile(setupPayloadPath, payload, 0o644))
-	goBuild(filepath.Join(rootDir, "ui"), "windows", "amd64", standaloneSetup, setupLD, "./cmd/prompt2site-setup")
+	goBuild(filepath.Join(rootDir, "ui"), "windows", "amd64", standaloneSetup, setupLD, "./cmd/click2site-setup")
 	copyFile(standaloneSetup, filepath.Join(outDir, "Instalar-Click2Site.exe"), 0o755)
 	must(os.WriteFile(filepath.Join(outDir, "LEEME.txt"), []byte(winReadme), 0o644))
 }
 
 func buildLinux(rootDir, outDir, standaloneSetup, setupPayloadPath, version string) {
 	must(os.MkdirAll(outDir, 0o755))
-	engineLD := fmt.Sprintf("-s -w -X prompt2site/internal/cli.Version=%s -X prompt2site/internal/daemon.Version=%s", version, version)
-	uiLD := fmt.Sprintf("-s -w -X prompt2site-ui/app.Version=%s", version)
+	engineLD := fmt.Sprintf("-s -w -X click2site/internal/cli.Version=%s -X click2site/internal/daemon.Version=%s", version, version)
+	uiLD := fmt.Sprintf("-s -w -X click2site-ui/app.Version=%s", version)
 	setupLD := fmt.Sprintf("-s -w -X main.Version=%s", version)
 
 	engineOut := filepath.Join(outDir, "click2site")
@@ -226,9 +226,9 @@ func buildLinux(rootDir, outDir, standaloneSetup, setupPayloadPath, version stri
 	uninstOut := filepath.Join(outDir, "click2site-uninstall")
 	pngSrc := filepath.Join(rootDir, "ui", "app", "frontend", "icon-256.png")
 
-	goBuild(rootDir, "linux", "amd64", engineOut, engineLD, "./cmd/prompt2site")
-	goBuild(filepath.Join(rootDir, "ui"), "linux", "amd64", uiOut, uiLD, "./cmd/prompt2site-ui")
-	goBuild(filepath.Join(rootDir, "ui"), "linux", "amd64", uninstOut, setupLD, "./cmd/prompt2site-uninstall")
+	goBuild(rootDir, "linux", "amd64", engineOut, engineLD, "./cmd/click2site")
+	goBuild(filepath.Join(rootDir, "ui"), "linux", "amd64", uiOut, uiLD, "./cmd/click2site-ui")
+	goBuild(filepath.Join(rootDir, "ui"), "linux", "amd64", uninstOut, setupLD, "./cmd/click2site-uninstall")
 	copyFile(pngSrc, filepath.Join(outDir, "icon-256.png"), 0o644)
 	copyLegalDocs(rootDir, outDir)
 
@@ -243,7 +243,7 @@ func buildLinux(rootDir, outDir, standaloneSetup, setupPayloadPath, version stri
 		"click2site-uninstall": true,
 	})
 	must(os.WriteFile(setupPayloadPath, payload, 0o644))
-	goBuild(filepath.Join(rootDir, "ui"), "linux", "amd64", standaloneSetup, setupLD, "./cmd/prompt2site-setup")
+	goBuild(filepath.Join(rootDir, "ui"), "linux", "amd64", standaloneSetup, setupLD, "./cmd/click2site-setup")
 	copyFile(standaloneSetup, filepath.Join(outDir, "click2site-setup"), 0o755)
 	must(os.WriteFile(filepath.Join(outDir, "LEEME.txt"), []byte(linuxReadme), 0o644))
 }
@@ -255,8 +255,8 @@ func buildMacOS(rootDir, outDir, setupPayloadPath, version string) {
 	must(os.MkdirAll(macOSBinDir, 0o755))
 	must(os.MkdirAll(resDir, 0o755))
 
-	engineLD := fmt.Sprintf("-s -w -X prompt2site/internal/cli.Version=%s -X prompt2site/internal/daemon.Version=%s", version, version)
-	uiLD := fmt.Sprintf("-s -w -X prompt2site-ui/app.Version=%s", version)
+	engineLD := fmt.Sprintf("-s -w -X click2site/internal/cli.Version=%s -X click2site/internal/daemon.Version=%s", version, version)
+	uiLD := fmt.Sprintf("-s -w -X click2site-ui/app.Version=%s", version)
 	setupLD := fmt.Sprintf("-s -w -X main.Version=%s", version)
 
 	engineOut := filepath.Join(macOSBinDir, "click2site")
@@ -264,9 +264,9 @@ func buildMacOS(rootDir, outDir, setupPayloadPath, version string) {
 	uninstOut := filepath.Join(macOSBinDir, "click2site-uninstall")
 	pngSrc := filepath.Join(rootDir, "ui", "app", "frontend", "icon-256.png")
 
-	goBuild(rootDir, "darwin", "arm64", engineOut, engineLD, "./cmd/prompt2site")
-	goBuild(filepath.Join(rootDir, "ui"), "darwin", "arm64", uiOut, uiLD, "./cmd/prompt2site-ui")
-	goBuild(filepath.Join(rootDir, "ui"), "darwin", "arm64", uninstOut, setupLD, "./cmd/prompt2site-uninstall")
+	goBuild(rootDir, "darwin", "arm64", engineOut, engineLD, "./cmd/click2site")
+	goBuild(filepath.Join(rootDir, "ui"), "darwin", "arm64", uiOut, uiLD, "./cmd/click2site-ui")
+	goBuild(filepath.Join(rootDir, "ui"), "darwin", "arm64", uninstOut, setupLD, "./cmd/click2site-uninstall")
 	copyFile(pngSrc, filepath.Join(resDir, "icon-256.png"), 0o644)
 	must(os.WriteFile(filepath.Join(appContents, "Info.plist"), []byte(fmt.Sprintf(macInfoPlist, version, version)), 0o644))
 
@@ -285,7 +285,7 @@ func buildMacOS(rootDir, outDir, setupPayloadPath, version string) {
 		"click2site-uninstall": true,
 	})
 	must(os.WriteFile(setupPayloadPath, payload, 0o644))
-	goBuild(filepath.Join(rootDir, "ui"), "darwin", "arm64", filepath.Join(setupMacOS, "click2site-setup"), setupLD, "./cmd/prompt2site-setup")
+	goBuild(filepath.Join(rootDir, "ui"), "darwin", "arm64", filepath.Join(setupMacOS, "click2site-setup"), setupLD, "./cmd/click2site-setup")
 	must(os.WriteFile(filepath.Join(setupContents, "Info.plist"), []byte(fmt.Sprintf(macSetupInfoPlist, version, version)), 0o644))
 
 	copyLegalDocs(rootDir, outDir)

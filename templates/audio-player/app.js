@@ -162,7 +162,10 @@
       if (allowDl) anyDownload = true;
       var li = document.createElement('li');
       li.className = 'track-row';
-      var sizeText = t.extra && t.extra.size ? utils.formatBytes(t.extra.size) : '';
+      var metaParts = [];
+      if (t.extra && t.extra.size) metaParts.push(utils.formatBytes(t.extra.size));
+      if (t.extra && t.extra.modTime) metaParts.push(String(t.extra.modTime).slice(0, 10));
+      var sizeText = metaParts.join(' · ');
       li.innerHTML =
         '<button type="button" class="track-btn">' +
           '<span class="track-num">' + (i + 1) + '</span>' +

@@ -1,6 +1,7 @@
-// Package state resuelve el directorio de estado de prompt2site (~/.prompt2site o
-// el directorio de configuración del usuario en Windows), las rutas de
-// releases por sitio y persiste state.json con permisos restrictivos.
+// Package state resuelve el directorio de estado de Click2Site (~/.click2site o
+// el directorio de configuración del usuario en Windows), migra sin pérdida el
+// directorio heredado de prompt2site, resuelve las rutas de releases por sitio
+// y persiste state.json con permisos restrictivos.
 package state
 
 import (
@@ -14,26 +15,33 @@ import (
 
 // Site describe un sitio publicado.
 type Site struct {
-	Name           string            `json:"name"`
-	Folder         string            `json:"folder"`
-	SiteDir        string            `json:"siteDir"`
-	Mode           string            `json:"mode"`
-	Port           int               `json:"port"`
-	PublicURL      string            `json:"publicURL,omitempty"`
-	TunnelToken    string            `json:"tunnelToken,omitempty"`    // heredado; CS-1 lo migra al llavero y lo borra de aquí
-	TunnelTokenRef string            `json:"tunnelTokenRef,omitempty"` // referencia en internal/secrets (sin valor)
-	Status         string            `json:"status"`                   // "running" | "stopped" | "waiting_keychain"
-	StatusReason   string            `json:"statusReason,omitempty"`
-	ReleaseDir     string            `json:"releaseDir,omitempty"`
-	CreatedAt      string            `json:"createdAt,omitempty"`
-	LastRecovery   string            `json:"lastRecovery,omitempty"`
-	TunnelPID      int               `json:"tunnelPID,omitempty"`
-	SPA            bool              `json:"spa,omitempty"`
-	CleanURLs      bool              `json:"cleanUrls,omitempty"`
-	Headers        map[string]string `json:"headers,omitempty"`
-	Modes          []string          `json:"modes,omitempty"` // orden de respaldo
-	FixedURL       bool              `json:"fixedURL,omitempty"`
-	MaxFileSize    int64             `json:"maxFileSize,omitempty"`
+	Name              string            `json:"name"`
+	Folder            string            `json:"folder"`
+	SiteDir           string            `json:"siteDir"`
+	Mode              string            `json:"mode"`
+	Port              int               `json:"port"`
+	PublicURL         string            `json:"publicURL,omitempty"`
+	TunnelToken       string            `json:"tunnelToken,omitempty"`    // heredado; CS-1 lo migra al llavero y lo borra de aquí
+	TunnelTokenRef    string            `json:"tunnelTokenRef,omitempty"` // referencia en internal/secrets (sin valor)
+	Status            string            `json:"status"`                   // "running" | "stopped" | "waiting_keychain"
+	StatusReason      string            `json:"statusReason,omitempty"`
+	ReleaseDir        string            `json:"releaseDir,omitempty"`
+	CreatedAt         string            `json:"createdAt,omitempty"`
+	LastRecovery      string            `json:"lastRecovery,omitempty"`
+	TunnelPID         int               `json:"tunnelPID,omitempty"`
+	SPA               bool              `json:"spa,omitempty"`
+	CleanURLs         bool              `json:"cleanUrls,omitempty"`
+	Headers           map[string]string `json:"headers,omitempty"`
+	Modes             []string          `json:"modes,omitempty"` // orden de respaldo
+	FixedURL          bool              `json:"fixedURL,omitempty"`
+	MaxFileSize       int64             `json:"maxFileSize,omitempty"`
+	Provider          string            `json:"provider,omitempty"` // "netlify", "vercel", "cloudflare-workers"
+	ProviderSiteID    string            `json:"providerSiteId,omitempty"`
+	ProviderDeployID  string            `json:"providerDeployId,omitempty"`
+	ProviderAccountID string            `json:"providerAccountId,omitempty"`
+	ProviderTeamID    string            `json:"providerTeamId,omitempty"`
+	PasswordProtected bool              `json:"passwordProtected,omitempty"` // PV-1 / PV-2
+	PasswordHash      string            `json:"passwordHash,omitempty"`      // PV-1: hash salado PBKDF2-SHA256, nunca texto plano
 }
 
 // File es el contenido de state.json.
@@ -44,25 +52,41 @@ type File struct {
 	path string
 }
 
-// Dir devuelve el directorio de estado de prompt2site: ~/.prompt2site en Unix y el
-// directorio de configuración del usuario en Windows (PLAN.md, sección 2).
-// PROMPT2SITE_DIR lo sobrescribe (tests).
+// Dir devuelve el directorio de estado de Click2Site: ~/.click2site en Unix y
+// %APPDATA%\click2site en Windows. CLICK2SITE_DIR (o el alias heredado
+// PROMPT2SITE_DIR) lo sobrescribe para entornos aislados y pruebas.
+// Si existe un estado heredado de prompt2site y aún no se migró, lo migra
+// automáticamente sin perder sitios ni conexiones (EX-1).
 func Dir() (string, error) {
+	if d := os.Getenv("CLICK2SITE_DIR"); d != "" {
+		return d, nil
+	}
 	if d := os.Getenv("PROMPT2SITE_DIR"); d != "" {
 		return d, nil
 	}
-	if runtime.GOOS == "windows" {
-		base, err := os.UserConfigDir()
-		if err != nil {
-			return "", err
-		}
-		return filepath.Join(base, "prompt2site"), nil
-	}
-	home, err := os.UserHomeDir()
+	target, legacy, err := DefaultDirs()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".prompt2site"), nil
+	_, _ = MigrateLegacyDir(legacy, target)
+	return target, nil
+}
+
+// DefaultDirs devuelve el directorio de estado canónico (click2site) y el
+// heredado (prompt2site) para el usuario actual.
+func DefaultDirs() (target, legacy string, err error) {
+	if runtime.GOOS == "windows" {
+		base, err := os.UserConfigDir()
+		if err != nil {
+			return "", "", err
+		}
+		return filepath.Join(base, "click2site"), filepath.Join(base, "prompt2site"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", "", err
+	}
+	return filepath.Join(home, ".click2site"), filepath.Join(home, ".prompt2site"), nil
 }
 
 // Ensure crea dir con permisos restrictivos (0700 en Unix).

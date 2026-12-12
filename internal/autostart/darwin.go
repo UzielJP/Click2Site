@@ -9,7 +9,10 @@ import (
 	"path/filepath"
 )
 
-const label = "com.prompt2site.daemon"
+const (
+	label       = "dev.click2site.daemon"
+	legacyLabel = "com.prompt2site.daemon"
+)
 
 type darwinManager struct{}
 
@@ -46,6 +49,12 @@ func (darwinManager) Install(exePath string) error {
 	if err := os.WriteFile(plist, []byte(content), 0o644); err != nil {
 		return err
 	}
+	// Limpiar LaunchAgent heredado si existía para no duplicar el demonio.
+	legacyPlist := filepath.Join(dir, legacyLabel+".plist")
+	_ = exec.Command("launchctl", "bootout", fmt.Sprintf("gui/%d/%s", os.Getuid(), legacyLabel)).Run()
+	_ = exec.Command("launchctl", "unload", legacyPlist).Run()
+	_ = os.Remove(legacyPlist)
+
 	out, err := exec.Command("launchctl", "bootstrap", fmt.Sprintf("gui/%d", os.Getuid()), plist).CombinedOutput()
 	if err != nil {
 		// Fallback al método clásico (macOS anteriores).
@@ -62,10 +71,19 @@ func (darwinManager) Remove() error {
 	if err != nil {
 		return err
 	}
+	legacyPlist := filepath.Join(home, "Library", "LaunchAgents", legacyLabel+".plist")
+	_ = exec.Command("launchctl", "bootout", fmt.Sprintf("gui/%d/%s", os.Getuid(), legacyLabel)).Run()
+	_ = exec.Command("launchctl", "unload", legacyPlist).Run()
+	_ = os.Remove(legacyPlist)
+
 	plist := filepath.Join(home, "Library", "LaunchAgents", label+".plist")
-	exec.Command("launchctl", "bootout", fmt.Sprintf("gui/%d/%s", os.Getuid(), label)).Run()
-	exec.Command("launchctl", "unload", plist).Run()
-	return os.Remove(plist)
+	_ = exec.Command("launchctl", "bootout", fmt.Sprintf("gui/%d/%s", os.Getuid(), label)).Run()
+	_ = exec.Command("launchctl", "unload", plist).Run()
+	err = os.Remove(plist)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
 }
 
 func (darwinManager) Status() (bool, error) {
@@ -73,6 +91,9 @@ func (darwinManager) Status() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	_, err = os.Stat(filepath.Join(home, "Library", "LaunchAgents", label+".plist"))
+	if _, err := os.Stat(filepath.Join(home, "Library", "LaunchAgents", label+".plist")); err == nil {
+		return true, nil
+	}
+	_, err = os.Stat(filepath.Join(home, "Library", "LaunchAgents", legacyLabel+".plist"))
 	return err == nil, nil
 }

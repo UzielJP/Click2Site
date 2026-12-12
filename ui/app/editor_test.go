@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"prompt2site-ui/bridge"
+	"click2site-ui/bridge"
 )
 
 func makeTestEditorServer(t *testing.T) (*Server, string, string) {

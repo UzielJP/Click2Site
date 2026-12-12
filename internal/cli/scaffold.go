@@ -3,7 +3,7 @@ package cli
 import (
 	"fmt"
 
-	"prompt2site/internal/scaffold"
+	"click2site/internal/scaffold"
 )
 
 // cmdScaffold implementa `click2site scaffold <carpeta> [--template T] [--title ...] [--description ...] [--theme ...] [--update [--yes]] [--force] [--json]`.

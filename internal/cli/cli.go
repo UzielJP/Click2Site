@@ -98,12 +98,16 @@ func RunWithContext(runCtx context.Context, args []string, stdin io.Reader, stdo
 		return c.cmdLogs(cmdArgs)
 	case "start":
 		return c.cmdStart(cmdArgs)
+	case "rollback":
+		return c.cmdRollback(cmdArgs)
 	case "stop":
 		return c.cmdStop(cmdArgs)
 	case "autostart":
 		return c.cmdAutostart(cmdArgs)
 	case "connections":
 		return c.cmdConnections(cmdArgs)
+	case "provider":
+		return c.cmdProvider(cmdArgs)
 	case "cloudflare":
 		return c.cmdCloudflare(cmdArgs)
 	case "dns":
@@ -213,9 +217,11 @@ Uso:
   click2site status [--json]                estado de todos los sitios y arranque automático
   click2site logs <sitio> [--json]          últimos eventos de un sitio
   click2site start <sitio> [--json]         vuelve a encender un sitio ya creado y apagado
+  click2site rollback <sitio> [--release ID] [--yes] [--json]  vuelve a una release archivada conservando la URL
   click2site stop <sitio> | --all [--json]  detiene y apaga un sitio (sin borrarlo)
   click2site autostart on|off [--json]      registra o quita el inicio automático del demonio
   click2site connections <subcmd> [--json]  gestiona credenciales guardadas (list, save, delete, consent-file)
+  click2site provider <subcmd> [--json]     hosting estático (list, guide, connect, oauth, deploys, rollback, capabilities)
   click2site cloudflare <subcmd> [--json]   guía, validación, verificación y túneles de Cloudflare
   click2site dns <subcmd> [--json]          instrucciones de registros, propagación y diagnóstico DNS
   click2site vps <subcmd> [--json]          despliegue en VPS propio con Caddy, HTTPS, rollback y auditoría

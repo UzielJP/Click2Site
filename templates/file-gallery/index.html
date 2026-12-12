@@ -14,7 +14,13 @@
       <p id="site-description" class="fg-subtitle"></p>
     </div>
     <div class="fg-topbar-right">
-      <input id="search-input" type="search" class="fg-search" placeholder="Buscar..." aria-label="Buscar archivos por nombre">
+      <input id="search-input" type="search" class="fg-search" placeholder="Buscar archivo o texto (/)..." aria-label="Buscar archivos por título, nombre o contenido">
+      <select id="sort-select" class="fg-sort" aria-label="Ordenar archivos">
+        <option value="name">Orden: Nombre</option>
+        <option value="type">Orden: Tipo</option>
+        <option value="size">Orden: Tamaño</option>
+        <option value="date">Orden: Fecha</option>
+      </select>
       <div class="fg-view-toggle" role="group" aria-label="Cambiar modo de vista">
         <button id="view-grid" type="button" class="fg-view-btn active" aria-pressed="true" title="Vista en grilla">▦</button>
         <button id="view-list" type="button" class="fg-view-btn" aria-pressed="false" title="Vista en lista">☰</button>

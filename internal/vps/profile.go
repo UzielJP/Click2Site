@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"prompt2site/internal/secrets"
+	"click2site/internal/secrets"
 )
 
 // ServerProfile almacena los datos de conexión de un VPS SIN secretos (VP-1).

@@ -73,6 +73,12 @@ func ScanDir(root string, maxFileSize int64) ([]Finding, error) {
 	return res.Findings, err
 }
 
+// ScanFilePath escanea un archivo individual aplicando exactamente las mismas
+// reglas que ScanDir (reutilizado por el generador del índice de búsqueda AG-2).
+func ScanFilePath(path, rel string) ([]Finding, bool, error) {
+	return scanFilePath(path, rel)
+}
+
 // ScanDirDetailed escanea todos los archivos de texto bajo root (incluso > 1 MiB)
 // y devuelve los hallazgos (con valores ocultos) y la lista de archivos binarios
 // o no revisables en Unreviewed.

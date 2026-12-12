@@ -30,9 +30,13 @@
     grid.innerHTML = photos.map(function (item, idx) {
       var src = Prompt2siteUtils.escapeHtml(item.thumb || item.entry);
       var name = Prompt2siteUtils.escapeHtml(item.name || ('Foto ' + (idx + 1)));
+      var metaBits = [];
+      if (item.extra && item.extra.size) metaBits.push(Prompt2siteUtils.formatBytes(item.extra.size));
+      if (item.extra && item.extra.modTime) metaBits.push(String(item.extra.modTime).slice(0, 10));
+      var metaHtml = metaBits.length ? '<div class="pw-item-meta" style="font-size:.72rem;opacity:.75;margin-top:2px">' + Prompt2siteUtils.escapeHtml(metaBits.join(' · ')) + '</div>' : '';
       return '<button type="button" class="pw-item" data-index="' + idx + '" aria-label="Ver ' + name + '">' +
         '<img src="' + src + '" alt="' + name + '" loading="lazy">' +
-        '<div class="pw-item-caption">' + name + '</div>' +
+        '<div class="pw-item-caption">' + name + metaHtml + '</div>' +
       '</button>';
     }).join('');
 

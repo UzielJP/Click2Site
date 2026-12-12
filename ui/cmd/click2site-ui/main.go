@@ -17,8 +17,8 @@ import (
 	"syscall"
 	"time"
 
-	"prompt2site-ui/app"
-	"prompt2site-ui/bridge"
+	"click2site-ui/app"
+	"click2site-ui/bridge"
 )
 
 type uiInstanceInfo struct {

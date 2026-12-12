@@ -25,7 +25,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"prompt2site-ui/bridge"
+	"click2site-ui/bridge"
 )
 
 // Version de la aplicación de escritorio (inyectable vía ldflags en release).
@@ -209,11 +209,19 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("/api/sites/logs", s.handleSiteLogs)
 	apiMux.HandleFunc("/api/sites/start", s.handleSiteStart)
 	apiMux.HandleFunc("/api/sites/update", s.handleSiteUpdate)
+	apiMux.HandleFunc("/api/sites/releases", s.handleSiteReleases)
+	apiMux.HandleFunc("/api/sites/rollback", s.handleSiteRollback)
 	apiMux.HandleFunc("/api/sites/stop", s.handleSiteStop)
 	apiMux.HandleFunc("/api/sites/remove", s.handleSiteRemove)
 	apiMux.HandleFunc("/api/sites/fallback", s.handleSiteFallback)
 	apiMux.HandleFunc("/api/connections", s.handleConnections)
 	apiMux.HandleFunc("/api/connections/delete", s.handleConnectionsDelete)
+	apiMux.HandleFunc("/api/providers", s.handleProviders)
+	apiMux.HandleFunc("/api/providers/connect", s.handleProviderConnect)
+	apiMux.HandleFunc("/api/providers/oauth", s.handleProviderOAuth)
+	apiMux.HandleFunc("/api/providers/deploys", s.handleProviderDeploys)
+	apiMux.HandleFunc("/api/providers/rollback", s.handleProviderRollback)
+	apiMux.HandleFunc("/api/capabilities", s.handleCapabilities)
 	apiMux.HandleFunc("/api/cloudflare/guide", s.handleCloudflareGuide)
 	apiMux.HandleFunc("/api/cloudflare/verify", s.handleCloudflareVerify)
 	apiMux.HandleFunc("/api/vps/list", s.handleVPSList)
@@ -565,6 +573,11 @@ func (s *Server) handlePreviewStart(w http.ResponseWriter, r *http.Request) {
 	}
 	var resp map[string]any
 	status, err := s.Client.CallDaemon(ctx, http.MethodPost, "/preview", body, &resp)
+	if err != nil && status == 0 {
+		if eng := s.Client.CheckAndEnsureDaemon(ctx); eng.OK {
+			status, err = s.Client.CallDaemon(ctx, http.MethodPost, "/preview", body, &resp)
+		}
+	}
 	if err != nil {
 		if status == 0 {
 			status = http.StatusInternalServerError
@@ -631,9 +644,23 @@ type uiPublishReq struct {
 	AllowSecrets              bool   `json:"allowSecrets"`
 	ConfirmSecretsSecondCheck bool   `json:"confirmSecretsSecondCheck"`
 	AllowPublicDB             bool   `json:"allowPublicDb"`
+	TeamID                    string `json:"teamId"`
+	ConfirmProviderSwitch     bool   `json:"confirmProviderSwitch"`
+	Password                  string `json:"password"`
+	ClearPassword             bool   `json:"clearPassword"`
 }
 
-func buildPublishArgs(req uiPublishReq, confirm bool) ([]string, string) {
+func isUIExternalProvider(mode string) bool {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "netlify", "vercel", "cloudflare-workers", "cloudflare-pages":
+		return true
+	default:
+		return false
+	}
+}
+
+func buildPublishArgs(req uiPublishReq, confirm bool) ([]string, string, func()) {
+	cleanup := func() {}
 	mode := req.Mode
 	if mode == "" {
 		mode = "quick"
@@ -645,10 +672,21 @@ func buildPublishArgs(req uiPublishReq, confirm bool) ([]string, string) {
 	if b := parseHumanBytes(req.MaxFileSize); b > 0 {
 		args = append(args, "--max-file-size", strconv.FormatInt(b, 10))
 	}
-	if req.SSHFallback {
-		args = append(args, "--fallback", mode+",ssh")
-	} else {
-		args = append(args, "--fallback", "none")
+	if !isUIExternalProvider(mode) {
+		if req.SSHFallback {
+			args = append(args, "--fallback", mode+",ssh")
+		} else {
+			args = append(args, "--fallback", "none")
+		}
+	}
+	if req.TeamID != "" {
+		args = append(args, "--team-id", req.TeamID)
+	}
+	if req.ConfirmProviderSwitch {
+		args = append(args, "--confirm-provider-switch")
+	}
+	if req.ClearPassword {
+		args = append(args, "--clear-password")
 	}
 	stdin := ""
 	if mode == "named" {
@@ -663,6 +701,20 @@ func buildPublishArgs(req uiPublishReq, confirm bool) ([]string, string) {
 			stdin = req.TunnelToken + "\n"
 		}
 	}
+	// PV-1 / R4: la contraseña jamás se pasa en argumentos; viaja por stdin o archivo 0600 efímero.
+	if req.Password != "" {
+		if stdin == "" {
+			args = append(args, "--password-stdin")
+			stdin = req.Password + "\n"
+		} else if tmp, err := os.CreateTemp("", "c2s-pw-*"); err == nil {
+			_ = tmp.Chmod(0o600)
+			_, _ = tmp.WriteString(req.Password + "\n")
+			_ = tmp.Close()
+			tmpPath := tmp.Name()
+			args = append(args, "--password-file", tmpPath)
+			cleanup = func() { _ = os.Remove(tmpPath) }
+		}
+	}
 	if confirm {
 		args = append(args, "--yes")
 		if req.ReleaseID != "" {
@@ -675,7 +727,7 @@ func buildPublishArgs(req uiPublishReq, confirm bool) ([]string, string) {
 			args = append(args, "--allow-public-db")
 		}
 	}
-	return args, stdin
+	return args, stdin, cleanup
 }
 
 func (s *Server) handlePublishPrepare(w http.ResponseWriter, r *http.Request) {
@@ -693,7 +745,8 @@ func (s *Server) handlePublishPrepare(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "carpeta obligatoria"})
 		return
 	}
-	args, stdin := buildPublishArgs(req, false)
+	args, stdin, cleanup := buildPublishArgs(req, false)
+	defer cleanup()
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
 	out, code, err := s.Client.RunCLIWithStdin(ctx, stdin, args...)
@@ -730,7 +783,8 @@ func (s *Server) handlePublishConfirm(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	args, stdin := buildPublishArgs(req, true)
+	args, stdin, cleanup := buildPublishArgs(req, true)
+	defer cleanup()
 	ctx, cancel := context.WithTimeout(r.Context(), 80*time.Second)
 	defer cancel()
 	out, code, err := s.Client.RunCLIWithStdin(ctx, stdin, args...)
@@ -772,14 +826,18 @@ func (s *Server) loadSavedSitesOffline() []map[string]any {
 	data = bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})
 	var parsed struct {
 		Sites []struct {
-			Name         string   `json:"name"`
-			Folder       string   `json:"folder"`
-			Mode         string   `json:"mode"`
-			Modes        []string `json:"modes"`
-			Port         int      `json:"port"`
-			PublicURL    string   `json:"publicURL"`
-			CreatedAt    string   `json:"createdAt"`
-			LastRecovery string   `json:"lastRecovery"`
+			Name              string   `json:"name"`
+			Folder            string   `json:"folder"`
+			Mode              string   `json:"mode"`
+			Modes             []string `json:"modes"`
+			Port              int      `json:"port"`
+			PublicURL         string   `json:"publicURL"`
+			Status            string   `json:"status"`
+			Provider          string   `json:"provider"`
+			ProviderDeployID  string   `json:"providerDeployId"`
+			PasswordProtected bool     `json:"passwordProtected"`
+			CreatedAt         string   `json:"createdAt"`
+			LastRecovery      string   `json:"lastRecovery"`
 		} `json:"sites"`
 	}
 	if json.Unmarshal(data, &parsed) != nil {
@@ -789,18 +847,33 @@ func (s *Server) loadSavedSitesOffline() []map[string]any {
 		if st.Name == "" {
 			continue
 		}
+		status := "stopped"
+		pubURL := ""
+		healthy := false
+		if st.Provider != "" && st.PublicURL != "" {
+			status = "published"
+			pubURL = st.PublicURL
+			healthy = true
+		}
+		localURL := ""
+		if st.Port > 0 {
+			localURL = fmt.Sprintf("http://127.0.0.1:%d", st.Port)
+		}
 		out = append(out, map[string]any{
-			"name":         st.Name,
-			"folder":       st.Folder,
-			"mode":         st.Mode,
-			"modes":        st.Modes,
-			"port":         st.Port,
-			"localUrl":     fmt.Sprintf("http://127.0.0.1:%d", st.Port),
-			"publicUrl":    "",
-			"status":       "stopped",
-			"healthy":      false,
-			"createdAt":    st.CreatedAt,
-			"lastRecovery": st.LastRecovery,
+			"name":              st.Name,
+			"folder":            st.Folder,
+			"mode":              st.Mode,
+			"modes":             st.Modes,
+			"port":              st.Port,
+			"localUrl":          localURL,
+			"publicUrl":         pubURL,
+			"status":            status,
+			"healthy":           healthy,
+			"provider":          st.Provider,
+			"providerDeployId":  st.ProviderDeployID,
+			"passwordProtected": st.PasswordProtected,
+			"createdAt":         st.CreatedAt,
+			"lastRecovery":      st.LastRecovery,
 		})
 	}
 	return out
@@ -953,6 +1026,81 @@ func (s *Server) handleSiteUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+func (s *Server) handleSiteReleases(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimSpace(r.URL.Query().Get("name"))
+	if name == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "nombre de sitio obligatorio"})
+		return
+	}
+	var resp map[string]any
+	if status, err := s.Client.CallDaemon(r.Context(), http.MethodGet, "/releases?name="+url.QueryEscape(name), nil, &resp); err == nil {
+		writeJSON(w, http.StatusOK, resp)
+		return
+	} else if status == http.StatusNotFound {
+		writeJSON(w, status, map[string]any{"error": err.Error()})
+		return
+	}
+	// Fallback CLI (si el demonio está apagado).
+	out, code, err := s.Client.RunCLI(r.Context(), "rollback", name)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if code != 0 && code != 2 {
+		writeRawJSON(w, http.StatusBadRequest, out)
+		return
+	}
+	writeRawJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleSiteRollback(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Name      string `json:"name"`
+		ReleaseID string `json:"releaseId"`
+		Confirm   bool   `json:"confirm"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil || strings.TrimSpace(req.Name) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "nombre de sitio obligatorio"})
+		return
+	}
+	if !req.Confirm {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"requiresConfirmation": true,
+			"error":                "confirmá antes de volver a una versión anterior",
+		})
+		return
+	}
+	var resp map[string]any
+	if status, err := s.Client.CallDaemon(r.Context(), http.MethodPost, "/rollback", map[string]any{
+		"name":      strings.TrimSpace(req.Name),
+		"releaseId": strings.TrimSpace(req.ReleaseID),
+	}, &resp); err == nil {
+		writeJSON(w, http.StatusOK, resp)
+		return
+	} else if status >= 400 && status < 500 {
+		writeJSON(w, status, map[string]any{"error": err.Error()})
+		return
+	}
+	args := []string{"rollback", strings.TrimSpace(req.Name), "--yes"}
+	if strings.TrimSpace(req.ReleaseID) != "" {
+		args = append(args, "--release", strings.TrimSpace(req.ReleaseID))
+	}
+	out, code, err := s.Client.RunCLI(r.Context(), args...)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if code != 0 {
+		writeRawJSON(w, http.StatusBadRequest, out)
+		return
+	}
+	writeRawJSON(w, http.StatusOK, out)
+}
+
 func (s *Server) handleSiteStop(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
@@ -1103,15 +1251,22 @@ func (s *Server) handlePublishStart(w http.ResponseWriter, r *http.Request) {
 	_, _ = rand.Read(idBuf)
 	jobID := "pub-" + hex.EncodeToString(idBuf)
 
+	steps := []publishJobStep{
+		{Step: "prepare", Status: "running", Message: "Preparando archivos y verificando seguridad", Percent: 25},
+		{Step: "daemon", Status: "pending", Message: "Conectando con el demonio local", Percent: 48},
+		{Step: "publish", Status: "pending", Message: "Activando servidor local de tu página", Percent: 72},
+		{Step: "tunnel", Status: "pending", Message: "Creando enlace seguro en internet", Percent: 100},
+	}
+	if isUIExternalProvider(req.Mode) {
+		steps = []publishJobStep{
+			{Step: "prepare", Status: "running", Message: "Preparando y escaneando la release congelada", Percent: 35},
+			{Step: "publish", Status: "pending", Message: "Subiendo archivos al proveedor externo (" + req.Mode + ")", Percent: 100},
+		}
+	}
 	job := &publishJob{
 		ID:      jobID,
 		Percent: 12,
-		Steps: []publishJobStep{
-			{Step: "prepare", Status: "running", Message: "Preparando archivos y verificando seguridad", Percent: 25},
-			{Step: "daemon", Status: "pending", Message: "Conectando con el demonio local", Percent: 48},
-			{Step: "publish", Status: "pending", Message: "Activando servidor local de tu página", Percent: 72},
-			{Step: "tunnel", Status: "pending", Message: "Creando enlace seguro en internet", Percent: 100},
-		},
+		Steps:   steps,
 	}
 
 	s.pubMu.Lock()
@@ -1131,11 +1286,12 @@ func (s *Server) handlePublishStart(w http.ResponseWriter, r *http.Request) {
 	s.pubJobs[jobID] = job
 	s.pubMu.Unlock()
 
-	args, stdin := buildPublishArgs(req, true)
+	args, stdin, cleanup := buildPublishArgs(req, true)
 	args = append(args, "--json-stream")
 
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 95*time.Second)
+		defer cleanup()
+		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 		defer cancel()
 
 		code, err := s.Client.RunCLIStreamWithStdin(ctx, stdin, func(raw json.RawMessage) {
@@ -1332,8 +1488,16 @@ func (s *Server) handleSiteFallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var resp map[string]any
-	if _, err := s.Client.CallDaemon(r.Context(), http.MethodPost, "/sites/fallback", req, &resp); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+	status, err := s.Client.CallDaemon(r.Context(), http.MethodPost, "/sites/fallback", req, &resp)
+	if err != nil {
+		if status == http.StatusConflict && resp != nil {
+			writeJSON(w, http.StatusConflict, resp)
+			return
+		}
+		if status == 0 {
+			status = http.StatusInternalServerError
+		}
+		writeJSON(w, status, map[string]any{"error": err.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, resp)
@@ -1659,6 +1823,152 @@ func (s *Server) handleShutdown(w http.ResponseWriter, r *http.Request) {
 			s.OnQuit()
 		}()
 	}
+}
+
+func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	out, code, err := s.Client.RunCLI(ctx, "provider", "list")
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	status := http.StatusOK
+	if code != 0 {
+		status = http.StatusBadRequest
+	}
+	writeRawJSON(w, status, out)
+}
+
+func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	out, code, err := s.Client.RunCLI(ctx, "provider", "capabilities")
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	status := http.StatusOK
+	if code != 0 {
+		status = http.StatusBadRequest
+	}
+	writeRawJSON(w, status, out)
+}
+
+func (s *Server) handleProviderConnect(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Provider    string `json:"provider"`
+		Token       string `json:"token"`
+		ConfirmTest bool   `json:"confirmTest"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil || strings.TrimSpace(req.Provider) == "" || strings.TrimSpace(req.Token) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "proveedor y token son obligatorios"})
+		return
+	}
+	args := []string{"provider", "connect", strings.TrimSpace(req.Provider), "--token-stdin"}
+	if req.ConfirmTest {
+		args = append(args, "--yes")
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 35*time.Second)
+	defer cancel()
+	out, code, err := s.Client.RunCLIWithStdin(ctx, strings.TrimSpace(req.Token)+"\n", args...)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	status := http.StatusOK
+	if code == 2 {
+		status = http.StatusConflict
+	} else if code != 0 {
+		status = http.StatusBadRequest
+	}
+	writeRawJSON(w, status, out)
+}
+
+func (s *Server) handleProviderOAuth(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Provider     string `json:"provider"`
+		ClientID     string `json:"clientId"`
+		RedirectPort int    `json:"redirectPort"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil || strings.TrimSpace(req.Provider) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "proveedor obligatorio para OAuth"})
+		return
+	}
+	args := []string{"provider", "oauth", strings.TrimSpace(req.Provider)}
+	if cid := strings.TrimSpace(req.ClientID); cid != "" {
+		args = append(args, "--client-id", cid)
+	}
+	if req.RedirectPort > 0 {
+		args = append(args, "--redirect-port", strconv.Itoa(req.RedirectPort))
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	defer cancel()
+	out, code, err := s.Client.RunCLI(ctx, args...)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	status := http.StatusOK
+	if code != 0 {
+		status = http.StatusBadRequest
+	}
+	writeRawJSON(w, status, out)
+}
+
+func (s *Server) handleProviderDeploys(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimSpace(r.URL.Query().Get("name"))
+	if name == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "nombre de sitio obligatorio"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	out, code, err := s.Client.RunCLI(ctx, "provider", "deploys", name)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	status := http.StatusOK
+	if code != 0 {
+		status = http.StatusBadRequest
+	}
+	writeRawJSON(w, status, out)
+}
+
+func (s *Server) handleProviderRollback(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Name     string `json:"name"`
+		DeployID string `json:"deployId"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil || strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.DeployID) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "name y deployId son obligatorios"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 35*time.Second)
+	defer cancel()
+	out, code, err := s.Client.RunCLI(ctx, "provider", "rollback", strings.TrimSpace(req.Name), "--deploy", strings.TrimSpace(req.DeployID), "--yes")
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	status := http.StatusOK
+	if code != 0 {
+		status = http.StatusBadRequest
+	}
+	writeRawJSON(w, status, out)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

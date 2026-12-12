@@ -3,7 +3,7 @@ package cli
 import (
 	"fmt"
 
-	"prompt2site/internal/doctor"
+	"click2site/internal/doctor"
 )
 
 // Inyectables para tests sin red.

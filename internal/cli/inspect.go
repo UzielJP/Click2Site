@@ -3,7 +3,7 @@ package cli
 import (
 	"fmt"
 
-	"prompt2site/internal/inspect"
+	"click2site/internal/inspect"
 )
 
 // cmdInspect implementa `click2site inspect <carpeta> [--max-file-size N] [--json]`.

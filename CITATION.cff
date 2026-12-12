@@ -1,21 +1,20 @@
 cff-version: 1.2.0
-title: "prompt2site: Turn any local folder into a live, secure public website for AI agents and developers"
+title: "Click2Site: Turn any local folder into a live, secure public website"
 message: "If you use this software in your work, projects, or research, please cite it using the metadata below."
 type: software
 authors:
   - given-names: "Uziel"
     family-names: "Juarez Piñeiro"
     alias: "UzielJP"
-repository-code: "https://github.com/UzielJP/prompt2site"
-url: "https://github.com/UzielJP/prompt2site"
+repository-code: "https://github.com/UzielJP/Click2Site"
+url: "https://github.com/UzielJP/Click2Site"
 license: Apache-2.0
 keywords:
   - go
+  - desktop-app
   - mcp
   - model-context-protocol
-  - ai-agents
   - self-hosting
   - cloudflare-tunnels
   - static-site-generator
   - cli
-

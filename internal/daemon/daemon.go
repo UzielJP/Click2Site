@@ -19,12 +19,12 @@ import (
 	"sync"
 	"time"
 
-	"prompt2site/internal/release"
-	"prompt2site/internal/secrets"
-	"prompt2site/internal/server"
-	"prompt2site/internal/state"
-	"prompt2site/internal/supervisor"
-	"prompt2site/internal/tunnel"
+	"click2site/internal/release"
+	"click2site/internal/secrets"
+	"click2site/internal/server"
+	"click2site/internal/state"
+	"click2site/internal/supervisor"
+	"click2site/internal/tunnel"
 )
 
 // Version y APIVersion permiten a la CLI y la app detectar incompatibilidades.
@@ -202,6 +202,9 @@ func (d *Daemon) reconcile() {
 				tunnel.KillTree(p)
 			}
 			s.TunnelPID = 0
+		}
+		if s.Provider != "" || s.Status == "published" {
+			continue
 		}
 		if s.Status != "running" && s.Status != "waiting_keychain" {
 			continue
@@ -551,6 +554,7 @@ func (st *site) restartServer() error {
 	old := st.srv
 	releaseDir := st.releaseDir
 	serverCfg := st.serverCfg
+	pwHash := st.cfg.PasswordHash
 	addr := fmt.Sprintf("127.0.0.1:%d", st.cfg.Port)
 	st.srv = nil
 	st.mu.Unlock()
@@ -561,7 +565,7 @@ func (st *site) restartServer() error {
 		cancel()
 	}
 
-	srv, err := server.New(server.Options{Root: releaseDir, Addr: addr, SiteConfig: serverCfg})
+	srv, err := server.New(server.Options{Root: releaseDir, Addr: addr, SiteConfig: serverCfg, PasswordHash: pwHash})
 	if err != nil {
 		return err
 	}
@@ -579,6 +583,19 @@ func (st *site) restartServer() error {
 		}
 	}()
 	return nil
+}
+
+// setPasswordHash actualiza el hash de protección básica en caliente sin
+// reiniciar servidor ni túnel (PV-1 + MS-3 + EX-2).
+func (st *site) setPasswordHash(hash string) {
+	st.mu.Lock()
+	st.cfg.PasswordHash = hash
+	st.cfg.PasswordProtected = hash != ""
+	srv := st.srv
+	st.mu.Unlock()
+	if srv != nil {
+		srv.SetPasswordHash(hash)
+	}
 }
 
 // updateRelease aplica una nueva release sin reiniciar el túnel. Si la

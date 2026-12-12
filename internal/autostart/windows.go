@@ -9,8 +9,9 @@ import (
 )
 
 const (
-	runKey   = `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
-	taskName = "Prompt2site"
+	runKey         = `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+	taskName       = "Click2Site"
+	legacyTaskName = "Prompt2site"
 )
 
 type windowsManager struct{}
@@ -32,10 +33,13 @@ func (windowsManager) Install(exePath string) error {
 	if err != nil {
 		return fmt.Errorf("reg add: %v (%s)", err, strings.TrimSpace(string(out)))
 	}
+	// Quitar el registro heredado de prompt2site si existía para no duplicar arranque.
+	_ = exec.Command("reg", "delete", runKey, "/v", legacyTaskName, "/f").Run()
 	return nil
 }
 
 func (windowsManager) Remove() error {
+	_ = exec.Command("reg", "delete", runKey, "/v", legacyTaskName, "/f").Run()
 	out, err := exec.Command("reg", "delete", runKey, "/v", taskName, "/f").CombinedOutput()
 	if err != nil {
 		// Si no existía la clave, no es un error fatal.
@@ -48,6 +52,9 @@ func (windowsManager) Remove() error {
 }
 
 func (windowsManager) Status() (bool, error) {
-	err := exec.Command("reg", "query", runKey, "/v", taskName).Run()
+	if exec.Command("reg", "query", runKey, "/v", taskName).Run() == nil {
+		return true, nil
+	}
+	err := exec.Command("reg", "query", runKey, "/v", legacyTaskName).Run()
 	return err == nil, nil
 }

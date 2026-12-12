@@ -21,12 +21,12 @@ Instrucciones para agentes que trabajen en este repositorio.
 ## Estructura
 
 - `internal/` con un paquete por responsabilidad (ver PLAN.md, sección 5).
-- Las skills viven en `skills/prompt2site-publish/SKILL.md` y `skills/prompt2site-make-page/SKILL.md`.
+- Las skills viven en `skills/click2site-publish/SKILL.md` y `skills/click2site-make-page/SKILL.md`.
 - La carpeta `prompts/` es material de trabajo del usuario: ignorarla.
 
 ## Seguridad
 
-- La release excluye `node_modules`, `.git`, `.env*`, `.prompt2site*`,
+- La release excluye `node_modules`, `.git`, `.env*`, `.click2site*`, `.prompt2site*`,
   dotfiles, symlinks y archivos sobre el límite de tamaño.
 - El escáner de secretos bloquea la publicación salvo bandera explícita.
 - El token del demonio y los tokens de `named` se guardan con permisos

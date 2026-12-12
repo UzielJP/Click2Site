@@ -11,11 +11,12 @@ import (
 )
 
 const (
-	credTypeGeneric      = 1
-	credPersistLocalMac  = 2
-	winErrNotFound       = 1168
-	winErrNoLogonSession = 1312
-	windowsTargetPrefix  = "prompt2site:"
+	credTypeGeneric           = 1
+	credPersistLocalMac       = 2
+	winErrNotFound            = 1168
+	winErrNoLogonSession      = 1312
+	windowsTargetPrefix       = "click2site:"
+	legacyWindowsTargetPrefix = "prompt2site:"
 )
 
 var (
@@ -87,7 +88,18 @@ func (windowsBackend) Set(name, value string) error {
 }
 
 func (windowsBackend) Get(name string) (string, error) {
-	target, err := syscall.UTF16PtrFromString(windowsTargetPrefix + name)
+	val, err := readWindowsCred(windowsTargetPrefix + name)
+	if err == nil {
+		return val, nil
+	}
+	if err == ErrNotFound {
+		return readWindowsCred(legacyWindowsTargetPrefix + name)
+	}
+	return "", err
+}
+
+func readWindowsCred(fullTarget string) (string, error) {
+	target, err := syscall.UTF16PtrFromString(fullTarget)
 	if err != nil {
 		return "", err
 	}
@@ -112,7 +124,19 @@ func (windowsBackend) Get(name string) (string, error) {
 }
 
 func (windowsBackend) Delete(name string) error {
-	target, err := syscall.UTF16PtrFromString(windowsTargetPrefix + name)
+	errNew := deleteWindowsCred(windowsTargetPrefix + name)
+	errOld := deleteWindowsCred(legacyWindowsTargetPrefix + name)
+	if errNew == nil || errOld == nil {
+		return nil
+	}
+	if errNew != ErrNotFound {
+		return errNew
+	}
+	return errOld
+}
+
+func deleteWindowsCred(fullTarget string) error {
+	target, err := syscall.UTF16PtrFromString(fullTarget)
 	if err != nil {
 		return err
 	}
@@ -129,7 +153,25 @@ func (windowsBackend) Delete(name string) error {
 }
 
 func (windowsBackend) List() ([]string, error) {
-	filter, err := syscall.UTF16PtrFromString(windowsTargetPrefix + "*")
+	seen := make(map[string]bool)
+	var out []string
+	for _, prefix := range []string{windowsTargetPrefix, legacyWindowsTargetPrefix} {
+		items, err := listWindowsCredPrefix(prefix)
+		if err != nil {
+			return nil, err
+		}
+		for _, n := range items {
+			if !seen[n] {
+				seen[n] = true
+				out = append(out, n)
+			}
+		}
+	}
+	return out, nil
+}
+
+func listWindowsCredPrefix(prefix string) ([]string, error) {
+	filter, err := syscall.UTF16PtrFromString(prefix + "*")
 	if err != nil {
 		return nil, err
 	}
@@ -157,8 +199,8 @@ func (windowsBackend) List() ([]string, error) {
 			continue
 		}
 		t := utf16PtrToString(cp.TargetName)
-		if strings.HasPrefix(t, windowsTargetPrefix) {
-			out = append(out, strings.TrimPrefix(t, windowsTargetPrefix))
+		if strings.HasPrefix(t, prefix) {
+			out = append(out, strings.TrimPrefix(t, prefix))
 		}
 	}
 	return out, nil

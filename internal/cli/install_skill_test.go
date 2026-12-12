@@ -27,9 +27,9 @@ func TestInstallSkillDefault(t *testing.T) {
 			t.Fatalf("no se pudo leer %s: %v", p, err)
 		}
 		s := string(data)
-		if strings.Contains(s, "name: prompt2site-publish") {
+		if strings.Contains(s, "name: click2site-publish") {
 			foundPublish = true
-		} else if strings.Contains(s, "name: prompt2site-make-page") {
+		} else if strings.Contains(s, "name: click2site-make-page") {
 			foundMakePage = true
 		} else {
 			t.Fatalf("archivo no contiene frontmatter conocido: %s", p)

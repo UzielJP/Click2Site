@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"prompt2site/internal/release"
+	"click2site/internal/release"
 )
 
 // JSONSchemaVersion es la versión del contrato JSON de la CLI (MC-1).

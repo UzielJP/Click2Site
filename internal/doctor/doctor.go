@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"prompt2site/internal/state"
-	"prompt2site/internal/tunnel"
+	"click2site/internal/state"
+	"click2site/internal/tunnel"
 )
 
 // Check es el resultado de una revisión.

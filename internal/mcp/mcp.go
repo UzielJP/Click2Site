@@ -17,9 +17,12 @@ type Server struct {
 	log *log.Logger
 
 	// Callbacks opcionales para inyección en tests o desde la CLI.
-	PublishFunc func(args PublishSiteParams) (any, error)
-	StatusFunc  func() (any, error)
-	StopFunc    func(args StopSiteParams) (any, error)
+	PublishFunc  func(args PublishSiteParams) (any, error)
+	StatusFunc   func() (any, error)
+	StopFunc     func(args StopSiteParams) (any, error)
+	PreviewFunc  func(args PreviewSiteParams) (any, error)
+	RollbackFunc func(args RollbackSiteParams) (any, error)
+	UpdateFunc   func(args UpdateSiteParams) (any, error)
 }
 
 // New crea una nueva instancia del servidor MCP leyendo de in, escribiendo
@@ -33,7 +36,7 @@ func New(in io.Reader, out io.Writer, errLog io.Writer) *Server {
 	return &Server{
 		in:  bufio.NewReader(in),
 		out: enc,
-		log: log.New(errLog, "[prompt2site-mcp] ", log.LstdFlags),
+		log: log.New(errLog, "[click2site-mcp] ", log.LstdFlags),
 	}
 }
 
@@ -115,7 +118,7 @@ func (s *Server) dispatch(ctx context.Context, req Request) Response {
 					"tools": map[string]any{},
 				},
 				"serverInfo": map[string]any{
-					"name":    "prompt2site",
+					"name":    "click2site",
 					"version": "1.0.0",
 				},
 			},
