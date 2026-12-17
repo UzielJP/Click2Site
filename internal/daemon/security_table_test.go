@@ -1,0 +1,156 @@
+package daemon
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+// allExplorerShareEndpoints lista los 56 endpoints del bloque explorador/compartir/QR
+// registrados en registerExplorerAndShareRoutes (internal/daemon/explorer_share_api.go).
+var allExplorerShareEndpoints = []struct {
+	method string
+	path   string
+}{
+	{http.MethodGet, "/explorer/list"},
+	{http.MethodGet, "/explorer/search"},
+	{http.MethodGet, "/explorer/stat"},
+	{http.MethodGet, "/explorer/file"},
+	{http.MethodPost, "/explorer/mkdir"},
+	{http.MethodPost, "/explorer/copy"},
+	{http.MethodPost, "/explorer/move"},
+	{http.MethodPost, "/explorer/rename"},
+	{http.MethodPost, "/explorer/trash"},
+	{http.MethodPost, "/explorer/trash/restore"},
+	{http.MethodPost, "/explorer/trash/purge"},
+	{http.MethodPost, "/explorer/save"},
+	{http.MethodPost, "/explorer/save-binary"},
+	{http.MethodGet, "/explorer/history"},
+	{http.MethodPost, "/explorer/history/restore"},
+	{http.MethodGet, "/explorer/archive/list"},
+	{http.MethodPost, "/explorer/archive/extract"},
+	{http.MethodPost, "/explorer/archive/create"},
+	{http.MethodGet, "/explorer/ooxml/xlsx"},
+	{http.MethodPost, "/explorer/ooxml/xlsx/edit"},
+	{http.MethodGet, "/explorer/ooxml/docx"},
+	{http.MethodPost, "/explorer/ooxml/docx/edit"},
+	{http.MethodGet, "/explorer/ooxml/pptx"},
+	{http.MethodPost, "/explorer/ooxml/pptx/edit"},
+	{http.MethodGet, "/explorer/tools/hash"},
+	{http.MethodPost, "/explorer/tools/split"},
+	{http.MethodPost, "/explorer/tools/join"},
+	{http.MethodGet, "/explorer/tools/eml"},
+	{http.MethodPost, "/explorer/tools/eml/save-attachment"},
+	{http.MethodGet, "/explorer/tools/image-meta"},
+	{http.MethodPost, "/explorer/tools/strip-meta"},
+	{http.MethodPost, "/explorer/tools/diff"},
+	{http.MethodGet, "/explorer/pdf/inspect"},
+	{http.MethodPost, "/explorer/pdf/rotate"},
+	{http.MethodPost, "/explorer/pdf/split"},
+	{http.MethodPost, "/explorer/pdf/merge"},
+	{http.MethodGet, "/explorer/audio/meta"},
+	{http.MethodGet, "/explorer/ebook/epub"},
+	{http.MethodGet, "/explorer/ebook/cbz"},
+	{http.MethodGet, "/explorer/ebook/cbz/page"},
+	{http.MethodGet, "/explorer/builder/list"},
+	{http.MethodPost, "/explorer/builder/save"},
+	{http.MethodPost, "/explorer/builder/export-html"},
+	{http.MethodGet, "/share/scan"},
+	{http.MethodPost, "/share/create"},
+	{http.MethodGet, "/share/list"},
+	{http.MethodPost, "/share/presenter"},
+	{http.MethodPost, "/share/kick"},
+	{http.MethodPost, "/share/close"},
+	{http.MethodPost, "/share/close-all"},
+	{http.MethodGet, "/share/history"},
+	{http.MethodPost, "/share/history/restore"},
+	{http.MethodPost, "/share/tunnel/start"},
+	{http.MethodPost, "/share/tunnel/stop"},
+	{http.MethodGet, "/share/tunnel/status"},
+	{http.MethodGet, "/qr"},
+}
+
+func TestDaemonAll56ExplorerShareEndpointsRejectWithoutToken(t *testing.T) {
+	if len(allExplorerShareEndpoints) != 56 {
+		t.Fatalf("esperaba 56 endpoints en la tabla, hay %d", len(allExplorerShareEndpoints))
+	}
+	d := &Daemon{token: "secreto-valido-12345"}
+	h := d.api()
+
+	for _, ep := range allExplorerShareEndpoints {
+		t.Run("sin_token_"+ep.path, func(t *testing.T) {
+			req := httptest.NewRequest(ep.method, "http://127.0.0.1:43210"+ep.path, strings.NewReader("{}"))
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("%s %s sin token devolvió %d, esperaba 401", ep.method, ep.path, rec.Code)
+			}
+		})
+		t.Run("token_invalido_"+ep.path, func(t *testing.T) {
+			req := httptest.NewRequest(ep.method, "http://127.0.0.1:43210"+ep.path, strings.NewReader("{}"))
+			req.Header.Set("X-Click2Site-Token", "token-erroneo")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("%s %s con token erróneo devolvió %d, esperaba 401", ep.method, ep.path, rec.Code)
+			}
+		})
+	}
+}
+
+func TestDaemonBlocksForeignOriginAndHostOnWrites(t *testing.T) {
+	d := &Daemon{token: "tok-local-seguro"}
+	h := d.api()
+
+	writePaths := []string{
+		"/explorer/save",
+		"/explorer/mkdir",
+		"/explorer/trash",
+		"/explorer/rename",
+		"/share/create",
+		"/share/tunnel/start",
+		"/publish",
+	}
+	badOrigins := []string{
+		"https://evil.example",
+		"http://atacante.local:8080",
+		"null",
+		"javascript://127.0.0.1",
+		"file://",
+	}
+	for _, p := range writePaths {
+		for _, orig := range badOrigins {
+			req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:43210"+p, strings.NewReader("{}"))
+			req.Header.Set("X-Click2Site-Token", d.token)
+			req.Header.Set("Origin", orig)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("POST %s con Origin=%q devolvió %d, esperaba 403", p, orig, rec.Code)
+			}
+		}
+	}
+
+	badHosts := []string{"evil.example:43210", "192.168.1.99:43210", "0.0.0.0:43210", "127.0.0.1.evil.test:80"}
+	for _, host := range badHosts {
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:43210/explorer/save", strings.NewReader("{}"))
+		req.Host = host
+		req.Header.Set("X-Click2Site-Token", d.token)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("POST /explorer/save con Host=%q devolvió %d, esperaba 403", host, rec.Code)
+		}
+	}
+
+	// Un Origin loopback válido con token válido sí pasa la barrera de seguridad.
+	reqOK := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:43210/health", nil)
+	reqOK.Header.Set("X-Click2Site-Token", d.token)
+	reqOK.Header.Set("Origin", "http://127.0.0.1:51234")
+	recOK := httptest.NewRecorder()
+	h.ServeHTTP(recOK, reqOK)
+	if recOK.Code != http.StatusOK {
+		t.Fatalf("GET /health con Origin loopback válido devolvió %d, esperaba 200", recOK.Code)
+	}
+}

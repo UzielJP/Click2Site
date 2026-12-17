@@ -260,7 +260,25 @@ func TestExplorerPathTraversalAndSymlinkEscape(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, bad := range []string{"../secreto.txt", "a/../../secreto.txt", "C:\\Windows\\win.ini", "a\x00b.txt", "//server/share"} {
+	for _, bad := range []string{
+		"..",
+		"../secreto.txt",
+		"a/../../secreto.txt",
+		"a\\..\\..\\secreto.txt",
+		"/etc/passwd",
+		"/",
+		"\\Windows\\win.ini",
+		"C:\\Windows\\win.ini",
+		"c:rel.txt",
+		"\\\\?\\C:\\Windows\\win.ini",
+		"\\\\.\\PhysicalDrive0",
+		"\\\\server\\share\\file.txt",
+		"//server/share",
+		"//?/C:/Windows/win.ini",
+		"a\x00b.txt",
+		"\x00",
+		"nota.txt:Zone.Identifier",
+	} {
 		if _, _, err := st.Resolve(bad); !errors.Is(err, ErrOutsideRoot) {
 			t.Errorf("Resolve(%q) debía devolver ErrOutsideRoot, obtuve %v", bad, err)
 		}

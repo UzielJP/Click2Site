@@ -2,12 +2,15 @@ package daemon
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -99,10 +102,46 @@ func (d *Daemon) api() http.Handler {
 	return d.auth(mux)
 }
 
-// auth exige el token (X-Click2Site-Token, alias heredado X-Prompt2site-Token o
-// Authorization: Bearer). Nunca se loguea el token.
+// isLoopbackHost comprueba que el encabezado Host corresponda estrictamente a loopback (anti DNS rebinding).
+func isLoopbackHost(host string) bool {
+	if host == "" {
+		return true
+	}
+	h, _, err := net.SplitHostPort(host)
+	if err != nil {
+		h = strings.Trim(host, "[]")
+	}
+	h = strings.ToLower(strings.TrimSpace(h))
+	return h == "127.0.0.1" || h == "localhost" || h == "::1"
+}
+
+// isAllowedOrigin rechaza orígenes ajenos (CSRF desde otra web hacia 127.0.0.1).
+// Clientes nativos (CLI, Go net/http) no envían Origin y pasan; si Origin está
+// presente debe ser http(s)://127.0.0.1, localhost o [::1].
+func isAllowedOrigin(origin string) bool {
+	origin = strings.TrimSpace(origin)
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return false
+	}
+	return isLoopbackHost(u.Host)
+}
+
+// auth exige Host/Origin de loopback y el token (X-Click2Site-Token, alias
+// heredado X-Prompt2site-Token o Authorization: Bearer). Nunca se loguea el token.
 func (d *Daemon) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isLoopbackHost(r.Host) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "host no permitido"})
+			return
+		}
+		if !isAllowedOrigin(r.Header.Get("Origin")) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "origen no permitido"})
+			return
+		}
 		tok := r.Header.Get("X-Click2Site-Token")
 		if tok == "" {
 			tok = r.Header.Get("X-Prompt2site-Token")
@@ -112,7 +151,7 @@ func (d *Daemon) auth(next http.Handler) http.Handler {
 				tok = strings.TrimPrefix(ah, "Bearer ")
 			}
 		}
-		if tok != d.token {
+		if subtle.ConstantTimeCompare([]byte(tok), []byte(d.token)) != 1 {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "no autorizado"})
 			return
 		}
