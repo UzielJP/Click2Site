@@ -1,0 +1,22 @@
+{
+  "name": "click2site-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Prototipo móvil Android (H6) e iPhone (H8-03) sobre Capacitor compartiendo los módulos de visores sin IA ni telemetría.",
+  "scripts": {
+    "sync:web": "node scripts/sync-shared-web.js",
+    "cap:sync": "npx cap sync",
+    "android": "npx cap open android",
+    "ios": "npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "6.2.0",
+    "@capacitor/app": "6.0.2",
+    "@capacitor/filesystem": "6.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "6.2.0",
+    "@capacitor/android": "6.2.0",
+    "@capacitor/ios": "6.2.0"
+  }
+}

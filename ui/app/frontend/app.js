@@ -289,6 +289,8 @@
     const isWizard = name === 'wizard';
     document.getElementById('view-home').classList.toggle('hidden', name !== 'home');
     document.getElementById('view-wizard').classList.toggle('hidden', !isWizard);
+    const exView = document.getElementById('view-explorer');
+    if (exView) exView.classList.toggle('hidden', name !== 'explorer');
     document.getElementById('view-sites').classList.toggle('hidden', name !== 'sites');
     document.getElementById('view-help').classList.toggle('hidden', name !== 'help');
 
@@ -1622,6 +1624,14 @@
       step4Valid = true;
       document.getElementById('published-url-text').textContent = lastPublishedUrl || '(sitio activo en segundo plano)';
       document.getElementById('step4-temp-warn').classList.toggle('hidden', lastPublishedMode !== 'quick');
+      const qrBox = document.getElementById('step4-qr-box');
+      if (qrBox && lastPublishedUrl && window.FischglasAdapter) {
+        document.getElementById('step4-qr-img').src = window.FischglasAdapter.qrURL(lastPublishedUrl, 'svg');
+        document.getElementById('step4-qr-download').href = window.FischglasAdapter.qrURL(lastPublishedUrl, 'png');
+        qrBox.classList.remove('hidden');
+      } else if (qrBox) {
+        qrBox.classList.add('hidden');
+      }
       goToStep(4);
       loadSites();
     } finally {
@@ -2307,7 +2317,20 @@
     });
 
     // Pantalla Inicio
+    const btnHomeExplore = document.getElementById('btn-home-explore');
+    if (btnHomeExplore) btnHomeExplore.onclick = () => showScreen('explorer');
     document.getElementById('btn-home-publish').onclick = () => { showScreen('wizard'); goToStep(1); loadDoctor(); };
+    window.__FG_PUBLISH_FOLDER__ = (folderPath) => {
+      showScreen('wizard');
+      goToStep(1);
+      loadDoctor();
+      const inp = document.getElementById('folder-input');
+      if (inp) {
+        inp.value = folderPath || '';
+        inp.dispatchEvent(new Event('change'));
+      }
+      if (typeof inspectSelectedFolder === 'function') inspectSelectedFolder();
+    };
     document.getElementById('btn-home-sites').onclick = () => showScreen('sites');
     document.getElementById('btn-home-help').onclick = () => showScreen('help');
     document.getElementById('btn-help-home').onclick = () => showScreen('home');

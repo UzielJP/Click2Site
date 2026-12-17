@@ -1,0 +1,15 @@
+{
+  "appId": "app.click2site.explorer",
+  "appName": "Click2Site",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https",
+    "iosScheme": "capacitor"
+  },
+  "plugins": {
+    "Filesystem": {
+      "androidPermissionsExplanation": "Necesitamos acceso a tus archivos para explorar, ver y organizar carpetas sin subir nada a internet."
+    }
+  }
+}

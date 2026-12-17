@@ -1,0 +1,31 @@
+<!-- Claves para fusionar en ios/App/App/Info.plist al generar el proyecto iOS con Capacitor en macOS + Xcode (H8-03, H9-03). -->
+<dict>
+  <!-- Permitir acceso mediante la app Archivos (Files) de iOS -->
+  <key>UIFileSharingEnabled</key>
+  <true/>
+  <key>LSSupportsOpeningDocumentsInPlace</key>
+  <true/>
+
+  <!-- H9-03: Audio en segundo plano -->
+  <key>UIBackgroundModes</key>
+  <array>
+    <string>audio</string>
+  </array>
+
+  <!-- Tipos de documentos que la app puede abrir desde Archivos / Compartir -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>Documentos e imágenes</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.item</string>
+        <string>public.content</string>
+        <string>public.data</string>
+      </array>
+    </dict>
+  </array>
+</dict>

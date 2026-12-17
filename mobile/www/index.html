@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Click2Site Móvil</title>
+  <link rel="stylesheet" href="./mobile.css">
+</head>
+<body>
+  <header class="m-header">
+    <button id="m-back" class="m-btn" type="button" hidden>‹ Atrás</button>
+    <strong id="m-title">Explorador</strong>
+    <label class="m-btn primary">
+      Abrir carpeta
+      <input id="m-dir-input" type="file" webkitdirectory multiple hidden>
+    </label>
+  </header>
+
+  <div class="m-searchbar">
+    <input id="m-search" type="search" placeholder="Buscar archivo o extensión...">
+    <button id="m-perm-btn" class="m-btn" type="button">Permiso</button>
+  </div>
+
+  <main class="m-main">
+    <section id="m-list-view"></section>
+    <section id="m-viewer-view" hidden>
+      <div id="m-viewer-head" class="m-viewer-head"></div>
+      <div id="m-viewer-body"></div>
+    </section>
+  </main>
+
+  <div id="m-toast" class="m-toast" hidden></div>
+
+  <script src="./mobile-adapter.js"></script>
+  <script src="./shared/viewers.js"></script>
+  <script>
+  (function () {
+    const state = { root: '', dir: '', viewing: false };
+    const $ = (id) => document.getElementById(id);
+    const ad = window.FischglasAdapter;
+
+    function toast(msg) {
+      $('m-toast').textContent = msg;
+      $('m-toast').hidden = false;
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => { $('m-toast').hidden = true; }, 3200);
+    }
+
+    async function renderList() {
+      state.viewing = false;
+      $('m-viewer-view').hidden = true;
+      $('m-list-view').hidden = false;
+      $('m-back').hidden = !state.dir;
+      $('m-title').textContent = state.dir ? state.dir.split('/').pop() : (state.root || 'Explorador');
+
+      const q = ($('m-search').value || '').trim();
+      const res = q ? await ad.search(state.root, { query: q }) : await ad.list(state.root, { dir: state.dir });
+      const host = $('m-list-view');
+      host.textContent = '';
+      if (!(res.entries || []).length) {
+        const p = document.createElement('p');
+        p.className = 'm-empty';
+        p.textContent = 'Tocá "Abrir carpeta" para explorar archivos de tu teléfono sin internet ni publicidad.';
+        host.appendChild(p);
+        return;
+      }
+      res.entries.forEach((e) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'm-row';
+        btn.textContent = (e.isDir ? '📁 ' : '📄 ') + e.name;
+        btn.onclick = () => e.isDir ? (state.dir = e.relPath, renderList()) : openEntry(e);
+        host.appendChild(btn);
+      });
+    }
+
+    async function openEntry(e) {
+      state.viewing = true;
+      $('m-list-view').hidden = true;
+      $('m-viewer-view').hidden = false;
+      $('m-back').hidden = false;
+      $('m-title').textContent = e.name;
+      $('m-viewer-head').textContent = e.relPath + ' · ' + (e.size || 0) + ' B';
+      const body = $('m-viewer-body');
+      if (window.FischglasViewers) {
+        const mod = window.FischglasViewers.findForEntry(e);
+        await mod.abrir(body, Object.assign({}, e, { url: ad.fileURL(state.root, e.relPath) }), {
+          root: state.root,
+          adapter: ad,
+          puedeGuardar: !!e.editable,
+          notificar: toast
+        });
+      } else {
+        body.textContent = 'Ejecutá "npm run sync:web" para copiar viewers.js compartido.';
+      }
+    }
+
+    function goBack() {
+      if (state.viewing) { renderList(); return true; }
+      if (state.dir) {
+        const parts = state.dir.split('/');
+        parts.pop();
+        state.dir = parts.join('/');
+        renderList();
+        return true;
+      }
+      return false;
+    }
+
+    $('m-back').onclick = goBack;
+    $('m-search').oninput = renderList;
+    $('m-dir-input').onchange = (ev) => {
+      const out = ad.ingestFileList(ev.target.files);
+      state.root = 'Archivos del teléfono';
+      state.dir = '';
+      toast(out.count + ' archivo(s) listos sin internet.');
+      renderList();
+    };
+    $('m-perm-btn').onclick = async () => {
+      const res = await ad.requestStorageAccess((msg) => Promise.resolve(confirm(msg)));
+      toast(res.granted ? 'Acceso a archivos listo.' : 'Permiso no concedido.');
+    };
+
+    ad.bindHardwareBack(goBack);
+    ad.bindIncomingIntents((inc) => toast('Archivo recibido (' + inc.source + '): ' + inc.uri));
+    renderList();
+  })();
+  </script>
+</body>
+</html>

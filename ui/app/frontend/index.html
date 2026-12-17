@@ -23,6 +23,7 @@
 
         <nav class="aero-tabs" role="tablist" aria-label="Secciones principales">
           <button class="aero-tab active" role="tab" aria-selected="true" data-tab="home" data-i18n="nav.home">Inicio</button>
+          <button class="aero-tab" role="tab" aria-selected="false" data-tab="explorer">Explorador</button>
           <button class="aero-tab" role="tab" aria-selected="false" data-tab="sites">
             <span data-i18n="nav.sites">Mis sitios</span>
             <span id="sites-count-badge" class="tab-badge hidden">0</span>
@@ -44,6 +45,13 @@
             </div>
 
             <div class="home-cards">
+              <article class="home-card">
+                <div class="home-tile" data-icon="folder" data-size="68"></div>
+                <h2>Explorar una carpeta</h2>
+                <p>Abrí cualquier carpeta con visores integrados, búsqueda, edición, ZIP, Office y compartir con QR.</p>
+                <button id="btn-home-explore" class="pill-btn blue lg" type="button">Abrir explorador</button>
+              </article>
+
               <article class="home-card">
                 <div class="home-tile" data-icon="folder" data-size="68"></div>
                 <h2 data-i18n="home.cardPublishTitle">Publicar una carpeta</h2>
@@ -477,6 +485,15 @@
                     <button id="btn-share-email" class="pill-btn silver sm" type="button">Correo</button>
                   </div>
 
+                  <div id="step4-qr-box" class="step4-qr-box hidden">
+                    <img id="step4-qr-img" class="ex-qr-img" alt="Código QR del sitio publicado">
+                    <div>
+                      <strong>Código QR de tu sitio</strong>
+                      <p class="muted-note">Escanealo desde el celular para abrir el enlace al instante.</p>
+                      <a id="step4-qr-download" class="pill-btn silver sm" download="sitio-qr.png">Descargar QR PNG</a>
+                    </div>
+                  </div>
+
                   <div id="step4-temp-warn" class="aero-callout-yellow">
                     <span data-i18n="step4.tempNotice"></span>
                     <button id="btn-howto-named" class="link-btn inline-link" type="button" data-i18n="step4.howToLink">Cómo se hace</button>
@@ -497,6 +514,85 @@
                 <button id="btn-publish-another" class="pill-btn blue" type="button" data-i18n="step4.publishAnotherBtn">Publicar otra carpeta</button>
               </div>
             </footer>
+          </div>
+        </section>
+
+        <!-- ============ VISTA: EXPLORADOR UNIVERSAL (H1–H10) ============ -->
+        <section id="view-explorer" class="screen hidden" aria-label="Explorador universal de archivos">
+          <div class="ex-shell">
+            <div class="ex-topbar">
+              <button id="ex-btn-pick" class="pill-btn blue sm" type="button">Elegir carpeta</button>
+              <input id="ex-root-input" class="aero-input sm ex-root-inp" type="text" placeholder="Pegá o elegí una carpeta de tu PC...">
+              <button id="ex-btn-open" class="pill-btn green sm" type="button">Abrir</button>
+              <button id="ex-btn-publish" class="pill-btn silver sm" type="button" title="Publicar esta carpeta con las plantillas actuales (H8-01)">Publicar carpeta</button>
+              <select id="ex-theme-select" class="aero-select sm" title="Tema de apariencia (H10-03)">
+                <option value="aero">Tema: Aero</option>
+                <option value="mint">Tema: Menta</option>
+                <option value="graphite">Tema: Grafito</option>
+                <option value="night">Tema: Noche</option>
+              </select>
+              <select id="ex-density-select" class="aero-select sm" title="Densidad de lista">
+                <option value="normal">Cómoda</option>
+                <option value="compact">Compacta</option>
+              </select>
+            </div>
+
+            <div class="ex-modes-bar" role="tablist" aria-label="Modos del explorador">
+              <button class="ex-mode-btn active" type="button" data-ex-mode="files">📁 Archivos</button>
+              <button class="ex-mode-btn" type="button" data-ex-mode="share">🔗 Compartir / QR</button>
+              <button class="ex-mode-btn" type="button" data-ex-mode="music">🎵 Música</button>
+              <button class="ex-mode-btn" type="button" data-ex-mode="photos">🖼️ Fotos</button>
+              <button class="ex-mode-btn" type="button" data-ex-mode="reader">📚 Lectura</button>
+              <button class="ex-mode-btn" type="button" data-ex-mode="video">🎬 Video</button>
+              <button class="ex-mode-btn" type="button" data-ex-mode="board">🎨 Pizarra</button>
+            </div>
+
+            <div class="ex-controls-bar">
+              <input id="ex-search-input" class="aero-input sm" type="search" placeholder="Buscar en subcarpetas por nombre...">
+              <input id="ex-ext-input" class="aero-input sm ex-ext-inp" type="text" placeholder="Ext (.pdf, .png)">
+              <button id="ex-btn-search" class="pill-btn blue sm" type="button">Buscar</button>
+              <button id="ex-btn-clear-search" class="pill-btn silver sm" type="button">Limpiar</button>
+              <select id="ex-sort-select" class="aero-select sm" aria-label="Ordenar por">
+                <option value="name">Nombre</option>
+                <option value="date">Fecha</option>
+                <option value="size">Tamaño</option>
+                <option value="type">Tipo</option>
+              </select>
+              <button id="ex-sort-dir" class="pill-btn silver sm" type="button" title="Invertir orden">↑</button>
+              <button id="ex-btn-view-mode" class="pill-btn silver sm" type="button">Vista grilla</button>
+            </div>
+
+            <div class="ex-actions-bar">
+              <div id="ex-breadcrumbs" class="ex-breadcrumbs"></div>
+              <div class="ex-actions-btns">
+                <button id="ex-btn-mkdir" class="pill-btn silver sm" type="button">+ Carpeta</button>
+                <button id="ex-btn-copy" class="pill-btn silver sm" type="button">Copiar</button>
+                <button id="ex-btn-move" class="pill-btn silver sm" type="button">Mover</button>
+                <button id="ex-btn-rename" class="pill-btn silver sm" type="button">Renombrar</button>
+                <button id="ex-btn-zip" class="pill-btn silver sm" type="button">Crear ZIP</button>
+                <button id="ex-btn-diff" class="pill-btn silver sm" type="button">Comparar 2</button>
+                <button id="ex-btn-trash" class="pill-btn silver sm" type="button">Papelera</button>
+                <button id="ex-btn-open-trash" class="pill-btn silver sm" type="button">Ver papelera</button>
+              </div>
+            </div>
+
+            <div id="ex-mode-panel" class="ex-mode-panel hidden"></div>
+
+            <div class="ex-split">
+              <div class="ex-pane ex-pane-list">
+                <div id="ex-list-meta" class="muted-note ex-list-meta">Elegí una carpeta para empezar.</div>
+                <div id="ex-file-list" class="ex-list"></div>
+                <button id="ex-btn-load-more" class="pill-btn silver sm hidden" type="button" style="margin-top:8px;width:100%">Cargar más archivos</button>
+              </div>
+
+              <div class="ex-pane ex-pane-viewer">
+                <div class="ex-viewer-head">
+                  <strong id="ex-viewer-title">Visor integrado</strong>
+                  <div id="ex-viewer-sub" class="muted-note">Tocá cualquier archivo para abrirlo sin internet.</div>
+                </div>
+                <div id="ex-viewer-body" class="ex-viewer-body"></div>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -692,8 +788,24 @@
     </div>
   </div>
 
+  <!-- Barra persistente de Modo Música (sigue sonando al navegar — H9-01) -->
+  <div id="fg-music-bar" class="fg-music-bar hidden" role="region" aria-label="Reproductor de música">
+    <strong id="fg-music-title" class="fg-music-title">Música</strong>
+    <div class="fg-music-ctrls">
+      <button id="fg-music-prev" class="pill-btn silver sm" type="button" title="Anterior">⏮</button>
+      <button id="fg-music-next" class="pill-btn silver sm" type="button" title="Siguiente">⏭</button>
+      <button id="fg-music-shuffle" class="pill-btn silver sm" type="button" title="Aleatorio">🔀</button>
+      <button id="fg-music-repeat" class="pill-btn silver sm" type="button" title="Repetir">🔁</button>
+    </div>
+    <audio id="fg-music-audio" controls class="fg-music-audio"></audio>
+    <button id="fg-music-close" class="pill-btn silver sm" type="button" title="Cerrar reproductor">✕</button>
+  </div>
+
   <script src="/icons.js"></script>
   <script src="/thumbnails.js"></script>
+  <script src="/file-adapter.js"></script>
+  <script src="/viewers.js"></script>
+  <script src="/explorer.js"></script>
   <script src="/editor.js"></script>
   <script src="/app.js"></script>
 </body>
