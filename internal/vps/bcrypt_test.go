@@ -29,6 +29,9 @@ func TestBcryptOfficialVectors(t *testing.T) {
 }
 
 func TestHashBcryptAndCaddyInjectionBlocking(t *testing.T) {
+	if _, err := HashBcrypt("corta77", 6); err == nil {
+		t.Fatal("HashBcrypt debía rechazar contraseñas menores a 8 caracteres")
+	}
 	h, err := HashBcrypt("clave-vps-segura", 6)
 	if err != nil {
 		t.Fatalf("HashBcrypt: %v", err)

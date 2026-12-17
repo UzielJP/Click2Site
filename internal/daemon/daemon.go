@@ -78,6 +78,7 @@ type site struct {
 	releaseDir       string
 	serverCfg        server.SiteConfig
 	activeTunnelMode string
+	onPasswordRehash func(string)
 	srv              *server.Server
 	sup              *supervisor.Site
 	supCancel        context.CancelFunc
@@ -278,6 +279,19 @@ func (d *Daemon) startSiteWithConfig(cfg state.Site, serverCfg server.SiteConfig
 		releaseDir: releaseDir,
 		serverCfg:  serverCfg,
 		supDone:    make(chan struct{}),
+	}
+	st.onPasswordRehash = func(newHash string) {
+		st.mu.Lock()
+		st.cfg.PasswordHash = newHash
+		st.mu.Unlock()
+		d.mu.Lock()
+		updated := d.currentSite(cfg.Name)
+		if updated.PasswordHash != "" {
+			updated.PasswordHash = newHash
+			d.st.Upsert(updated)
+			_ = d.st.Save()
+		}
+		d.mu.Unlock()
 	}
 	if err := st.restartServer(); err != nil {
 		// En modos con puerto dinámico (quick/ssh), si el puerto anterior quedó
@@ -587,6 +601,7 @@ func (st *site) restartServer() error {
 		SiteConfig:             serverCfg,
 		PasswordHash:           pwHash,
 		TrustCloudflareHeaders: trustCF,
+		OnPasswordRehash:       st.onPasswordRehash,
 	})
 	if err != nil {
 		return err

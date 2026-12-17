@@ -464,21 +464,32 @@ func TestAuthLegacy100kPBKDF2HashStillWorks(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<h1>LEGADO</h1>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// Incluso una contraseña vieja de 5 caracteres con 100.000 iteraciones
+	// sigue entrando y se rehashea a 600.000 al iniciar sesión (FG-002).
 	salt := []byte("0123456789abcdef")
-	dk := pbkdf2SHA256([]byte("vieja123"), salt, 100000, pbkdf2KeyLen)
+	dk := pbkdf2SHA256([]byte("vieja"), salt, 100000, pbkdf2KeyLen)
 	legacyHash := fmt.Sprintf("pbkdf2-sha256$100000$%s$%s",
 		base64.RawStdEncoding.EncodeToString(salt),
 		base64.RawStdEncoding.EncodeToString(dk),
 	)
-	if !VerifyPassword("vieja123", legacyHash) {
+	if !VerifyPassword("vieja", legacyHash) {
 		t.Fatal("VerifyPassword debe aceptar hashes PBKDF2 de 100.000 iteraciones")
 	}
+	if !NeedsRehash(legacyHash) {
+		t.Fatal("NeedsRehash debe devolver true para 100.000 iteraciones")
+	}
 
-	srv, err := New(Options{Root: dir, Addr: "127.0.0.1:0", PasswordHash: legacyHash})
+	var rehashed string
+	srv, err := New(Options{
+		Root:             dir,
+		Addr:             "127.0.0.1:0",
+		PasswordHash:     legacyHash,
+		OnPasswordRehash: func(h string) { rehashed = h },
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	form := url.Values{"password": {"vieja123"}, "next": {"/"}}
+	form := url.Values{"password": {"vieja"}, "next": {"/"}}
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, authLoginPath, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -486,5 +497,47 @@ func TestAuthLegacy100kPBKDF2HashStillWorks(t *testing.T) {
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("login con hash legado esperaba 303, obtuve %d", rec.Code)
+	}
+	if !strings.HasPrefix(rehashed, "pbkdf2-sha256$600000$") {
+		t.Fatalf("esperaba rehash a 600000 iteraciones, obtuve %q", rehashed)
+	}
+	if NeedsRehash(rehashed) {
+		t.Fatal("NeedsRehash debe devolver false para 600.000 iteraciones")
+	}
+	if !VerifyPassword("vieja", rehashed) {
+		t.Fatal("el hash rehasheado no verifica la contraseña original")
+	}
+	// La cookie emitida en el login debe funcionar inmediatamente contra el hash actualizado.
+	cookies := rec.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatal("esperaba cookie de sesión tras login con rehash")
+	}
+	rec2 := httptest.NewRecorder()
+	req2 := httptest.NewRequest(http.MethodGet, "/", nil)
+	req2.AddCookie(cookies[0])
+	srv.Handler().ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK || !strings.Contains(rec2.Body.String(), "LEGADO") {
+		t.Fatalf("cookie tras rehash esperaba 200 LEGADO, obtuve %d", rec2.Code)
+	}
+}
+
+func TestHashPasswordPolicyFG002(t *testing.T) {
+	for _, short := range []string{"", "1234", "1234567", "áéíóú12"} {
+		if _, err := HashPassword(short); err == nil {
+			t.Errorf("HashPassword(%q) debía rechazar contraseña menor a 8 caracteres", short)
+		}
+	}
+	h, err := HashPassword("clave123")
+	if err != nil {
+		t.Fatalf("HashPassword con 8 caracteres falló: %v", err)
+	}
+	if !strings.HasPrefix(h, "pbkdf2-sha256$600000$") {
+		t.Fatalf("esperaba prefijo pbkdf2-sha256$600000$, obtuve %q", h)
+	}
+	if NeedsRehash(h) {
+		t.Fatal("hash nuevo de 600.000 iteraciones no debería requerir rehash")
+	}
+	if !VerifyPassword("clave123", h) {
+		t.Fatal("VerifyPassword falló para hash de 600.000 iteraciones")
 	}
 }

@@ -50,8 +50,8 @@ func ValidateBcryptHash(hash string) error {
 // HashBcrypt genera un hash OpenBSD bcrypt ($2a$) compatible con Caddy basic_auth
 // usando únicamente la biblioteca estándar de Go (R12, PV-2).
 func HashBcrypt(password string, cost int) (string, error) {
-	if len(password) < 4 {
-		return "", errors.New("la contraseña debe tener al menos 4 caracteres")
+	if len([]rune(password)) < 8 {
+		return "", errors.New("la contraseña debe tener al menos 8 caracteres")
 	}
 	if len(password) > 72 {
 		return "", errors.New("la contraseña para Caddy basic_auth no puede superar 72 bytes")

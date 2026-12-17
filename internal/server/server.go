@@ -31,6 +31,7 @@ type Options struct {
 	AuthGlobalSlowdownThreshold int           // FG-001: fallos globales en ventana antes de demorar (0 => max(16, AuthMaxAttempts*2))
 	AuthGlobalSlowdownStep      time.Duration // FG-001: demora por fallo extra global (0 => 250ms; <0 desactiva)
 	AuthGlobalSlowdownMax       time.Duration // FG-001: tope de demora global por intento (0 => 2s)
+	OnPasswordRehash            func(string)  // FG-002: callback invocado al rehashear un hash legado al iniciar sesión
 
 	ReadHeaderTimeout time.Duration // 0 => 5 s
 	ReadTimeout       time.Duration // 0 => 10 s
@@ -144,6 +145,18 @@ func (s *Server) currentPasswordHash() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.passwordHash
+}
+
+// upgradePasswordHash reemplaza el hash solo si sigue siendo expectedOld (CAS),
+// evitando pisar un cambio de contraseña concurrente al rehashear en login.
+func (s *Server) upgradePasswordHash(expectedOld, newHash string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.passwordHash != expectedOld {
+		return false
+	}
+	s.passwordHash = newHash
+	return true
 }
 
 // SetTrustCloudflareHeaders actualiza atómicamente si el servidor debe confiar

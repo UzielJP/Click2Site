@@ -20,7 +20,10 @@ import (
 )
 
 const (
-	pbkdf2Iterations         = 100000
+	minPasswordLength        = 8
+	pbkdf2Iterations         = 600000
+	pbkdf2MinVerifyIters     = 10000
+	pbkdf2MaxVerifyIters     = 2000000
 	pbkdf2KeyLen             = 32
 	authCookieName           = "__c2s_auth"
 	authLoginPath            = "/__c2s_login"
@@ -35,44 +38,67 @@ const (
 )
 
 // HashPassword deriva un hash PBKDF2-HMAC-SHA256 salado sin dependencias externas
-// para protección básica local y de túnel (Hito 10 · PV-1). Nunca se guarda la
-// contraseña en texto plano.
+// para protección básica local y de túnel (Hito 10 · PV-1, FG-002). Nunca se
+// guarda la contraseña en texto plano. Exige al menos 8 caracteres al crear.
 func HashPassword(password string) (string, error) {
-	if len(password) < 4 {
-		return "", errors.New("la contraseña debe tener al menos 4 caracteres")
+	if len([]rune(password)) < minPasswordLength {
+		return "", errors.New("la contraseña debe tener al menos 8 caracteres")
 	}
 	if len(password) > 256 {
 		return "", errors.New("la contraseña supera el máximo de 256 caracteres")
 	}
+	return derivePasswordHash(password, pbkdf2Iterations)
+}
+
+func derivePasswordHash(password string, iters int) (string, error) {
 	salt := make([]byte, 16)
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
-	dk := pbkdf2SHA256([]byte(password), salt, pbkdf2Iterations, pbkdf2KeyLen)
+	dk := pbkdf2SHA256([]byte(password), salt, iters, pbkdf2KeyLen)
 	return fmt.Sprintf("pbkdf2-sha256$%d$%s$%s",
-		pbkdf2Iterations,
+		iters,
 		base64.RawStdEncoding.EncodeToString(salt),
 		base64.RawStdEncoding.EncodeToString(dk),
 	), nil
 }
 
-// VerifyPassword compara en tiempo constante una contraseña contra un hash
-// generado por HashPassword.
-func VerifyPassword(password, storedHash string) bool {
+// parsePasswordHash valida el formato versionado del hash almacenado y devuelve
+// sus iteraciones, sal y clave derivada. Soporta tanto el formato legado
+// (pbkdf2-sha256$100000$...) como el actual (pbkdf2-sha256$600000$...).
+func parsePasswordHash(storedHash string) (iters int, salt, dk []byte, ok bool) {
 	parts := strings.Split(storedHash, "$")
 	if len(parts) != 4 || parts[0] != "pbkdf2-sha256" {
-		return false
+		return 0, nil, nil, false
 	}
 	iters, err := strconv.Atoi(parts[1])
-	if err != nil || iters < 10000 || iters > 1000000 {
-		return false
+	if err != nil || iters < pbkdf2MinVerifyIters || iters > pbkdf2MaxVerifyIters {
+		return 0, nil, nil, false
 	}
-	salt, err := base64.RawStdEncoding.DecodeString(parts[2])
+	salt, err = base64.RawStdEncoding.DecodeString(parts[2])
 	if err != nil || len(salt) < 8 {
-		return false
+		return 0, nil, nil, false
 	}
-	want, err := base64.RawStdEncoding.DecodeString(parts[3])
-	if err != nil || len(want) == 0 {
+	dk, err = base64.RawStdEncoding.DecodeString(parts[3])
+	if err != nil || len(dk) == 0 {
+		return 0, nil, nil, false
+	}
+	return iters, salt, dk, true
+}
+
+// NeedsRehash indica si un hash válido fue derivado con menos iteraciones que
+// el parámetro actual (p. ej. 100.000 vs 600.000) y debe actualizarse al
+// iniciar sesión (FG-002).
+func NeedsRehash(storedHash string) bool {
+	iters, _, _, ok := parsePasswordHash(storedHash)
+	return ok && iters < pbkdf2Iterations
+}
+
+// VerifyPassword compara en tiempo constante una contraseña contra un hash
+// generado por HashPassword, respetando las iteraciones registradas en el hash.
+func VerifyPassword(password, storedHash string) bool {
+	iters, salt, want, ok := parsePasswordHash(storedHash)
+	if !ok {
 		return false
 	}
 	got := pbkdf2SHA256([]byte(password), salt, iters, len(want))
@@ -226,6 +252,7 @@ func (g *authGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		g.clearFailures(clientIP)
+		hash = g.upgradeHashIfNeeded(pw, hash)
 		g.setSessionCookie(w, r, hash)
 		target := sanitizeNextRedirect(r.PostFormValue("next"))
 		http.Redirect(w, r, target, http.StatusSeeOther)
@@ -244,6 +271,7 @@ func (g *authGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if VerifyPassword(pass, hash) {
 			g.clearFailures(clientIP)
+			g.upgradeHashIfNeeded(pass, hash)
 			g.next.ServeHTTP(w, r)
 			return
 		}
@@ -260,6 +288,23 @@ func (g *authGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// 4. Ninguna credencial válida -> pedir contraseña antes de servir nada.
 	g.renderLogin(w, r, http.StatusUnauthorized, "")
+}
+
+func (g *authGate) upgradeHashIfNeeded(password, currentHash string) string {
+	if !NeedsRehash(currentHash) {
+		return currentHash
+	}
+	newHash, err := derivePasswordHash(password, pbkdf2Iterations)
+	if err != nil {
+		return currentHash
+	}
+	if !g.s.upgradePasswordHash(currentHash, newHash) {
+		return g.s.currentPasswordHash()
+	}
+	if g.s.opts.OnPasswordRehash != nil {
+		g.s.opts.OnPasswordRehash(newHash)
+	}
+	return newHash
 }
 
 func (g *authGate) setSessionCookie(w http.ResponseWriter, r *http.Request, hash string) {
