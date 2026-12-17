@@ -207,28 +207,25 @@ func (s *Store) Root() string { return s.root }
 func (s *Store) MetaDir() string { return s.metaDir }
 
 // CleanRelPath valida y normaliza una ruta relativa usando barras '/'.
-// Rechaza NUL, '..' y rutas absolutas (incluidas letras de unidad en Windows).
+// Rechaza NUL, '..', rutas absolutas POSIX/Windows, letras de unidad y rutas UNC/dispositivo (\\?\).
 func CleanRelPath(raw string) (string, error) {
 	if strings.ContainsRune(raw, 0) {
 		return "", ErrOutsideRoot
 	}
 	p := strings.TrimSpace(raw)
-	if p == "" || p == "." || p == "/" {
+	if p == "" || p == "." {
 		return "", nil
 	}
-	// Rechazar separadores invertidos con intento de unidad o UNC (ej. C:\ o \\srv).
-	if strings.HasPrefix(p, "\\\\") || strings.HasPrefix(p, "//") {
+	// Rechazar cualquier ruta absoluta, UNC o de dispositivo Windows (/, \, \\?\, \\.\, //server).
+	if strings.HasPrefix(p, "/") || strings.HasPrefix(p, "\\") {
 		return "", ErrOutsideRoot
 	}
 	p = strings.ReplaceAll(p, "\\", "/")
 	if len(p) >= 2 && p[1] == ':' {
 		return "", ErrOutsideRoot
 	}
-	if strings.HasPrefix(p, "/") {
-		p = strings.TrimPrefix(p, "/")
-	}
 	for _, seg := range strings.Split(p, "/") {
-		if seg == ".." {
+		if seg == ".." || strings.ContainsRune(seg, ':') {
 			return "", ErrOutsideRoot
 		}
 	}

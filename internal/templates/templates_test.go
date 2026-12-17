@@ -104,3 +104,52 @@ func TestSharedAssetsExposeP2SAndCSSAliases(t *testing.T) {
 		}
 	}
 }
+
+func TestOverlayFSAndInvalidTemplateNames(t *testing.T) {
+	for _, bad := range []string{"", "_shared", "../docs", `a\b`} {
+		if _, err := Get(bad); err == nil {
+			t.Errorf("Get(%q) debía fallar", bad)
+		}
+		if _, err := Files(bad); err == nil {
+			t.Errorf("Files(%q) debía fallar", bad)
+		}
+	}
+
+	tFS, err := Files("docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tFS.Open("../escape"); err == nil {
+		t.Fatal("Open con ruta inválida debía fallar")
+	}
+	entries, err := fs.ReadDir(tFS, ".")
+	if err != nil || len(entries) < 4 {
+		t.Fatalf("ReadDir(.): len=%d err=%v", len(entries), err)
+	}
+	f, err := tFS.Open(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || !fi.IsDir() || fi.Name() != "." || fi.Size() != 0 || fi.Mode() == 0 || fi.Sys() != nil {
+		t.Fatalf("Stat(.) inesperado: %+v err=%v", fi, err)
+	}
+	_ = fi.ModTime()
+	if _, err := f.Read(make([]byte, 4)); err == nil {
+		t.Fatal("Read en directorio debía fallar")
+	}
+	rdf := f.(fs.ReadDirFile)
+	part1, err := rdf.ReadDir(2)
+	if err != nil || len(part1) != 2 {
+		t.Fatalf("ReadDir(2): len=%d err=%v", len(part1), err)
+	}
+	rest, err := rdf.ReadDir(-1)
+	if err != nil || len(rest) == 0 {
+		t.Fatalf("ReadDir(-1): len=%d err=%v", len(rest), err)
+	}
+	eofPart, err := rdf.ReadDir(2)
+	if err != nil || len(eofPart) != 0 {
+		t.Fatalf("ReadDir tras fin: len=%d err=%v", len(eofPart), err)
+	}
+}

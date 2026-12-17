@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"click2site/internal/tunnel"
@@ -75,5 +77,38 @@ func TestFixAlreadyPresent(t *testing.T) {
 	ch, err := Fix()
 	if err != nil || ch.Status != "ok" {
 		t.Fatalf("Fix = %+v, %v", ch, err)
+	}
+}
+
+func TestDoctorErrorPaths(t *testing.T) {
+	tmp := t.TempDir()
+	blocker := filepath.Join(tmp, "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+
+	t.Setenv("CLICK2SITE_DIR", blocker)
+	t.Setenv("PATH", tmp)
+	checks := Run()
+	foundErr := false
+	for _, c := range checks {
+		if c.Name == "directorio de estado" && c.Status == "error" {
+			foundErr = true
+		}
+	}
+	if !foundErr {
+		t.Fatalf("esperaba error en directorio de estado, obtuve: %+v", checks)
+	}
+
+	t.Setenv("CLICK2SITE_DIR", t.TempDir())
+	old := tunnel.ReleasesAPIURL
+	tunnel.ReleasesAPIURL = srv.URL + "/broken"
+	t.Cleanup(func() { tunnel.ReleasesAPIURL = old })
+	if ch, err := Fix(); err == nil || ch.Status != "error" {
+		t.Fatalf("esperaba error en Fix con API rota, obtuve %+v err=%v", ch, err)
 	}
 }

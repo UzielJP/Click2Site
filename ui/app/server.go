@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -246,19 +247,42 @@ func (s *Server) Handler() http.Handler {
 	return s.requireLoopbackHost(mux)
 }
 
-// requireLoopbackHost protege contra ataques DNS rebinding exigiendo Host 127.0.0.1 o localhost.
+// isLoopbackHostValue verifica que el Host corresponda estrictamente a loopback.
+func isLoopbackHostValue(host string) bool {
+	if host == "" {
+		return true
+	}
+	h, _, err := net.SplitHostPort(host)
+	if err != nil {
+		h = strings.Trim(host, "[]")
+	}
+	h = strings.ToLower(strings.TrimSpace(h))
+	return h == "127.0.0.1" || h == "localhost" || h == "::1"
+}
+
+// isAllowedUIOrigin impide que otra web haga peticiones a la UI local en 127.0.0.1.
+func isAllowedUIOrigin(origin string) bool {
+	origin = strings.TrimSpace(origin)
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return false
+	}
+	return isLoopbackHostValue(u.Host)
+}
+
+// requireLoopbackHost protege contra ataques DNS rebinding y orígenes ajenos.
 func (s *Server) requireLoopbackHost(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host := r.Host
-		if host != "" {
-			h, _, err := net.SplitHostPort(host)
-			if err != nil {
-				h = host
-			}
-			if h != "127.0.0.1" && h != "localhost" && h != "::1" {
-				http.Error(w, "host no permitido", http.StatusForbidden)
-				return
-			}
+		if !isLoopbackHostValue(r.Host) {
+			http.Error(w, "host no permitido", http.StatusForbidden)
+			return
+		}
+		if !isAllowedUIOrigin(r.Header.Get("Origin")) {
+			http.Error(w, "origen no permitido", http.StatusForbidden)
+			return
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -266,7 +290,7 @@ func (s *Server) requireLoopbackHost(next http.Handler) http.Handler {
 
 func (s *Server) requireToken(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-UI-Token") != s.token {
+		if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-UI-Token")), []byte(s.token)) != 1 {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "no autorizado"})
 			return
 		}

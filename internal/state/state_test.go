@@ -71,3 +71,45 @@ func TestReleasesDirUsesBase(t *testing.T) {
 		t.Fatalf("base = %s", filepath.Base(got))
 	}
 }
+
+func TestStateBOMCorruptJSONAndUpsertReplace(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLICK2SITE_DIR", dir)
+
+	if target, legacy, err := DefaultDirs(); err != nil || target == "" || legacy == "" {
+		t.Fatalf("DefaultDirs: %q %q %v", target, legacy, err)
+	}
+
+	p, err := Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// UTF-8 BOM + version 0 debe normalizarse a version 1.
+	bomJSON := append([]byte{0xEF, 0xBB, 0xBF}, []byte(`{"sites":[{"name":"a","port":1234}]}`)...)
+	if err := os.WriteFile(p, bomJSON, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := Load()
+	if err != nil || f.Version != 1 || len(f.Sites) != 1 {
+		t.Fatalf("Load BOM: %+v err=%v", f, err)
+	}
+	// Upsert reemplaza el sitio existente.
+	f.Upsert(Site{Name: "a", Port: 5678})
+	s, ok := f.Get("a")
+	if !ok || s.Port != 5678 || len(f.Sites) != 1 {
+		t.Fatalf("Upsert replace falló: %+v", f.Sites)
+	}
+	// Save desde File con path vacío usa Path() por defecto.
+	emptyPathFile := &File{Version: 1, Sites: f.Sites}
+	if err := emptyPathFile.Save(); err != nil {
+		t.Fatalf("Save sin path: %v", err)
+	}
+
+	// JSON corrupto debe devolver error.
+	if err := os.WriteFile(p, []byte("{corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(); err == nil {
+		t.Fatal("Load debía fallar con JSON corrupto")
+	}
+}

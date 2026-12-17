@@ -83,6 +83,18 @@ func TestFallback0600RequiresExplicitConsent(t *testing.T) {
 	if err != nil || got != "tok12345" {
 		t.Fatalf("Get fallback = %q (err %v)", got, err)
 	}
+	if list, err := withConsent.List(); err != nil || len(list) != 1 {
+		t.Fatalf("List fallback = %v err=%v", list, err)
+	}
+	if err := withConsent.Delete("named:demo"); err != nil {
+		t.Fatalf("Delete fallback: %v", err)
+	}
+	if err := withConsent.Delete("named:demo"); err != nil {
+		t.Fatalf("Delete idempotente no debía fallar, obtuve %v", err)
+	}
+	if err := withConsent.Set("", "t", "v"); err == nil {
+		t.Fatal("Set con nombre vacío debía fallar")
+	}
 }
 
 func TestLockedKeychainError(t *testing.T) {

@@ -108,4 +108,25 @@ func TestExplorerAndShareProxyRespectsAuthAndLoopback(t *testing.T) {
 	if rec.Code != http.StatusOK || rec.Body.String() != "PNGDATA" {
 		t.Fatalf("/explorer-cbz-page falló: code=%d body=%s", rec.Code, rec.Body.String())
 	}
+
+	// 6. Escritura con Origin ajeno o Host ajeno se bloquea con 403 incluso con token UI válido.
+	for _, p := range []string{"/api/explorer/save", "/api/share/create"} {
+		rec = httptest.NewRecorder()
+		req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1"+p, strings.NewReader("{}"))
+		req.Header.Set("X-UI-Token", srv.Token())
+		req.Header.Set("Origin", "https://malicious.example")
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("POST %s con Origin ajeno debía dar 403, obtuve %d", p, rec.Code)
+		}
+
+		rec = httptest.NewRecorder()
+		req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1"+p, strings.NewReader("{}"))
+		req.Host = "evil.example:8080"
+		req.Header.Set("X-UI-Token", srv.Token())
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("POST %s con Host ajeno debía dar 403, obtuve %d", p, rec.Code)
+		}
+	}
 }

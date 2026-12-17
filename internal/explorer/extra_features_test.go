@@ -292,3 +292,29 @@ func TestEPUBCBZAndModularBuilder(t *testing.T) {
 		t.Fatalf("HTML modular inesperado: %s", string(htmlData))
 	}
 }
+
+func TestDiffTextsAndPngStripMetadata(t *testing.T) {
+	st, root := newTestStore(t)
+	diff := DiffTexts("uno\ndos\ntres\n", "uno\ndos-edit\ntres\ncuatro\n")
+	if len(diff) == 0 {
+		t.Fatalf("DiffTexts vacío")
+	}
+	if _, err := st.HashFile("inexistente.txt"); err == nil {
+		t.Fatal("HashFile en inexistente debía fallar")
+	}
+	pngOrig := []byte{
+		0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A,
+		0x00, 0x00, 0x00, 0x0D, 'I', 'H', 'D', 'R', 0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0, 0x90, 0x77, 0x53, 0xDE,
+		0x00, 0x00, 0x00, 0x05, 't', 'E', 'X', 't', 'a', 0, 'b', 'c', 'd', 0, 0, 0, 0,
+		0x00, 0x00, 0x00, 0x00, 'I', 'E', 'N', 'D', 0xAE, 0x42, 0x60, 0x82,
+	}
+	writeTestFile(t, root, "img.png", pngOrig)
+	meta, err := st.InspectImageMetadata("img.png")
+	if err != nil || len(meta.MetadataBlocks) == 0 {
+		t.Fatalf("InspectImageMetadata PNG: %+v err=%v", meta, err)
+	}
+	stripped, err := st.StripImageMetadata("img.png", "img-clean.png")
+	if err != nil || stripped.StrippedRelPath != "img-clean.png" || len(stripped.RemainingBlocks) != 0 {
+		t.Fatalf("StripImageMetadata PNG: %+v err=%v", stripped, err)
+	}
+}
