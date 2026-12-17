@@ -193,7 +193,7 @@
       return;
     }
 
-    st.entries.forEach((entry) => {
+    function buildRow(entry) {
       const row = document.createElement('div');
       row.className = 'ex-item' + (st.activeFile && st.activeFile.relPath === entry.relPath ? ' active' : '');
       const cb = document.createElement('input');
@@ -208,7 +208,17 @@
 
       const ico = document.createElement('span');
       ico.className = 'ex-ico';
-      ico.textContent = iconFor(entry);
+      if (st.viewMode === 'grid' && entry.category === 'image' && st.root) {
+        const thumb = document.createElement('img');
+        thumb.className = 'ex-thumb-lazy';
+        thumb.loading = 'lazy';
+        thumb.decoding = 'async';
+        thumb.alt = entry.name;
+        thumb.src = adapter().fileURL(st.root, entry.relPath, false);
+        ico.appendChild(thumb);
+      } else {
+        ico.textContent = iconFor(entry);
+      }
 
       const name = document.createElement('span');
       name.className = 'ex-name';
@@ -229,8 +239,35 @@
           openFile(entry);
         }
       };
-      list.appendChild(row);
-    });
+      return row;
+    }
+
+    // Virtualización para carpetas de 150..10.000+ archivos en vista lista (presupuesto DOM Android/PC).
+    if (st.viewMode === 'list' && st.entries.length > 150 && global.FischglasCore && global.FischglasCore.computeVisibleWindow) {
+      const renderSlice = () => {
+        const win = global.FischglasCore.computeVisibleWindow(st.entries.length, list.scrollTop, 44, list.clientHeight || 480, 8);
+        list.textContent = '';
+        if (win.padTop > 0) {
+          const topPad = document.createElement('div');
+          topPad.style.height = win.padTop + 'px';
+          list.appendChild(topPad);
+        }
+        for (let i = win.start; i < win.end; i++) {
+          list.appendChild(buildRow(st.entries[i]));
+        }
+        if (win.padBottom > 0) {
+          const botPad = document.createElement('div');
+          botPad.style.height = win.padBottom + 'px';
+          list.appendChild(botPad);
+        }
+      };
+      list.onscroll = renderSlice;
+      renderSlice();
+      return;
+    }
+
+    list.onscroll = null;
+    st.entries.forEach((entry) => list.appendChild(buildRow(entry)));
   }
 
   async function openFile(entry) {

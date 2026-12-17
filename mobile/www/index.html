@@ -32,20 +32,71 @@
   <div id="m-toast" class="m-toast" hidden></div>
 
   <script src="./shared/explorer-core.js"></script>
+  <script src="./shared/file-adapter-contract.js"></script>
   <script src="./mobile-adapter.js"></script>
   <script src="./shared/viewers.js"></script>
   <script src="./shared/viewers-docs.js"></script>
   <script>
   (function () {
-    const state = { root: '', dir: '', viewing: false };
+    const STATE_KEY = 'fg_mobile_ui_state_v1';
+    function loadSavedState() {
+      try { return JSON.parse(sessionStorage.getItem(STATE_KEY) || '{}'); } catch { return {}; }
+    }
+    const saved = loadSavedState();
+    const state = { root: saved.root || '', dir: saved.dir || '', viewing: false, scrollTop: saved.scrollTop || 0, entries: [] };
+    function persistState() {
+      try {
+        sessionStorage.setItem(STATE_KEY, JSON.stringify({
+          root: state.root,
+          dir: state.dir,
+          search: ($('m-search') && $('m-search').value) || '',
+          scrollTop: window.scrollY || 0
+        }));
+      } catch {}
+    }
     const $ = (id) => document.getElementById(id);
     const ad = window.FischglasAdapter;
+    const core = window.FischglasCore;
+    if (saved.search && $('m-search')) $('m-search').value = saved.search;
 
     function toast(msg) {
       $('m-toast').textContent = msg;
       $('m-toast').hidden = false;
       clearTimeout(toast._t);
       toast._t = setTimeout(() => { $('m-toast').hidden = true; }, 3200);
+    }
+
+    function renderVirtualizedRows(host, entries) {
+      host.textContent = '';
+      if (!entries.length) {
+        const p = document.createElement('p');
+        p.className = 'm-empty';
+        p.textContent = 'Tocá "Abrir carpeta" para explorar archivos de tu teléfono sin internet ni publicidad.';
+        host.appendChild(p);
+        return;
+      }
+      const makeBtn = (e) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'm-row';
+        btn.textContent = (core ? core.iconFor(e) : (e.isDir ? '📁' : '📄')) + ' ' + e.name;
+        btn.onclick = () => e.isDir ? (state.dir = e.relPath, persistState(), renderList()) : openEntry(e);
+        return btn;
+      };
+      if (entries.length > 120 && core && core.computeVisibleWindow) {
+        const paint = () => {
+          const win = core.computeVisibleWindow(entries.length, window.scrollY, 56, window.innerHeight || 640, 8);
+          host.textContent = '';
+          if (win.padTop > 0) { const d = document.createElement('div'); d.style.height = win.padTop + 'px'; host.appendChild(d); }
+          for (let i = win.start; i < win.end; i++) host.appendChild(makeBtn(entries[i]));
+          if (win.padBottom > 0) { const d = document.createElement('div'); d.style.height = win.padBottom + 'px'; host.appendChild(d); }
+        };
+        window.onscroll = () => { paint(); persistState(); };
+        paint();
+      } else {
+        window.onscroll = persistState;
+        entries.forEach((e) => host.appendChild(makeBtn(e)));
+      }
     }
 
     async function renderList() {
@@ -57,24 +108,12 @@
 
       const q = ($('m-search').value || '').trim();
       const res = q ? await ad.search(state.root, { query: q }) : await ad.list(state.root, { dir: state.dir });
-      const host = $('m-list-view');
-      host.textContent = '';
-      if (!(res.entries || []).length) {
-        const p = document.createElement('p');
-        p.className = 'm-empty';
-        p.textContent = 'Tocá "Abrir carpeta" para explorar archivos de tu teléfono sin internet ni publicidad.';
-        host.appendChild(p);
-        return;
-      }
-      res.entries.forEach((e) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'm-row';
-        btn.textContent = (e.isDir ? '📁 ' : '📄 ') + e.name;
-        btn.onclick = () => e.isDir ? (state.dir = e.relPath, renderList()) : openEntry(e);
-        host.appendChild(btn);
-      });
+      state.entries = res.entries || [];
+      renderVirtualizedRows($('m-list-view'), state.entries);
+      persistState();
     }
+    window.addEventListener('orientationchange', persistState);
+    window.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') persistState(); });
 
     async function openEntry(e) {
       state.viewing = true;

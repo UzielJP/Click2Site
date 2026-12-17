@@ -5,7 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const SHARED_FILES = ['explorer-core.js', 'viewers.js', 'viewers-docs.js', 'icons.js'];
+const SHARED_FILES = ['explorer-core.js', 'file-adapter-contract.js', 'viewers.js', 'viewers-docs.js', 'icons.js'];
 const checkOnly = process.argv.includes('--check');
 const srcDir = path.resolve(__dirname, '../../ui/app/frontend');
 const dstDir = path.resolve(__dirname, '../www/shared');

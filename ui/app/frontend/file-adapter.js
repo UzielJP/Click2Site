@@ -310,6 +310,16 @@
 
     qrURL(text, format) {
       return '/qr-image?' + qs({ text, format: format || 'svg', t: getUIToken() });
+    },
+
+    openStandalone(resourceRef) {
+      return apiFetch('/api/standalone/open', {
+        method: 'POST',
+        body: {
+          path: (resourceRef && (resourceRef.path || resourceRef.uri)) || '',
+          name: (resourceRef && resourceRef.name) || ''
+        }
+      });
     }
   };
 
