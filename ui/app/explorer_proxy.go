@@ -1,0 +1,78 @@
+package app
+
+import (
+	"crypto/subtle"
+	"net/http"
+	"net/url"
+	"strings"
+)
+
+// registerExplorerAndShareProxy monta los endpoints /api/explorer/*, /api/share/*,
+// /api/qr y /explorer-file reenviándolos al demonio en 127.0.0.1 vía ui/bridge
+// (respetando estrictamente BA-3: ui/ no importa internal/).
+func (s *Server) registerExplorerAndShareProxy(mux, apiMux *http.ServeMux) {
+	apiMux.HandleFunc("/api/explorer/", func(w http.ResponseWriter, r *http.Request) {
+		sub := strings.TrimPrefix(r.URL.Path, "/api")
+		if err := s.Client.ProxyDaemon(r.Context(), w, r, sub); err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+		}
+	})
+	apiMux.HandleFunc("/api/share/", func(w http.ResponseWriter, r *http.Request) {
+		sub := strings.TrimPrefix(r.URL.Path, "/api")
+		if err := s.Client.ProxyDaemon(r.Context(), w, r, sub); err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+		}
+	})
+	apiMux.HandleFunc("/api/qr", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.Client.ProxyDaemon(r.Context(), w, r, "/qr"); err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+		}
+	})
+
+	// /explorer-file sirve archivos locales en <img>, <audio>, <video> y <iframe sandbox>
+	// exigiendo token de sesión (?t=<uiToken> o cabecera X-UI-Token) para bloquear CSRF/hotlink.
+	mux.HandleFunc("/explorer-file", func(w http.ResponseWriter, r *http.Request) {
+		tok := r.Header.Get("X-UI-Token")
+		if tok == "" {
+			tok = r.URL.Query().Get("t")
+		}
+		if subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) != 1 {
+			http.Error(w, "token inválido", http.StatusUnauthorized)
+			return
+		}
+		// Eliminar el token de la query antes de reenviar al demonio.
+		q := r.URL.Query()
+		q.Del("t")
+		clone := r.Clone(r.Context())
+		u := *r.URL
+		u.RawQuery = q.Encode()
+		clone.URL = &u
+		if err := s.Client.ProxyDaemon(r.Context(), w, clone, "/explorer/file"); err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+		}
+	})
+
+	// /qr-image permite descargar/mostrar un QR directamente en <img> o <a> con token UI.
+	mux.HandleFunc("/qr-image", func(w http.ResponseWriter, r *http.Request) {
+		tok := r.Header.Get("X-UI-Token")
+		if tok == "" {
+			tok = r.URL.Query().Get("t")
+		}
+		if subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) != 1 {
+			http.Error(w, "token inválido", http.StatusUnauthorized)
+			return
+		}
+		q := url.Values{}
+		q.Set("text", r.URL.Query().Get("text"))
+		if fmtVal := r.URL.Query().Get("format"); fmtVal != "" {
+			q.Set("format", fmtVal)
+		}
+		clone := r.Clone(r.Context())
+		u := *r.URL
+		u.RawQuery = q.Encode()
+		clone.URL = &u
+		if err := s.Client.ProxyDaemon(r.Context(), w, clone, "/qr"); err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+		}
+	})
+}

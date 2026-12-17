@@ -356,6 +356,61 @@ func (c *Client) CallDaemon(ctx context.Context, method, path string, reqBody, r
 	return res.StatusCode, nil
 }
 
+// ProxyDaemon reenvía una petición HTTP (incluyendo streaming binario y Range)
+// hacia el demonio local en 127.0.0.1 sin exponer el token del demonio al
+// navegador y manteniendo el aislamiento BA-3 (ui/ sin importar internal/).
+func (c *Client) ProxyDaemon(ctx context.Context, w http.ResponseWriter, r *http.Request, daemonPath string) error {
+	info, err := c.loadDaemonInfo()
+	if err != nil {
+		// Intentar arrancar el demonio bajo demanda si aún no está corriendo.
+		ver := c.CheckAndEnsureDaemon(ctx)
+		if !ver.OK {
+			return fmt.Errorf("%s", ver.Error)
+		}
+		info, err = c.loadDaemonInfo()
+		if err != nil {
+			return err
+		}
+	}
+
+	target := fmt.Sprintf("http://127.0.0.1:%d%s", info.Port, daemonPath)
+	if r.URL.RawQuery != "" {
+		target += "?" + r.URL.RawQuery
+	}
+	req, err := http.NewRequestWithContext(ctx, r.Method, target, r.Body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("X-Click2Site-Token", info.Token)
+	req.Header.Set("X-Prompt2site-Token", info.Token)
+	for _, h := range []string{"Content-Type", "Range", "If-None-Match", "If-Modified-Since", "Accept"} {
+		if v := r.Header.Get(h); v != "" {
+			req.Header.Set(h, v)
+		}
+	}
+	hc := c.HTTPClient
+	if hc == nil {
+		hc = &http.Client{Timeout: 60 * time.Second}
+	}
+	res, err := hc.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	for _, h := range []string{
+		"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges",
+		"Content-Disposition", "Content-Security-Policy", "Cache-Control",
+		"X-Content-Type-Options", "Referrer-Policy", "ETag", "Last-Modified",
+	} {
+		if v := res.Header.Get(h); v != "" {
+			w.Header().Set(h, v)
+		}
+	}
+	w.WriteHeader(res.StatusCode)
+	_, _ = io.Copy(w, res.Body)
+	return nil
+}
+
 func (c *Client) loadDaemonInfo() (*DaemonInfo, error) {
 	dir := c.StateDir
 	if dir == "" {

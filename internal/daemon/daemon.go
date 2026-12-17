@@ -22,6 +22,7 @@ import (
 	"click2site/internal/release"
 	"click2site/internal/secrets"
 	"click2site/internal/server"
+	"click2site/internal/share"
 	"click2site/internal/state"
 	"click2site/internal/supervisor"
 	"click2site/internal/tunnel"
@@ -53,6 +54,7 @@ type Daemon struct {
 	st       *state.File
 	sites    map[string]*site
 	previews map[string]*previewInstance
+	shares   *share.Manager
 	secrets  *secrets.Store
 	logs     *logStore
 
@@ -129,6 +131,7 @@ func New(opts Options) (*Daemon, error) {
 		pid:      os.Getpid(),
 		sites:    make(map[string]*site),
 		previews: make(map[string]*previewInstance),
+		shares:   share.NewManager(),
 		secrets:  secStore,
 		logs:     newLogStore(filepath.Join(stateDir, "logs"), 500),
 	}
@@ -515,6 +518,9 @@ func (d *Daemon) stopAll() {
 		d.stopRuntime(name)
 	}
 	d.stopAllPreviews()
+	if d.shares != nil {
+		d.shares.CloseAll()
+	}
 }
 
 func (d *Daemon) stopAllPreviews() {

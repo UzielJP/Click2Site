@@ -1,0 +1,94 @@
+package app
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"click2site-ui/bridge"
+)
+
+func TestExplorerAndShareProxyRespectsAuthAndLoopback(t *testing.T) {
+	// Simular el servidor HTTP del demonio en 127.0.0.1 con token.
+	const daemonTok = "daemon-test-token-123"
+	fakeDaemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Click2Site-Token") != daemonTok {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/explorer/list":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"total":1,"entries":[{"name":"foto.png","relPath":"foto.png"}]}`))
+		case "/explorer/file":
+			w.Header().Set("Content-Security-Policy", "sandbox")
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte("<h1>aislado</h1>"))
+		case "/qr":
+			w.Header().Set("Content-Type", "image/svg+xml")
+			_, _ = w.Write([]byte("<svg></svg>"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer fakeDaemon.Close()
+
+	u, _ := url.Parse(fakeDaemon.URL)
+	port, _ := strconv.Atoi(u.Port())
+	stateDir := t.TempDir()
+	infoBytes, _ := json.Marshal(bridge.DaemonInfo{PID: os.Getpid(), Port: port, Token: daemonTok})
+	if err := os.WriteFile(filepath.Join(stateDir, "daemon.json"), infoBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	srv, err := NewServer(&bridge.Client{StateDir: stateDir, HTTPClient: fakeDaemon.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := srv.Handler()
+
+	// 1. /api/explorer/list sin token UI -> 401.
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/explorer/list?root=/tmp", nil)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("sin token esperaba 401, obtuve %d", rec.Code)
+	}
+
+	// 2. /api/explorer/list con token UI -> 200 reenviado al demonio.
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/explorer/list?root=/tmp", nil)
+	req.Header.Set("X-UI-Token", srv.Token())
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "foto.png") {
+		t.Fatalf("proxy list falló: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 3. /explorer-file conserva CSP: sandbox y exige token UI.
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "http://127.0.0.1/explorer-file?root=/tmp&path=x.html", nil)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("/explorer-file sin token debía dar 401, obtuve %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "http://127.0.0.1/explorer-file?root=/tmp&path=x.html&t="+srv.Token(), nil)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Security-Policy") != "sandbox" {
+		t.Fatalf("/explorer-file falló: code=%d csp=%q", rec.Code, rec.Header().Get("Content-Security-Policy"))
+	}
+
+	// 4. /qr-image con token UI -> SVG.
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "http://127.0.0.1/qr-image?text=hola&t="+srv.Token(), nil)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<svg>") {
+		t.Fatalf("/qr-image falló: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+}

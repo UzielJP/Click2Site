@@ -86,6 +86,8 @@ func RunWithContext(runCtx context.Context, args []string, stdin io.Reader, stdo
 		return c.cmdPublish(cmdArgs)
 	case "preview":
 		return c.cmdPreview(cmdArgs)
+	case "explore":
+		return c.cmdExplore(cmdArgs)
 	case "inspect":
 		return c.cmdInspect(cmdArgs)
 	case "templates":
@@ -213,6 +215,7 @@ Uso:
   click2site templates [--json]             lista las plantillas disponibles en el motor
   click2site scaffold <carpeta> [--template T] [--title ...] [--description ...] [--theme ...] [--update [--yes]] [--force] [--json]
   click2site preview <carpeta> [--json]     sirve vista previa local en 127.0.0.1 sin abrir túnel
+  click2site explore <subcmd> [--json]      explorador y utilidades en lote nativas Go (list, search, hash, split, join, zip, unzip, strip-meta, qr)
   click2site publish <carpeta> [flags]      publica una carpeta (sin --yes: muestra el resumen y sale con código 2)
   click2site status [--json]                estado de todos los sitios y arranque automático
   click2site logs <sitio> [--json]          últimos eventos de un sitio
