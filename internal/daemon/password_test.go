@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -179,6 +180,66 @@ func TestPasswordProtectionAcrossHotUpdateAndRollbackPV1(t *testing.T) {
 	}
 	if starts.Load() != 1 {
 		t.Fatalf("el túnel se reinició durante actualización/rollback: starts=%d", starts.Load())
+	}
+}
+
+func TestDaemonSSHTunnelRateLimitIgnoresSpoofedHeaders(t *testing.T) {
+	stateDir := t.TempDir()
+	d := startTestDaemon(t, stateDir)
+
+	folder := t.TempDir()
+	siteDir := filepath.Join(folder, "site")
+	if err := os.MkdirAll(siteDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(siteDir, "index.html"), []byte("<h1>SSH PRIVADO</h1>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pwHash, err := server.HashPassword("clave-ssh-segura")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var pub struct {
+		LocalURL string `json:"localUrl"`
+	}
+	if status, body := doAPI(t, d, http.MethodPost, "/publish", map[string]any{
+		"name":         "priv-ssh",
+		"folder":       folder,
+		"siteDir":      siteDir,
+		"mode":         "ssh",
+		"passwordHash": pwHash,
+	}, &pub); status != http.StatusOK {
+		t.Fatalf("publish ssh status=%d body=%s", status, string(body))
+	}
+
+	// En modo ssh, rotar CF-Connecting-IP y X-Forwarded-For NO debe evitar el 429.
+	noRedir := &http.Client{
+		CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse },
+		Timeout:       5 * time.Second,
+	}
+	got429 := false
+	for i := 0; i < 30; i++ {
+		form := url.Values{"password": {"incorrecta"}, "next": {"/"}}
+		req, err := http.NewRequest(http.MethodPost, pub.LocalURL+"/__c2s_login", strings.NewReader(form.Encode()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("CF-Connecting-IP", fmt.Sprintf("203.0.113.%d", i+1))
+		req.Header.Set("X-Forwarded-For", fmt.Sprintf("198.51.100.%d", i+1))
+		resp, err := noRedir.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusTooManyRequests {
+			got429 = true
+			break
+		}
+	}
+	if !got429 {
+		t.Fatal("en modo ssh, 30 intentos fallidos rotando CF-Connecting-IP y X-Forwarded-For no dispararon 429")
 	}
 }
 

@@ -19,13 +19,18 @@ const defaultMaxConns = 128
 
 // Options configura el servidor estático.
 type Options struct {
-	Root            string        // directorio de la release a servir
-	Addr            string        // solo loopback, formato host:puerto
-	SiteConfig      SiteConfig    // .prompt2site.json ya parseado (cero si no existe)
-	MaxConns        int           // 0 => defaultMaxConns
-	PasswordHash    string        // PV-1: hash PBKDF2-SHA256 salado opcional (vacío = público)
-	AuthMaxAttempts int           // 0 => defaultMaxAuthRetries (8)
-	AuthWindow      time.Duration // 0 => defaultAuthWindow (5m)
+	Root                        string        // directorio de la release a servir
+	Addr                        string        // solo loopback, formato host:puerto
+	SiteConfig                  SiteConfig    // .prompt2site.json ya parseado (cero si no existe)
+	MaxConns                    int           // 0 => defaultMaxConns
+	PasswordHash                string        // PV-1: hash PBKDF2-SHA256 salado opcional (vacío = público)
+	AuthMaxAttempts             int           // 0 => defaultMaxAuthRetries (8)
+	AuthWindow                  time.Duration // 0 => defaultAuthWindow (5m)
+	TrustCloudflareHeaders      bool          // FG-001: confiar en CF-Connecting-IP solo tras túnel Cloudflare (quick/named)
+	TrustForwardedFor           bool          // FG-001: confiar en X-Forwarded-For solo tras proxy inverso propio
+	AuthGlobalSlowdownThreshold int           // FG-001: fallos globales en ventana antes de demorar (0 => max(16, AuthMaxAttempts*2))
+	AuthGlobalSlowdownStep      time.Duration // FG-001: demora por fallo extra global (0 => 250ms; <0 desactiva)
+	AuthGlobalSlowdownMax       time.Duration // FG-001: tope de demora global por intento (0 => 2s)
 
 	ReadHeaderTimeout time.Duration // 0 => 5 s
 	ReadTimeout       time.Duration // 0 => 10 s
@@ -35,14 +40,16 @@ type Options struct {
 
 // Server sirve una release estática solo en loopback.
 type Server struct {
-	opts         Options
-	mu           sync.RWMutex
-	root         string // raíz absoluta con symlinks resueltos
-	passwordHash string // PV-1: solo hash salado, nunca texto plano
-	handler      http.Handler
-	http         *http.Server
-	ln           net.Listener
-	maxConns     int
+	opts                   Options
+	mu                     sync.RWMutex
+	root                   string // raíz absoluta con symlinks resueltos
+	passwordHash           string // PV-1: solo hash salado, nunca texto plano
+	trustCloudflareHeaders bool   // FG-001: verdadero solo con túnel Cloudflare activo
+	trustForwardedFor      bool   // FG-001: verdadero solo con proxy propio configurado
+	handler                http.Handler
+	http                   *http.Server
+	ln                     net.Listener
+	maxConns               int
 }
 
 // New valida las opciones y prepara el handler.
@@ -71,7 +78,14 @@ func New(opts Options) (*Server, error) {
 		maxConns = defaultMaxConns
 	}
 
-	s := &Server{opts: opts, root: root, passwordHash: opts.PasswordHash, maxConns: maxConns}
+	s := &Server{
+		opts:                   opts,
+		root:                   root,
+		passwordHash:           opts.PasswordHash,
+		trustCloudflareHeaders: opts.TrustCloudflareHeaders,
+		trustForwardedFor:      opts.TrustForwardedFor,
+		maxConns:               maxConns,
+	}
 	s.handler = newAuthGate(s, &staticHandler{s: s})
 	s.http = &http.Server{
 		Handler:           s.handler,
@@ -130,6 +144,21 @@ func (s *Server) currentPasswordHash() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.passwordHash
+}
+
+// SetTrustCloudflareHeaders actualiza atómicamente si el servidor debe confiar
+// en CF-Connecting-IP (solo cuando recibe tráfico de un túnel Cloudflare
+// activo en loopback; nunca en acceso directo ni modo ssh).
+func (s *Server) SetTrustCloudflareHeaders(trust bool) {
+	s.mu.Lock()
+	s.trustCloudflareHeaders = trust
+	s.mu.Unlock()
+}
+
+func (s *Server) trustProxyHeaders() (cloudflare, forwardedFor bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.trustCloudflareHeaders, s.trustForwardedFor
 }
 
 func pick(v, def time.Duration) time.Duration {

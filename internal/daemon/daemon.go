@@ -73,15 +73,20 @@ type previewInstance struct {
 
 // site es un sitio en ejecución dentro del demonio.
 type site struct {
-	mu         sync.Mutex
-	cfg        state.Site
-	releaseDir string
-	serverCfg  server.SiteConfig
-	srv        *server.Server
-	sup        *supervisor.Site
-	supCancel  context.CancelFunc
-	supDone    chan struct{}
-	tunCancel  context.CancelFunc
+	mu               sync.Mutex
+	cfg              state.Site
+	releaseDir       string
+	serverCfg        server.SiteConfig
+	activeTunnelMode string
+	srv              *server.Server
+	sup              *supervisor.Site
+	supCancel        context.CancelFunc
+	supDone          chan struct{}
+	tunCancel        context.CancelFunc
+}
+
+func isCloudflareTunnelMode(mode string) bool {
+	return mode == "quick" || mode == "named"
 }
 
 // daemonInfo se persiste en <estado>/daemon.json para que la CLI conecte.
@@ -363,7 +368,12 @@ func (d *Daemon) makeStartTunnel(st *site) func(ctx context.Context, mode string
 			st.tunCancel()
 		}
 		st.tunCancel = tunCancel
+		st.activeTunnelMode = mode
+		srv := st.srv
 		st.mu.Unlock()
+		if srv != nil {
+			srv.SetTrustCloudflareHeaders(isCloudflareTunnelMode(mode))
+		}
 
 		d.wg.Add(1)
 		go func() {
@@ -541,7 +551,12 @@ func (st *site) stopTunnel() {
 	st.mu.Lock()
 	cancel := st.tunCancel
 	st.tunCancel = nil
+	st.activeTunnelMode = ""
+	srv := st.srv
 	st.mu.Unlock()
+	if srv != nil {
+		srv.SetTrustCloudflareHeaders(false)
+	}
 	if cancel != nil {
 		cancel()
 	}
@@ -555,6 +570,7 @@ func (st *site) restartServer() error {
 	releaseDir := st.releaseDir
 	serverCfg := st.serverCfg
 	pwHash := st.cfg.PasswordHash
+	trustCF := isCloudflareTunnelMode(st.activeTunnelMode)
 	addr := fmt.Sprintf("127.0.0.1:%d", st.cfg.Port)
 	st.srv = nil
 	st.mu.Unlock()
@@ -565,7 +581,13 @@ func (st *site) restartServer() error {
 		cancel()
 	}
 
-	srv, err := server.New(server.Options{Root: releaseDir, Addr: addr, SiteConfig: serverCfg, PasswordHash: pwHash})
+	srv, err := server.New(server.Options{
+		Root:                   releaseDir,
+		Addr:                   addr,
+		SiteConfig:             serverCfg,
+		PasswordHash:           pwHash,
+		TrustCloudflareHeaders: trustCF,
+	})
 	if err != nil {
 		return err
 	}
@@ -574,6 +596,7 @@ func (st *site) restartServer() error {
 	}
 
 	st.mu.Lock()
+	srv.SetTrustCloudflareHeaders(isCloudflareTunnelMode(st.activeTunnelMode))
 	st.srv = srv
 	st.mu.Unlock()
 

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -19,14 +20,18 @@ import (
 )
 
 const (
-	pbkdf2Iterations      = 100000
-	pbkdf2KeyLen          = 32
-	authCookieName        = "__c2s_auth"
-	authLoginPath         = "/__c2s_login"
-	authLogoutPath        = "/__c2s_logout"
-	defaultMaxAuthRetries = 8
-	defaultAuthWindow     = 5 * time.Minute
-	authSessionTTL        = 24 * time.Hour
+	pbkdf2Iterations         = 100000
+	pbkdf2KeyLen             = 32
+	authCookieName           = "__c2s_auth"
+	authLoginPath            = "/__c2s_login"
+	authLogoutPath           = "/__c2s_logout"
+	defaultMaxAuthRetries    = 8
+	defaultAuthWindow        = 5 * time.Minute
+	defaultGlobalSlowdownMin = 16
+	defaultGlobalSlowStep    = 250 * time.Millisecond
+	defaultGlobalSlowMax     = 2 * time.Second
+	maxTrackedAuthKeys       = 1024
+	authSessionTTL           = 24 * time.Hour
 )
 
 // HashPassword deriva un hash PBKDF2-HMAC-SHA256 salado sin dependencias externas
@@ -106,10 +111,14 @@ type authGate struct {
 	next       http.Handler
 	sessionKey []byte
 
-	mu       sync.Mutex
-	attempts map[string][]time.Time
-	maxTries int
-	window   time.Duration
+	mu                 sync.Mutex
+	attempts           map[string][]time.Time
+	globalAttempts     []time.Time
+	maxTries           int
+	window             time.Duration
+	globalSlowdownAt   int
+	globalSlowdownStep time.Duration
+	globalSlowdownMax  time.Duration
 }
 
 func newAuthGate(s *Server, next http.Handler) *authGate {
@@ -123,13 +132,33 @@ func newAuthGate(s *Server, next http.Handler) *authGate {
 	if win <= 0 {
 		win = defaultAuthWindow
 	}
+	slowAt := s.opts.AuthGlobalSlowdownThreshold
+	if slowAt <= 0 {
+		slowAt = maxTries * 2
+		if slowAt < defaultGlobalSlowdownMin {
+			slowAt = defaultGlobalSlowdownMin
+		}
+	}
+	slowStep := s.opts.AuthGlobalSlowdownStep
+	if slowStep == 0 {
+		slowStep = defaultGlobalSlowStep
+	} else if slowStep < 0 {
+		slowStep = 0
+	}
+	slowMax := s.opts.AuthGlobalSlowdownMax
+	if slowMax <= 0 {
+		slowMax = defaultGlobalSlowMax
+	}
 	return &authGate{
-		s:          s,
-		next:       next,
-		sessionKey: key,
-		attempts:   make(map[string][]time.Time),
-		maxTries:   maxTries,
-		window:     win,
+		s:                  s,
+		next:               next,
+		sessionKey:         key,
+		attempts:           make(map[string][]time.Time),
+		maxTries:           maxTries,
+		window:             win,
+		globalSlowdownAt:   slowAt,
+		globalSlowdownStep: slowStep,
+		globalSlowdownMax:  slowMax,
 	}
 }
 
@@ -170,12 +199,15 @@ func (g *authGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	clientIP := clientKeyFromRequest(r)
+	clientIP := g.clientKeyFromRequest(r)
 
 	// 2. Validar formulario POST /__c2s_login.
 	if r.URL.Path == authLoginPath && r.Method == http.MethodPost {
 		if g.isRateLimited(clientIP) {
 			g.renderLogin(w, r, http.StatusTooManyRequests, "Demasiados intentos fallidos. Esperá unos minutos antes de volver a probar.")
+			return
+		}
+		if !waitWithContext(r.Context(), g.globalSlowdownDelay()) {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)
@@ -207,12 +239,20 @@ func (g *authGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Demasiados intentos fallidos.", http.StatusTooManyRequests)
 			return
 		}
+		if !waitWithContext(r.Context(), g.globalSlowdownDelay()) {
+			return
+		}
 		if VerifyPassword(pass, hash) {
 			g.clearFailures(clientIP)
 			g.next.ServeHTTP(w, r)
 			return
 		}
 		g.recordFailure(clientIP)
+		if g.isRateLimited(clientIP) {
+			w.Header().Set("Retry-After", strconv.Itoa(int(g.window.Seconds())))
+			http.Error(w, "Demasiados intentos fallidos.", http.StatusTooManyRequests)
+			return
+		}
 		w.Header().Set("WWW-Authenticate", `Basic realm="Click2Site - Proteccion basica"`)
 		http.Error(w, "Contraseña incorrecta.", http.StatusUnauthorized)
 		return
@@ -264,6 +304,10 @@ func (g *authGate) isRateLimited(ip string) bool {
 	defer g.mu.Unlock()
 	cutoff := time.Now().Add(-g.window)
 	list := g.prune(g.attempts[ip], cutoff)
+	if len(list) == 0 {
+		delete(g.attempts, ip)
+		return false
+	}
 	g.attempts[ip] = list
 	return len(list) >= g.maxTries
 }
@@ -273,8 +317,72 @@ func (g *authGate) recordFailure(ip string) {
 	defer g.mu.Unlock()
 	now := time.Now()
 	cutoff := now.Add(-g.window)
+	if len(g.attempts) >= maxTrackedAuthKeys {
+		for k, ts := range g.attempts {
+			pruned := g.prune(ts, cutoff)
+			if len(pruned) == 0 {
+				delete(g.attempts, k)
+			} else {
+				g.attempts[k] = pruned
+			}
+		}
+		if _, exists := g.attempts[ip]; !exists && len(g.attempts) >= maxTrackedAuthKeys {
+			var oldestKey string
+			var oldestTime time.Time
+			for k, ts := range g.attempts {
+				last := ts[len(ts)-1]
+				if oldestKey == "" || last.Before(oldestTime) {
+					oldestKey = k
+					oldestTime = last
+				}
+			}
+			if oldestKey != "" {
+				delete(g.attempts, oldestKey)
+			}
+		}
+	}
 	list := g.prune(g.attempts[ip], cutoff)
 	g.attempts[ip] = append(list, now)
+
+	g.globalAttempts = append(g.prune(g.globalAttempts, cutoff), now)
+	maxGlobal := g.globalSlowdownAt + 64
+	if len(g.globalAttempts) > maxGlobal {
+		g.globalAttempts = append([]time.Time(nil), g.globalAttempts[len(g.globalAttempts)-maxGlobal:]...)
+	}
+}
+
+func (g *authGate) globalSlowdownDelay() time.Duration {
+	if g.globalSlowdownStep <= 0 {
+		return 0
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	cutoff := time.Now().Add(-g.window)
+	g.globalAttempts = g.prune(g.globalAttempts, cutoff)
+	n := len(g.globalAttempts)
+	if n < g.globalSlowdownAt {
+		return 0
+	}
+	excess := n - g.globalSlowdownAt + 1
+	delay := time.Duration(excess) * g.globalSlowdownStep
+	if delay > g.globalSlowdownMax {
+		delay = g.globalSlowdownMax
+	}
+	return delay
+}
+
+func waitWithContext(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		return true
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 func (g *authGate) clearFailures(ip string) {
@@ -293,21 +401,62 @@ func (g *authGate) prune(ts []time.Time, cutoff time.Time) []time.Time {
 	return out
 }
 
-func clientKeyFromRequest(r *http.Request) string {
-	if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
-		return cf
-	}
-	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-		if first, _, ok := strings.Cut(xff, ","); ok {
-			return strings.TrimSpace(first)
+func (g *authGate) clientKeyFromRequest(r *http.Request) string {
+	remote := remoteIPFromAddr(r.RemoteAddr)
+	trustCF, trustXFF := g.s.trustProxyHeaders()
+	// Solo confiar en encabezados de proxy cuando el modo activo los espera y
+	// la conexión TCP proviene de loopback (p. ej. cloudflared o proxy local).
+	if isLoopbackIP(remote) {
+		if trustCF {
+			if ip := parseHeaderIP(r.Header.Get("CF-Connecting-IP")); ip != "" {
+				return ip
+			}
 		}
-		return xff
+		if trustXFF {
+			// Tomar la última IP válida (la que agrega el proxy local confiable),
+			// para no quedar expuesto a valores prefijados por el cliente.
+			if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+				parts := strings.Split(xff, ",")
+				for i := len(parts) - 1; i >= 0; i-- {
+					if ip := parseHeaderIP(parts[i]); ip != "" {
+						return ip
+					}
+				}
+			}
+		}
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	return remote
+}
+
+func remoteIPFromAddr(addr string) string {
+	host, _, err := net.SplitHostPort(addr)
 	if err == nil && host != "" {
+		if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil {
+			return ip.String()
+		}
 		return host
 	}
-	return r.RemoteAddr
+	trimmed := strings.TrimSpace(addr)
+	if ip := net.ParseIP(strings.Trim(trimmed, "[]")); ip != nil {
+		return ip.String()
+	}
+	return trimmed
+}
+
+func isLoopbackIP(host string) bool {
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && ip.IsLoopback()
+}
+
+func parseHeaderIP(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if ip := net.ParseIP(s); ip != nil {
+		return ip.String()
+	}
+	return ""
 }
 
 func sanitizeNextRedirect(raw string) string {
