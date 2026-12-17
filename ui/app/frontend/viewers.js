@@ -392,17 +392,62 @@
   register({ id: 'json', nombre: 'JSON', extensiones: ['.json', '.jsonl'], puedeEditar: true, abrir: (c, a, ctx) => openTextBased(c, a, ctx, 'json') });
   register({ id: 'csv', nombre: 'CSV / TSV', extensiones: ['.csv', '.tsv'], puedeEditar: true, abrir: (c, a, ctx) => openTextBased(c, a, ctx, 'csv') });
 
-  // 3. PDF (FG-102 / H2-03)
+  // 3. PDF + ROTAR, SEPARAR Y UNIR SIN PISAR ORIGINAL (FG-102 / H2-03 / H5-05)
   register({
     id: 'pdf',
     nombre: 'PDF',
     extensiones: ['.pdf'],
-    puedeEditar: false,
+    puedeEditar: true,
     async abrir(contenedor, archivo, ctx) {
       contenedor.textContent = '';
       const bar = el('div', { className: 'v-toolbar' });
-      const dl = el('a', { href: ctx.adapter.fileURL(ctx.root, archivo.relPath, true), className: 'pill-btn silver sm' }, 'Descargar PDF');
-      bar.append(el('span', { className: 'muted-note' }, 'Visor PDF local sin internet'), dl);
+      const infoLbl = el('span', { className: 'muted-note' }, 'Visor PDF local sin internet');
+      const dl = el('a', { href: ctx.adapter.fileURL(ctx.root, archivo.relPath, true), className: 'pill-btn silver sm' }, 'Descargar');
+      bar.append(infoLbl, dl);
+
+      if (ctx.adapter.pdfInspect) {
+        const bRot = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Rotar 90° (copia)');
+        const bSplit = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Extraer páginas');
+        const bMerge = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Unir con otro PDF');
+
+        bRot.onclick = async () => {
+          try {
+            const raw = prompt('Páginas a rotar 90° (ej. 1,2 o vacío para todas):', '');
+            if (raw === null) return;
+            const pages = raw.trim() ? raw.split(',').map((s) => Number(s.trim())).filter((n) => n > 0) : [];
+            const res = await ctx.adapter.pdfRotate(ctx.root, archivo.relPath, 90, pages, '');
+            ctx.notificar('PDF rotado guardado en ' + res.entry.relPath + ' (original intacto).');
+            if (ctx.onRefresh) ctx.onRefresh();
+          } catch (e) { ctx.notificar(e.message); }
+        };
+        bSplit.onclick = async () => {
+          try {
+            const raw = prompt('¿Qué páginas querés extraer? (ej. 1,2):', '1');
+            if (!raw) return;
+            const pages = raw.split(',').map((s) => Number(s.trim())).filter((n) => n > 0);
+            const res = await ctx.adapter.pdfSplit(ctx.root, archivo.relPath, pages, '');
+            ctx.notificar('PDF separado guardado en ' + res.entry.relPath + ' (original intacto).');
+            if (ctx.onRefresh) ctx.onRefresh();
+          } catch (e) { ctx.notificar(e.message); }
+        };
+        bMerge.onclick = async () => {
+          try {
+            const other = prompt('Ruta relativa del segundo PDF a unir detrás de ' + archivo.relPath + ':');
+            if (!other || !other.trim()) return;
+            const res = await ctx.adapter.pdfMerge(ctx.root, [archivo.relPath, other.trim()], '');
+            ctx.notificar('PDF unido guardado en ' + res.entry.relPath + ' (originales intactos).');
+            if (ctx.onRefresh) ctx.onRefresh();
+          } catch (e) { ctx.notificar(e.message); }
+        };
+        bar.append(bRot, bSplit, bMerge);
+
+        ctx.adapter.pdfInspect(ctx.root, archivo.relPath).then((pi) => {
+          if (pi && pi.pageCount > 0) {
+            infoLbl.textContent = 'PDF ' + pi.version + ' · ' + pi.pageCount + ' pág.' + (pi.usesObjectStream ? ' (ObjStm)' : '');
+          }
+        }).catch(() => {});
+      }
+
       const obj = el('object', { data: archivo.url, type: 'application/pdf', className: 'v-pdf-frame' });
       const fallback = el('div', { className: 'v-subpanel' });
       fallback.append(
@@ -443,10 +488,41 @@
     puedeEditar: false,
     async abrir(contenedor, archivo, ctx) {
       contenedor.textContent = '';
-      const msg = el('div', { className: 'muted-note' }, 'Reproductor local (' + fmtSize(archivo.size) + ')');
+      const bar = el('div', { className: 'v-toolbar' });
+      const msg = el('span', { className: 'muted-note' }, 'Reproductor local (' + fmtSize(archivo.size) + ')');
+      const btnSub = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Cargar subtítulos (.srt / .vtt)');
+      bar.append(msg, btnSub);
+
       const video = el('video', { controls: 'true', src: archivo.url, className: 'v-video-player' });
       video.onerror = () => { msg.textContent = 'Este formato o códec de video no está soportado por el navegador.'; };
       const resumeKey = 'fg_video_' + archivo.relPath;
+      let trackObjectUrl = '';
+
+      async function attachSubtitles(subRelPath) {
+        const raw = await ctx.adapter.readText(ctx.root, subRelPath);
+        let vtt = raw.replace(/\r\n/g, '\n');
+        if (!vtt.trim().startsWith('WEBVTT')) {
+          vtt = 'WEBVTT\n\n' + vtt.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2');
+        }
+        if (trackObjectUrl) URL.revokeObjectURL(trackObjectUrl);
+        trackObjectUrl = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }));
+        video.querySelectorAll('track').forEach((tr) => tr.remove());
+        const tr = document.createElement('track');
+        tr.kind = 'subtitles';
+        tr.label = subRelPath.split('/').pop();
+        tr.default = true;
+        tr.src = trackObjectUrl;
+        video.appendChild(tr);
+        ctx.notificar('Subtítulos cargados: ' + tr.label);
+      }
+
+      btnSub.onclick = async () => {
+        const guess = archivo.relPath.replace(/\.[^/.]+$/, '.srt');
+        const pathSub = prompt('Ruta relativa del archivo .srt o .vtt:', guess);
+        if (!pathSub || !pathSub.trim()) return;
+        try { await attachSubtitles(pathSub.trim()); } catch (e) { ctx.notificar('No se pudieron cargar subtítulos: ' + e.message); }
+      };
+
       video.onloadedmetadata = () => {
         try {
           const t = Number(localStorage.getItem(resumeKey) || '0');
@@ -456,10 +532,10 @@
       video.ontimeupdate = () => {
         try { localStorage.setItem(resumeKey, String(Math.floor(video.currentTime))); } catch {}
       };
-      contenedor.append(msg, video);
+      contenedor.append(bar, video);
       return {
         irA(pos) { if (String(pos).startsWith('t=')) video.currentTime = Number(String(pos).slice(2)) || 0; },
-        cerrar() { video.pause(); }
+        cerrar() { video.pause(); if (trackObjectUrl) URL.revokeObjectURL(trackObjectUrl); }
       };
     }
   });
@@ -508,10 +584,19 @@
     if (data.apkSummary) {
       const a = data.apkSummary;
       const card = el('div', { className: 'v-subpanel' });
+      if (a.packageName) {
+        card.appendChild(el('strong', {}, 'Paquete: ' + a.packageName + (a.versionName ? ' (v' + a.versionName + ')' : '')));
+      }
       card.append(
         el('p', {}, 'AndroidManifest.xml: ' + (a.hasManifest ? 'Presente' : 'Ausente') + ' · DEX: ' + a.dexCount + ' · ABIs nativas: ' + ((a.nativeAbis || []).join(', ') || 'ninguna')),
         el('p', { className: 'muted-note' }, a.note)
       );
+      if ((a.permissions || []).length) {
+        card.appendChild(el('strong', {}, 'Permisos declarados (' + a.permissions.length + '):'));
+        const ul = el('ul', { style: { margin: '6px 0 0 18px', fontSize: '12.5px' } });
+        a.permissions.forEach((p) => ul.appendChild(el('li', {}, p)));
+        card.appendChild(ul);
+      }
       contenedor.appendChild(card);
     }
     (data.warnings || []).forEach((w) => contenedor.appendChild(el('div', { className: 'aero-callout-red' }, 'Aviso: ' + w)));
@@ -532,8 +617,104 @@
     contenedor.lastChild.appendChild(tbl);
     return { irA() {}, cerrar() {} };
   }
-  register({ id: 'archive', nombre: 'ZIP / TAR / GZ', extensiones: ['.zip', '.cbz', '.tar', '.gz', '.tgz'], puedeEditar: false, abrir: openArchiveOrAPK });
+  register({ id: 'archive', nombre: 'ZIP / TAR / GZ', extensiones: ['.zip', '.tar', '.gz', '.tgz'], puedeEditar: false, abrir: openArchiveOrAPK });
   register({ id: 'apk', nombre: 'Inspector APK', extensiones: ['.apk'], puedeEditar: false, abrir: openArchiveOrAPK });
+
+  // 6b. LECTOR EPUB Y CÓMICS CBZ CON MEMORIA DE PÁGINA (H9-05)
+  register({
+    id: 'epub',
+    nombre: 'Libro EPUB',
+    extensiones: ['.epub'],
+    puedeEditar: false,
+    async abrir(contenedor, archivo, ctx) {
+      contenedor.textContent = 'Abriendo libro EPUB...';
+      const book = await ctx.adapter.readEPUB(ctx.root, archivo.relPath);
+      contenedor.textContent = '';
+      const memKey = 'fg_epub_' + archivo.relPath;
+      let chIdx = Math.max(0, Math.min((book.chapters || []).length - 1, Number(localStorage.getItem(memKey) || '0')));
+      let fontPx = 15;
+
+      const bar = el('div', { className: 'v-toolbar' });
+      const bPrev = el('button', { className: 'pill-btn silver sm', type: 'button' }, '‹ Anterior');
+      const sel = el('select', { className: 'aero-select sm' });
+      (book.chapters || []).forEach((ch, i) => sel.appendChild(el('option', { value: String(i) }, (i + 1) + '. ' + ch.title)));
+      const bNext = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Siguiente ›');
+      const bDec = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'A−');
+      const bInc = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'A+');
+      bar.append(el('strong', {}, book.title + (book.author ? ' — ' + book.author : '')), bPrev, sel, bNext, bDec, bInc);
+
+      const reader = el('div', { className: 'v-text-pane v-subpanel', style: { lineHeight: '1.65', fontSize: fontPx + 'px' } });
+      function showChapter(i) {
+        if (!book.chapters || !book.chapters.length) { reader.textContent = 'Libro sin capítulos legibles.'; return; }
+        chIdx = Math.max(0, Math.min(book.chapters.length - 1, i));
+        sel.value = String(chIdx);
+        try { localStorage.setItem(memKey, String(chIdx)); } catch {}
+        reader.textContent = '';
+        reader.appendChild(el('h3', {}, book.chapters[chIdx].title));
+        (book.chapters[chIdx].text || '').split('\n\n').forEach((para) => reader.appendChild(el('p', {}, para)));
+        reader.scrollTop = 0;
+        if (ctx.informarPosicion) ctx.informarPosicion('chapter=' + chIdx);
+      }
+      bPrev.onclick = () => showChapter(chIdx - 1);
+      bNext.onclick = () => showChapter(chIdx + 1);
+      sel.onchange = () => showChapter(Number(sel.value));
+      bDec.onclick = () => { fontPx = Math.max(12, fontPx - 2); reader.style.fontSize = fontPx + 'px'; };
+      bInc.onclick = () => { fontPx = Math.min(26, fontPx + 2); reader.style.fontSize = fontPx + 'px'; };
+      contenedor.append(bar, reader);
+      showChapter(chIdx);
+      return {
+        irA(pos) { if (String(pos).startsWith('chapter=')) showChapter(Number(String(pos).slice(8)) || 0); },
+        cerrar() {}
+      };
+    }
+  });
+
+  register({
+    id: 'cbz',
+    nombre: 'Cómic CBZ',
+    extensiones: ['.cbz'],
+    puedeEditar: false,
+    async abrir(contenedor, archivo, ctx) {
+      contenedor.textContent = 'Abriendo cómic...';
+      const cb = await ctx.adapter.listCBZ(ctx.root, archivo.relPath);
+      contenedor.textContent = '';
+      const memKey = 'fg_cbz_' + archivo.relPath;
+      let page = Math.max(0, Math.min(Math.max(0, cb.pageCount - 1), Number(localStorage.getItem(memKey) || '0')));
+      let cascade = false;
+
+      const bar = el('div', { className: 'v-toolbar' });
+      const bPrev = el('button', { className: 'pill-btn silver sm', type: 'button' }, '‹ Anterior');
+      const lbl = el('strong');
+      const bNext = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Siguiente ›');
+      const bMode = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Modo cascada');
+      bar.append(bPrev, lbl, bNext, bMode);
+
+      const stage = el('div', { className: 'v-image-stage' });
+      function draw() {
+        stage.textContent = '';
+        if (!cb.pageCount) { stage.textContent = 'No se encontraron páginas de imagen en el CBZ.'; return; }
+        lbl.textContent = 'Página ' + (page + 1) + ' / ' + cb.pageCount;
+        try { localStorage.setItem(memKey, String(page)); } catch {}
+        if (cascade) {
+          for (let i = 0; i < Math.min(cb.pageCount, 80); i++) {
+            stage.appendChild(el('img', { src: ctx.adapter.cbzPageURL(ctx.root, archivo.relPath, i), alt: 'Página ' + (i + 1), className: 'v-image-preview', loading: 'lazy', style: { display: 'block', margin: '0 auto 10px' } }));
+          }
+        } else {
+          stage.appendChild(el('img', { src: ctx.adapter.cbzPageURL(ctx.root, archivo.relPath, page), alt: 'Página ' + (page + 1), className: 'v-image-preview' }));
+        }
+        if (ctx.informarPosicion) ctx.informarPosicion('page=' + page);
+      }
+      bPrev.onclick = () => { if (page > 0) { page--; draw(); } };
+      bNext.onclick = () => { if (page < cb.pageCount - 1) { page++; draw(); } };
+      bMode.onclick = () => { cascade = !cascade; bMode.textContent = cascade ? 'Modo página' : 'Modo cascada'; draw(); };
+      contenedor.append(bar, stage);
+      draw();
+      return {
+        irA(pos) { if (String(pos).startsWith('page=')) { page = Math.max(0, Math.min(cb.pageCount - 1, Number(String(pos).slice(5)) || 0)); draw(); } },
+        cerrar() {}
+      };
+    }
+  });
 
   // 7. OFFICE OOXML PURO (EXCEL .xlsx, WORD .docx, POWERPOINT .pptx — H5-01..H5-08)
   register({

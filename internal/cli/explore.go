@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"click2site/internal/explorer"
@@ -27,6 +28,9 @@ Subcomandos (operaciones nativas en Go, nunca pisan archivos sin --overwrite):
   zip <carpeta> --dest <archivo.zip> <ruta1> [ruta2...]
   unzip <carpeta> <archivo.zip> --dest <subcarpeta>
   strip-meta <carpeta> <imagen> [--dest <copia>]
+  pdf-rotate <carpeta> <archivo.pdf> --deg 90|180|270 [--pages 1,2] [--dest <copia.pdf>]
+  pdf-split <carpeta> <archivo.pdf> --pages 1,2 [--dest <copia.pdf>]
+  pdf-merge <carpeta> --dest <unido.pdf> <a.pdf> <b.pdf> [c.pdf...]
   qr <texto-o-url> [--out archivo.svg|archivo.png]`)
 		return ExitOK
 	}
@@ -60,6 +64,12 @@ Subcomandos (operaciones nativas en Go, nunca pisan archivos sin --overwrite):
 		return c.exploreUnzip(rest)
 	case "strip-meta":
 		return c.exploreStripMeta(rest)
+	case "pdf-rotate":
+		return c.explorePDFRotate(rest)
+	case "pdf-split":
+		return c.explorePDFSplit(rest)
+	case "pdf-merge":
+		return c.explorePDFMerge(rest)
 	case "qr":
 		return c.exploreQR(rest)
 	default:
@@ -331,5 +341,125 @@ func (c *ctx) exploreQR(args []string) int {
 		return ExitOK
 	}
 	fmt.Fprintln(c.out, svg)
+	return ExitOK
+}
+
+func parsePagesList(raw string) ([]int, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	var out []int
+	for _, tok := range strings.Split(raw, ",") {
+		tok = strings.TrimSpace(tok)
+		if tok == "" {
+			continue
+		}
+		if a, b, ok := strings.Cut(tok, "-"); ok {
+			start, e1 := strconv.Atoi(strings.TrimSpace(a))
+			end, e2 := strconv.Atoi(strings.TrimSpace(b))
+			if e1 != nil || e2 != nil || start < 1 || end < start {
+				return nil, fmt.Errorf("rango de páginas inválido: %q", tok)
+			}
+			for p := start; p <= end; p++ {
+				out = append(out, p)
+			}
+			continue
+		}
+		p, err := strconv.Atoi(tok)
+		if err != nil || p < 1 {
+			return nil, fmt.Errorf("número de página inválido: %q", tok)
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+func (c *ctx) explorePDFRotate(args []string) int {
+	fs := flag.NewFlagSet("explore pdf-rotate", flag.ContinueOnError)
+	fs.SetOutput(c.errOut)
+	deg := fs.Int("deg", 90, "grados: 90, 180 o 270")
+	pagesRaw := fs.String("pages", "", "páginas (ej. 1,3-5; vacío=todas)")
+	dest := fs.String("dest", "", "archivo PDF destino")
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
+		return ExitError
+	}
+	if fs.NArg() != 2 {
+		return c.fail("invalid_args", "uso: click2site explore pdf-rotate <carpeta> <archivo.pdf> --deg 90")
+	}
+	pages, err := parsePagesList(*pagesRaw)
+	if err != nil {
+		return c.fail("invalid_args", "%v", err)
+	}
+	st, err := explorer.Open(explorer.Options{Root: fs.Arg(0)})
+	if err != nil {
+		return c.fail("explorer_open", "%v", err)
+	}
+	res, err := st.RotatePDF(fs.Arg(1), *dest, *deg, pages)
+	if err != nil {
+		return c.fail("pdf_rotate", "%v", err)
+	}
+	if c.json {
+		_ = c.outputJSON(res)
+		return ExitOK
+	}
+	fmt.Fprintf(c.out, "PDF rotado guardado en %s\n", res.Entry.RelPath)
+	return ExitOK
+}
+
+func (c *ctx) explorePDFSplit(args []string) int {
+	fs := flag.NewFlagSet("explore pdf-split", flag.ContinueOnError)
+	fs.SetOutput(c.errOut)
+	pagesRaw := fs.String("pages", "", "páginas a extraer (ej. 1,2)")
+	dest := fs.String("dest", "", "archivo PDF destino")
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
+		return ExitError
+	}
+	if fs.NArg() != 2 || strings.TrimSpace(*pagesRaw) == "" {
+		return c.fail("invalid_args", "uso: click2site explore pdf-split <carpeta> <archivo.pdf> --pages 1,2")
+	}
+	pages, err := parsePagesList(*pagesRaw)
+	if err != nil {
+		return c.fail("invalid_args", "%v", err)
+	}
+	st, err := explorer.Open(explorer.Options{Root: fs.Arg(0)})
+	if err != nil {
+		return c.fail("explorer_open", "%v", err)
+	}
+	res, err := st.SplitPDF(fs.Arg(1), pages, *dest)
+	if err != nil {
+		return c.fail("pdf_split", "%v", err)
+	}
+	if c.json {
+		_ = c.outputJSON(res)
+		return ExitOK
+	}
+	fmt.Fprintf(c.out, "PDF separado guardado en %s\n", res.Entry.RelPath)
+	return ExitOK
+}
+
+func (c *ctx) explorePDFMerge(args []string) int {
+	fs := flag.NewFlagSet("explore pdf-merge", flag.ContinueOnError)
+	fs.SetOutput(c.errOut)
+	dest := fs.String("dest", "", "archivo PDF unido destino")
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
+		return ExitError
+	}
+	if fs.NArg() < 3 {
+		return c.fail("invalid_args", "uso: click2site explore pdf-merge <carpeta> [--dest unido.pdf] <a.pdf> <b.pdf>...")
+	}
+	st, err := explorer.Open(explorer.Options{Root: fs.Arg(0)})
+	if err != nil {
+		return c.fail("explorer_open", "%v", err)
+	}
+	res, err := st.MergePDFs(fs.Args()[1:], *dest)
+	if err != nil {
+		return c.fail("pdf_merge", "%v", err)
+	}
+	if c.json {
+		_ = c.outputJSON(res)
+		return ExitOK
+	}
+	fmt.Fprintf(c.out, "PDF unido guardado en %s\n", res.Entry.RelPath)
 	return ExitOK
 }

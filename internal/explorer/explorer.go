@@ -1265,11 +1265,15 @@ func classifyFile(ext, name string) (cat, viewerID string, viewable, editable, i
 			mimeType = "video/mp4"
 		}
 		return "video", "video", true, false, false, mimeType
-	case ".zip", ".cbz", ".tar", ".gz", ".tgz":
+	case ".zip", ".tar", ".gz", ".tgz":
 		if mimeType == "" {
 			mimeType = "application/zip"
 		}
 		return "archive", "archive", true, false, false, mimeType
+	case ".cbz":
+		return "ebook", "cbz", true, false, false, "application/vnd.comicbook+zip"
+	case ".epub":
+		return "ebook", "epub", true, false, false, "application/epub+zip"
 	case ".apk":
 		return "extra", "apk", true, false, false, "application/vnd.android.package-archive"
 	case ".xlsx":

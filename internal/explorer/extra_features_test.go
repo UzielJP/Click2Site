@@ -1,0 +1,294 @@
+package explorer
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/binary"
+	"fmt"
+	"strings"
+	"testing"
+)
+
+func makeMinimalPDF(pages int) []byte {
+	var out bytes.Buffer
+	out.WriteString("%PDF-1.4\n")
+	// 1 = Catalog, 2 = Pages, 3..3+pages-1 = Page objects, next = Content streams
+	offsets := make([]int, 3+pages*2)
+	offsets[1] = out.Len()
+	out.WriteString("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+
+	var kids strings.Builder
+	for i := 0; i < pages; i++ {
+		if i > 0 {
+			kids.WriteByte(' ')
+		}
+		fmt.Fprintf(&kids, "%d 0 R", 3+i)
+	}
+	offsets[2] = out.Len()
+	fmt.Fprintf(&out, "2 0 obj\n<< /Type /Pages /Count %d /Kids [ %s ] >>\nendobj\n", pages, kids.String())
+
+	for i := 0; i < pages; i++ {
+		pageObj := 3 + i
+		streamObj := 3 + pages + i
+		offsets[pageObj] = out.Len()
+		fmt.Fprintf(&out, "%d 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R >>\nendobj\n", pageObj, streamObj)
+	}
+	for i := 0; i < pages; i++ {
+		streamObj := 3 + pages + i
+		body := fmt.Sprintf("BT /F1 12 Tf 72 720 Td (Pagina %d) Tj ET", i+1)
+		offsets[streamObj] = out.Len()
+		fmt.Fprintf(&out, "%d 0 obj\n<< /Length %d >>\nstream\n%s\nendstream\nendobj\n", streamObj, len(body), body)
+	}
+	xrefPos := out.Len()
+	fmt.Fprintf(&out, "xref\n0 %d\n0000000000 65535 f \n", len(offsets))
+	for i := 1; i < len(offsets); i++ {
+		fmt.Fprintf(&out, "%010d 00000 n \n", offsets[i])
+	}
+	fmt.Fprintf(&out, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(offsets), xrefPos)
+	return out.Bytes()
+}
+
+func TestPDFInspectRotateSplitAndMergeNeverOverwritesOriginal(t *testing.T) {
+	st, root := newTestStore(t)
+	orig1 := makeMinimalPDF(2)
+	orig2 := makeMinimalPDF(1)
+	writeTestFile(t, root, "doc1.pdf", orig1)
+	writeTestFile(t, root, "doc2.pdf", orig2)
+
+	info, err := st.InspectPDF("doc1.pdf")
+	if err != nil || info.PageCount != 2 {
+		t.Fatalf("InspectPDF: %+v err=%v", info, err)
+	}
+
+	// Rotar página 1 de doc1.pdf -> nuevo archivo sin tocar original.
+	rotRes, err := st.RotatePDF("doc1.pdf", "", 90, []int{1})
+	if err != nil {
+		t.Fatalf("RotatePDF: %v", err)
+	}
+	rotInfo, err := st.InspectPDF(rotRes.Entry.RelPath)
+	if err != nil || rotInfo.PageCount != 2 || rotInfo.Pages[0].Rotation != 90 || rotInfo.Pages[1].Rotation != 0 {
+		t.Fatalf("InspectPDF tras rotar inesperado: %+v err=%v", rotInfo, err)
+	}
+	// Original intacto.
+	afterOrig, _, _ := st.ReadBytes("doc1.pdf", MaxSaveBytes)
+	if !bytes.Equal(orig1, afterOrig) {
+		t.Fatal("RotatePDF modificó el archivo original")
+	}
+
+	// Separar página 2 de doc1.pdf -> 1 página.
+	spRes, err := st.SplitPDF("doc1.pdf", []int{2}, "solo-pag2.pdf")
+	if err != nil {
+		t.Fatalf("SplitPDF: %v", err)
+	}
+	spInfo, err := st.InspectPDF(spRes.Entry.RelPath)
+	if err != nil || spInfo.PageCount != 1 {
+		t.Fatalf("SplitPDF resultado inesperado: %+v err=%v", spInfo, err)
+	}
+
+	// Unir doc1.pdf (2 págs) + doc2.pdf (1 pág) -> 3 páginas.
+	mgRes, err := st.MergePDFs([]string{"doc1.pdf", "doc2.pdf"}, "unido.pdf")
+	if err != nil {
+		t.Fatalf("MergePDFs: %v", err)
+	}
+	mgInfo, err := st.InspectPDF(mgRes.Entry.RelPath)
+	if err != nil || mgInfo.PageCount != 3 {
+		t.Fatalf("MergePDFs resultado inesperado: %+v err=%v", mgInfo, err)
+	}
+}
+
+func buildTestAXML(pkg, ver string, perms []string) []byte {
+	pool := []string{"manifest", "package", "versionName", "uses-permission", "name", pkg, ver}
+	pool = append(pool, perms...)
+
+	// Construir chunk RES_STRING_POOL_TYPE en UTF-8.
+	var strData bytes.Buffer
+	offsets := make([]uint32, len(pool))
+	for i, s := range pool {
+		offsets[i] = uint32(strData.Len())
+		b := []byte(s)
+		strData.WriteByte(byte(len(b)))
+		strData.WriteByte(byte(len(b)))
+		strData.Write(b)
+		strData.WriteByte(0)
+	}
+	for strData.Len()%4 != 0 {
+		strData.WriteByte(0)
+	}
+	spHdrSize := uint16(28)
+	stringsStart := uint32(spHdrSize) + uint32(len(pool)*4)
+	spSize := stringsStart + uint32(strData.Len())
+
+	var sp bytes.Buffer
+	_ = binary.Write(&sp, binary.LittleEndian, uint16(resStringPoolType))
+	_ = binary.Write(&sp, binary.LittleEndian, spHdrSize)
+	_ = binary.Write(&sp, binary.LittleEndian, spSize)
+	_ = binary.Write(&sp, binary.LittleEndian, uint32(len(pool)))
+	_ = binary.Write(&sp, binary.LittleEndian, uint32(0)) // styleCount
+	_ = binary.Write(&sp, binary.LittleEndian, uint32(resStringFlagUTF8))
+	_ = binary.Write(&sp, binary.LittleEndian, stringsStart)
+	_ = binary.Write(&sp, binary.LittleEndian, uint32(0)) // stylesStart
+	for _, off := range offsets {
+		_ = binary.Write(&sp, binary.LittleEndian, off)
+	}
+	sp.Write(strData.Bytes())
+
+	writeStartElem := func(nameIdx int32, attrs [][2]int32) []byte {
+		var el bytes.Buffer
+		hdrSz := uint16(16)
+		extSz := uint16(20)
+		attrSz := uint16(20)
+		total := uint32(hdrSz) + uint32(extSz) + uint32(len(attrs))*uint32(attrSz)
+		_ = binary.Write(&el, binary.LittleEndian, uint16(resXMLStartElementType))
+		_ = binary.Write(&el, binary.LittleEndian, hdrSz)
+		_ = binary.Write(&el, binary.LittleEndian, total)
+		_ = binary.Write(&el, binary.LittleEndian, uint32(1)) // lineNumber
+		_ = binary.Write(&el, binary.LittleEndian, int32(-1)) // comment
+		_ = binary.Write(&el, binary.LittleEndian, int32(-1)) // ns
+		_ = binary.Write(&el, binary.LittleEndian, nameIdx)   // name
+		_ = binary.Write(&el, binary.LittleEndian, extSz)     // attrStart
+		_ = binary.Write(&el, binary.LittleEndian, attrSz)    // attrSize
+		_ = binary.Write(&el, binary.LittleEndian, uint16(len(attrs)))
+		_ = binary.Write(&el, binary.LittleEndian, uint16(0)) // idIndex
+		_ = binary.Write(&el, binary.LittleEndian, uint16(0)) // classIndex
+		_ = binary.Write(&el, binary.LittleEndian, uint16(0)) // styleIndex
+		for _, a := range attrs {
+			_ = binary.Write(&el, binary.LittleEndian, int32(-1)) // ns
+			_ = binary.Write(&el, binary.LittleEndian, a[0])      // name
+			_ = binary.Write(&el, binary.LittleEndian, a[1])      // rawValue
+			_ = binary.Write(&el, binary.LittleEndian, uint16(8)) // typedValue size
+			_ = binary.Write(&el, binary.LittleEndian, uint8(0))  // res0
+			_ = binary.Write(&el, binary.LittleEndian, uint8(axmlAttrTypeString))
+			_ = binary.Write(&el, binary.LittleEndian, a[1]) // data
+		}
+		return el.Bytes()
+	}
+
+	var body bytes.Buffer
+	body.Write(sp.Bytes())
+	body.Write(writeStartElem(0, [][2]int32{{1, 5}, {2, 6}}))
+	for i := range perms {
+		body.Write(writeStartElem(3, [][2]int32{{4, int32(7 + i)}}))
+	}
+
+	var root bytes.Buffer
+	_ = binary.Write(&root, binary.LittleEndian, uint16(resXMLType))
+	_ = binary.Write(&root, binary.LittleEndian, uint16(8))
+	_ = binary.Write(&root, binary.LittleEndian, uint32(8+body.Len()))
+	root.Write(body.Bytes())
+	return root.Bytes()
+}
+
+func TestAPKBinaryAXMLDecoder(t *testing.T) {
+	st, root := newTestStore(t)
+	axml := buildTestAXML("app.fischglas.demo", "1.2.3", []string{
+		"android.permission.INTERNET",
+		"android.permission.READ_MEDIA_IMAGES",
+	})
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, _ := zw.Create("AndroidManifest.xml")
+	_, _ = w.Write(axml)
+	_ = zw.Close()
+	writeTestFile(t, root, "demo.apk", buf.Bytes())
+
+	listing, err := st.ListArchive("demo.apk")
+	if err != nil || listing.APKSummary == nil {
+		t.Fatalf("ListArchive apk: %+v err=%v", listing, err)
+	}
+	if listing.APKSummary.PackageName != "app.fischglas.demo" || listing.APKSummary.VersionName != "1.2.3" || len(listing.APKSummary.Permissions) != 2 {
+		t.Fatalf("AXML decodificado inesperado: %+v", listing.APKSummary)
+	}
+}
+
+func TestAudioID3AndCoverReader(t *testing.T) {
+	st, root := newTestStore(t)
+	buildFrame := func(id string, payload []byte) []byte {
+		var b bytes.Buffer
+		b.WriteString(id)
+		_ = binary.Write(&b, binary.BigEndian, uint32(len(payload)))
+		b.Write([]byte{0, 0})
+		b.Write(payload)
+		return b.Bytes()
+	}
+	var frames bytes.Buffer
+	frames.Write(buildFrame("TIT2", append([]byte{3}, []byte("Canción Aero")...)))
+	frames.Write(buildFrame("TPE1", append([]byte{3}, []byte("Banda Local")...)))
+	frames.Write(buildFrame("TALB", append([]byte{3}, []byte("Demos 2026")...)))
+	apic := append([]byte{0}, []byte("image/png\x00\x03\x00\x89PNG\r\n\x1a\n")...)
+	frames.Write(buildFrame("APIC", apic))
+
+	sz := frames.Len()
+	var mp3 bytes.Buffer
+	mp3.Write([]byte{'I', 'D', '3', 3, 0, 0, byte((sz >> 21) & 0x7F), byte((sz >> 14) & 0x7F), byte((sz >> 7) & 0x7F), byte(sz & 0x7F)})
+	mp3.Write(frames.Bytes())
+	mp3.Write([]byte{0xFF, 0xFB, 0x90, 0x00})
+	writeTestFile(t, root, "tema.mp3", mp3.Bytes())
+
+	meta, err := st.ReadAudioMeta("tema.mp3")
+	if err != nil {
+		t.Fatalf("ReadAudioMeta: %v", err)
+	}
+	if meta.Title != "Canción Aero" || meta.Artist != "Banda Local" || meta.Album != "Demos 2026" || !strings.HasPrefix(meta.CoverDataURI, "data:image/png;base64,") {
+		t.Fatalf("AudioMeta inesperado: %+v", meta)
+	}
+}
+
+func TestEPUBCBZAndModularBuilder(t *testing.T) {
+	st, root := newTestStore(t)
+
+	// 1. EPUB
+	var epBuf bytes.Buffer
+	ezw := zip.NewWriter(&epBuf)
+	addZ := func(zw *zip.Writer, n, c string) { w, _ := zw.Create(n); _, _ = w.Write([]byte(c)) }
+	addZ(ezw, "META-INF/container.xml", `<?xml version="1.0"?><container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>`)
+	addZ(ezw, "OEBPS/content.opf", `<?xml version="1.0"?><package><metadata><dc:title>Mi Libro</dc:title><dc:creator>Autor</dc:creator></metadata><manifest><item id="c1" href="ch1.xhtml"/></manifest><spine><itemref idref="c1"/></spine></package>`)
+	addZ(ezw, "OEBPS/ch1.xhtml", `<html><head><title>Inicio</title></head><body><h1>Capítulo Uno</h1><p>Texto limpio sin scripts.<script>alert(1)</script></p></body></html>`)
+	_ = ezw.Close()
+	writeTestFile(t, root, "libro.epub", epBuf.Bytes())
+
+	book, err := st.ReadEPUB("libro.epub")
+	if err != nil || book.Title != "Mi Libro" || len(book.Chapters) != 1 || strings.Contains(book.Chapters[0].Text, "alert") {
+		t.Fatalf("ReadEPUB inesperado: %+v err=%v", book, err)
+	}
+
+	// 2. CBZ
+	var cbzBuf bytes.Buffer
+	czw := zip.NewWriter(&cbzBuf)
+	addZ(czw, "01.png", "\x89PNG\r\n\x1a\n")
+	addZ(czw, "02.jpg", "\xFF\xD8\xFF\xD9")
+	_ = czw.Close()
+	writeTestFile(t, root, "comic.cbz", cbzBuf.Bytes())
+
+	cb, err := st.ListComic("comic.cbz")
+	if err != nil || cb.PageCount != 2 {
+		t.Fatalf("ListComic: %+v err=%v", cb, err)
+	}
+	pgBytes, mimeType, err := st.ReadComicPage("comic.cbz", 0)
+	if err != nil || mimeType != "image/png" || len(pgBytes) == 0 {
+		t.Fatalf("ReadComicPage: mime=%s len=%d err=%v", mimeType, len(pgBytes), err)
+	}
+
+	// 3. Constructor modular (H10-04)
+	tpl, exported, err := st.SaveModularTemplate(ModularTemplate{
+		Name:        "Mi Portal",
+		Description: "Combina galería, PDF y pizarra",
+		Theme:       "aero",
+		Layout:      "stacked",
+		Modules:     []string{"files", "gallery", "pdf", "board"},
+	}, "mi-portal")
+	if err != nil || exported != "mi-portal.fg-template.json" {
+		t.Fatalf("SaveModularTemplate: tpl=%+v exp=%q err=%v", tpl, exported, err)
+	}
+	list, err := st.ListModularTemplates()
+	if err != nil || len(list) != 1 {
+		t.Fatalf("ListModularTemplates: %+v err=%v", list, err)
+	}
+	expRes, err := st.ExportModularPageHTML(tpl, "portal.html")
+	if err != nil {
+		t.Fatalf("ExportModularPageHTML: %v", err)
+	}
+	htmlData, _, _ := st.ReadBytes(expRes.Entry.RelPath, 1<<20)
+	if !strings.Contains(string(htmlData), "Mi Portal") || !strings.Contains(string(htmlData), "mod-board") {
+		t.Fatalf("HTML modular inesperado: %s", string(htmlData))
+	}
+}

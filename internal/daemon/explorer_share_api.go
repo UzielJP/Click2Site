@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -11,11 +12,23 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"click2site/internal/explorer"
 	"click2site/internal/share"
+	"click2site/internal/tunnel"
 )
+
+type shareTunnel struct {
+	mu        sync.Mutex
+	roomID    string
+	mode      string
+	publicURL string
+	lastErr   string
+	cancel    context.CancelFunc
+	done      chan struct{}
+}
 
 func (d *Daemon) registerExplorerAndShareRoutes(mux *http.ServeMux) {
 	// Explorador local (H1, H2, H5, H7)
@@ -51,6 +64,17 @@ func (d *Daemon) registerExplorerAndShareRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/explorer/tools/image-meta", d.handleExplorerImageMeta)
 	mux.HandleFunc("/explorer/tools/strip-meta", d.handleExplorerStripMeta)
 	mux.HandleFunc("/explorer/tools/diff", d.handleExplorerDiff)
+	mux.HandleFunc("/explorer/pdf/inspect", d.handleExplorerPDFInspect)
+	mux.HandleFunc("/explorer/pdf/rotate", d.handleExplorerPDFRotate)
+	mux.HandleFunc("/explorer/pdf/split", d.handleExplorerPDFSplit)
+	mux.HandleFunc("/explorer/pdf/merge", d.handleExplorerPDFMerge)
+	mux.HandleFunc("/explorer/audio/meta", d.handleExplorerAudioMeta)
+	mux.HandleFunc("/explorer/ebook/epub", d.handleExplorerReadEPUB)
+	mux.HandleFunc("/explorer/ebook/cbz", d.handleExplorerListCBZ)
+	mux.HandleFunc("/explorer/ebook/cbz/page", d.handleExplorerCBZPage)
+	mux.HandleFunc("/explorer/builder/list", d.handleExplorerBuilderList)
+	mux.HandleFunc("/explorer/builder/save", d.handleExplorerBuilderSave)
+	mux.HandleFunc("/explorer/builder/export-html", d.handleExplorerBuilderExportHTML)
 
 	// Compartir carpetas (H3 y H4) + generador QR (H3-02, H8-02)
 	mux.HandleFunc("/share/scan", d.handleShareScan)
@@ -62,6 +86,9 @@ func (d *Daemon) registerExplorerAndShareRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/share/close-all", d.handleShareCloseAll)
 	mux.HandleFunc("/share/history", d.handleShareHistory)
 	mux.HandleFunc("/share/history/restore", d.handleShareHistoryRestore)
+	mux.HandleFunc("/share/tunnel/start", d.handleShareTunnelStart)
+	mux.HandleFunc("/share/tunnel/stop", d.handleShareTunnelStop)
+	mux.HandleFunc("/share/tunnel/status", d.handleShareTunnelStatus)
 	mux.HandleFunc("/qr", d.handleQR)
 }
 
@@ -1061,6 +1088,7 @@ func (d *Daemon) handleShareClose(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "JSON inválido"})
 		return
 	}
+	d.stopShareTunnel(req.RoomID)
 	if err := d.shares.Close(req.RoomID); err != nil {
 		writeExplorerStatus(w, err)
 		return
@@ -1073,6 +1101,7 @@ func (d *Daemon) handleShareCloseAll(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
 		return
 	}
+	d.stopAllShareTunnels()
 	n := d.shares.CloseAll()
 	writeJSON(w, http.StatusOK, map[string]any{"closed": n})
 }
@@ -1148,4 +1177,416 @@ func (d *Daemon) handleQR(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write([]byte(qr.SVG(6)))
+}
+
+// ---- PDF (H5-05), Audio ID3 (H9-02), EPUB/CBZ (H9-05) y Constructor Modular (H10-04) ----
+
+func (d *Daemon) handleExplorerPDFInspect(w http.ResponseWriter, r *http.Request) {
+	st, err := d.openExplorer(r.URL.Query().Get("root"))
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	info, err := st.InspectPDF(r.URL.Query().Get("path"))
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (d *Daemon) handleExplorerPDFRotate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Root     string `json:"root"`
+		RelPath  string `json:"relPath"`
+		DestPath string `json:"destPath"`
+		Degrees  int    `json:"degrees"`
+		Pages    []int  `json:"pages"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "JSON inválido"})
+		return
+	}
+	st, err := d.openExplorer(req.Root)
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	res, err := st.RotatePDF(req.RelPath, req.DestPath, req.Degrees, req.Pages)
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (d *Daemon) handleExplorerPDFSplit(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Root     string `json:"root"`
+		RelPath  string `json:"relPath"`
+		DestPath string `json:"destPath"`
+		Pages    []int  `json:"pages"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "JSON inválido"})
+		return
+	}
+	st, err := d.openExplorer(req.Root)
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	res, err := st.SplitPDF(req.RelPath, req.Pages, req.DestPath)
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (d *Daemon) handleExplorerPDFMerge(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Root     string   `json:"root"`
+		Paths    []string `json:"paths"`
+		DestPath string   `json:"destPath"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "JSON inválido"})
+		return
+	}
+	st, err := d.openExplorer(req.Root)
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	res, err := st.MergePDFs(req.Paths, req.DestPath)
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (d *Daemon) handleExplorerAudioMeta(w http.ResponseWriter, r *http.Request) {
+	st, err := d.openExplorer(r.URL.Query().Get("root"))
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	meta, err := st.ReadAudioMeta(r.URL.Query().Get("path"))
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, meta)
+}
+
+func (d *Daemon) handleExplorerReadEPUB(w http.ResponseWriter, r *http.Request) {
+	st, err := d.openExplorer(r.URL.Query().Get("root"))
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	book, err := st.ReadEPUB(r.URL.Query().Get("path"))
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, book)
+}
+
+func (d *Daemon) handleExplorerListCBZ(w http.ResponseWriter, r *http.Request) {
+	st, err := d.openExplorer(r.URL.Query().Get("root"))
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	cb, err := st.ListComic(r.URL.Query().Get("path"))
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, cb)
+}
+
+func (d *Daemon) handleExplorerCBZPage(w http.ResponseWriter, r *http.Request) {
+	st, err := d.openExplorer(r.URL.Query().Get("root"))
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	pageIdx, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	data, mimeType, err := st.ReadComicPage(r.URL.Query().Get("path"), pageIdx)
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", mimeType)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(data)
+}
+
+func (d *Daemon) handleExplorerBuilderList(w http.ResponseWriter, r *http.Request) {
+	st, err := d.openExplorer(r.URL.Query().Get("root"))
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	list, err := st.ListModularTemplates()
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"templates": list})
+}
+
+func (d *Daemon) handleExplorerBuilderSave(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Root          string                   `json:"root"`
+		Template      explorer.ModularTemplate `json:"template"`
+		ExportRelPath string                   `json:"exportRelPath"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "JSON inválido"})
+		return
+	}
+	st, err := d.openExplorer(req.Root)
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	tpl, exp, err := st.SaveModularTemplate(req.Template, req.ExportRelPath)
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"template": tpl, "exportedPath": exp})
+}
+
+func (d *Daemon) handleExplorerBuilderExportHTML(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Root        string                   `json:"root"`
+		Template    explorer.ModularTemplate `json:"template"`
+		DestRelHTML string                   `json:"destRelHtml"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "JSON inválido"})
+		return
+	}
+	st, err := d.openExplorer(req.Root)
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	res, err := st.ExportModularPageHTML(req.Template, req.DestRelHTML)
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// ---- Túnel opcional por sala compartida (siempre exige confirm:true explícito) ----
+
+func (d *Daemon) handleShareTunnelStart(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		RoomID  string `json:"roomId"`
+		Mode    string `json:"mode"` // quick | ssh
+		Confirm bool   `json:"confirm"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "JSON inválido"})
+		return
+	}
+	if !req.Confirm {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "se requiere confirmación humana explícita (confirm: true) antes de abrir un túnel a internet"})
+		return
+	}
+	room, ok := d.shares.Get(req.RoomID)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "sala no encontrada"})
+		return
+	}
+	mode := strings.TrimSpace(req.Mode)
+	if mode == "" {
+		mode = "quick"
+	}
+	if mode != "quick" && mode != "ssh" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "modo inválido para túnel de sala (quick o ssh)"})
+		return
+	}
+
+	var tun tunnel.Tunnel
+	var err error
+	if d.opts.TunnelFactory != nil {
+		tun, err = d.opts.TunnelFactory(mode)
+	} else if mode == "ssh" {
+		tun = &tunnel.SSH{}
+	} else {
+		tun = &tunnel.Quick{}
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+
+	d.stopShareTunnel(req.RoomID)
+	sum := room.Summary()
+	parentCtx := d.ctx
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	tCtx, tCancel := context.WithCancel(parentCtx)
+	st := &shareTunnel{roomID: req.RoomID, mode: mode, cancel: tCancel, done: make(chan struct{})}
+	events := make(chan tunnel.Event, 16)
+	readyCh := make(chan string, 1)
+
+	d.mu.Lock()
+	d.shareTunnels[req.RoomID] = st
+	d.mu.Unlock()
+
+	go func() {
+		defer close(st.done)
+		defer close(events)
+		if err := tun.Run(tCtx, sum.GuestPort, events); err != nil && tCtx.Err() == nil {
+			st.mu.Lock()
+			st.lastErr = err.Error()
+			st.mu.Unlock()
+		}
+	}()
+	go func() {
+		sent := false
+		for ev := range events {
+			if ev.URL != "" {
+				st.mu.Lock()
+				st.publicURL = ev.URL
+				st.mu.Unlock()
+				if !sent {
+					sent = true
+					readyCh <- ev.URL
+				}
+			}
+			if ev.Err != nil {
+				st.mu.Lock()
+				st.lastErr = ev.Err.Error()
+				st.mu.Unlock()
+			}
+		}
+	}()
+
+	var pubURL string
+	select {
+	case pubURL = <-readyCh:
+	case <-time.After(12 * time.Second):
+	case <-r.Context().Done():
+	}
+
+	st.mu.Lock()
+	if pubURL == "" {
+		pubURL = st.publicURL
+	}
+	lastErr := st.lastErr
+	st.mu.Unlock()
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"roomId":    req.RoomID,
+		"mode":      mode,
+		"guestPort": sum.GuestPort,
+		"publicUrl": pubURL,
+		"error":     lastErr,
+	})
+}
+
+func (d *Daemon) handleShareTunnelStop(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		RoomID string `json:"roomId"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "JSON inválido"})
+		return
+	}
+	d.stopShareTunnel(req.RoomID)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (d *Daemon) handleShareTunnelStatus(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("roomId")
+	d.mu.Lock()
+	st, ok := d.shareTunnels[id]
+	d.mu.Unlock()
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]any{"active": false})
+		return
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"active":    true,
+		"roomId":    st.roomID,
+		"mode":      st.mode,
+		"publicUrl": st.publicURL,
+		"error":     st.lastErr,
+	})
+}
+
+func (d *Daemon) stopShareTunnel(roomID string) {
+	d.mu.Lock()
+	st, ok := d.shareTunnels[roomID]
+	if ok {
+		delete(d.shareTunnels, roomID)
+	}
+	d.mu.Unlock()
+	if ok {
+		st.cancel()
+		select {
+		case <-st.done:
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+func (d *Daemon) stopAllShareTunnels() {
+	d.mu.Lock()
+	list := make([]*shareTunnel, 0, len(d.shareTunnels))
+	for id, st := range d.shareTunnels {
+		list = append(list, st)
+		delete(d.shareTunnels, id)
+	}
+	d.mu.Unlock()
+	for _, st := range list {
+		st.cancel()
+		select {
+		case <-st.done:
+		case <-time.After(2 * time.Second):
+		}
+	}
 }

@@ -33,6 +33,9 @@ func TestExplorerAndShareProxyRespectsAuthAndLoopback(t *testing.T) {
 		case "/qr":
 			w.Header().Set("Content-Type", "image/svg+xml")
 			_, _ = w.Write([]byte("<svg></svg>"))
+		case "/explorer/ebook/cbz/page":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write([]byte("PNGDATA"))
 		default:
 			http.NotFound(w, r)
 		}
@@ -90,5 +93,19 @@ func TestExplorerAndShareProxyRespectsAuthAndLoopback(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<svg>") {
 		t.Fatalf("/qr-image falló: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 5. /explorer-cbz-page exige token UI y reenvía la imagen de página.
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "http://127.0.0.1/explorer-cbz-page?root=/tmp&path=c.cbz&page=0", nil)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("/explorer-cbz-page sin token debía dar 401, obtuve %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "http://127.0.0.1/explorer-cbz-page?root=/tmp&path=c.cbz&page=0&t="+srv.Token(), nil)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.String() != "PNGDATA" {
+		t.Fatalf("/explorer-cbz-page falló: code=%d body=%s", rec.Code, rec.Body.String())
 	}
 }

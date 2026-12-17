@@ -256,6 +256,58 @@
       return apiFetch('/api/share/close-all', { method: 'POST', body: {} });
     },
 
+    shareTunnelStart(roomId, mode, confirmFlag) {
+      return apiFetch('/api/share/tunnel/start', { method: 'POST', body: { roomId, mode: mode || 'quick', confirm: !!confirmFlag } });
+    },
+
+    shareTunnelStop(roomId) {
+      return apiFetch('/api/share/tunnel/stop', { method: 'POST', body: { roomId } });
+    },
+
+    pdfInspect(root, relPath) {
+      return apiFetch('/api/explorer/pdf/inspect?' + qs({ root, path: relPath }));
+    },
+
+    pdfRotate(root, relPath, degrees, pages, destPath) {
+      return apiFetch('/api/explorer/pdf/rotate', { method: 'POST', body: { root, relPath, degrees, pages: pages || [], destPath: destPath || '' } });
+    },
+
+    pdfSplit(root, relPath, pages, destPath) {
+      return apiFetch('/api/explorer/pdf/split', { method: 'POST', body: { root, relPath, pages, destPath: destPath || '' } });
+    },
+
+    pdfMerge(root, paths, destPath) {
+      return apiFetch('/api/explorer/pdf/merge', { method: 'POST', body: { root, paths, destPath: destPath || '' } });
+    },
+
+    audioMeta(root, relPath) {
+      return apiFetch('/api/explorer/audio/meta?' + qs({ root, path: relPath }));
+    },
+
+    readEPUB(root, relPath) {
+      return apiFetch('/api/explorer/ebook/epub?' + qs({ root, path: relPath }));
+    },
+
+    listCBZ(root, relPath) {
+      return apiFetch('/api/explorer/ebook/cbz?' + qs({ root, path: relPath }));
+    },
+
+    cbzPageURL(root, relPath, pageIdx) {
+      return '/explorer-cbz-page?' + qs({ root, path: relPath, page: pageIdx, t: getUIToken() });
+    },
+
+    builderList(root) {
+      return apiFetch('/api/explorer/builder/list?' + qs({ root }));
+    },
+
+    builderSave(root, template, exportRelPath) {
+      return apiFetch('/api/explorer/builder/save', { method: 'POST', body: { root, template, exportRelPath: exportRelPath || '' } });
+    },
+
+    builderExportHTML(root, template, destRelHtml) {
+      return apiFetch('/api/explorer/builder/export-html', { method: 'POST', body: { root, template, destRelHtml: destRelHtml || '' } });
+    },
+
     qrURL(text, format) {
       return '/qr-image?' + qs({ text, format: format || 'svg', t: getUIToken() });
     }

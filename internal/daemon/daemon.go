@@ -50,13 +50,14 @@ type Daemon struct {
 	pid      int
 	http     *http.Server
 
-	mu       sync.Mutex
-	st       *state.File
-	sites    map[string]*site
-	previews map[string]*previewInstance
-	shares   *share.Manager
-	secrets  *secrets.Store
-	logs     *logStore
+	mu           sync.Mutex
+	st           *state.File
+	sites        map[string]*site
+	previews     map[string]*previewInstance
+	shares       *share.Manager
+	shareTunnels map[string]*shareTunnel
+	secrets      *secrets.Store
+	logs         *logStore
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -125,15 +126,16 @@ func New(opts Options) (*Daemon, error) {
 		secStore = secrets.OpenForStateDir(stateDir)
 	}
 	d := &Daemon{
-		opts:     opts,
-		stateDir: stateDir,
-		token:    hex.EncodeToString(buf),
-		pid:      os.Getpid(),
-		sites:    make(map[string]*site),
-		previews: make(map[string]*previewInstance),
-		shares:   share.NewManager(),
-		secrets:  secStore,
-		logs:     newLogStore(filepath.Join(stateDir, "logs"), 500),
+		opts:         opts,
+		stateDir:     stateDir,
+		token:        hex.EncodeToString(buf),
+		pid:          os.Getpid(),
+		sites:        make(map[string]*site),
+		previews:     make(map[string]*previewInstance),
+		shares:       share.NewManager(),
+		shareTunnels: make(map[string]*shareTunnel),
+		secrets:      secStore,
+		logs:         newLogStore(filepath.Join(stateDir, "logs"), 500),
 	}
 	d.opts.SupervisorCfg = cfg
 	return d, nil
@@ -518,6 +520,7 @@ func (d *Daemon) stopAll() {
 		d.stopRuntime(name)
 	}
 	d.stopAllPreviews()
+	d.stopAllShareTunnels()
 	if d.shares != nil {
 		d.shares.CloseAll()
 	}

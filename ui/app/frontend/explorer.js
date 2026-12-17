@@ -576,6 +576,15 @@
           await syncActiveRoomPresenter(st.dir, st.activeFile ? st.activeFile.relPath : '', '');
           toast('Presentador sincronizado en sala ' + rm.id);
         };
+        const bTun = document.createElement('button');
+        bTun.type = 'button'; bTun.className = 'pill-btn silver sm'; bTun.textContent = 'Exponer con túnel';
+        bTun.onclick = async () => {
+          if (!confirm('¿Confirmás abrir un túnel temporal hacia internet para la sala ' + rm.id + ' (puerto 127.0.0.1:' + rm.guestPort + ')?')) return;
+          try {
+            const out = await adapter().shareTunnelStart(rm.id, 'quick', true);
+            toast(out.publicUrl ? ('Túnel activo: ' + out.publicUrl) : ('Túnel iniciado' + (out.error ? ': ' + out.error : '')));
+          } catch (err) { toast(err.message); }
+        };
         const bClose = document.createElement('button');
         bClose.type = 'button'; bClose.className = 'pill-btn silver sm'; bClose.textContent = 'Cerrar sala';
         bClose.onclick = async () => {
@@ -584,7 +593,7 @@
           await refreshRooms(container);
           toast('Sala cerrada.');
         };
-        head.append(info, bSync, bClose);
+        head.append(info, bSync, bTun, bClose);
         card.appendChild(head);
 
         (rm.guests || []).forEach((g) => {
@@ -649,6 +658,20 @@
     if (audio) {
       audio.src = adapter().fileURL(st.root, tr.relPath, false);
       audio.play().catch(() => {});
+    }
+    const cov = $('fg-music-cover');
+    if (cov) { cov.src = ''; cov.classList.add('hidden'); }
+    if (adapter().audioMeta) {
+      adapter().audioMeta(st.root, tr.relPath).then((m) => {
+        if (!m) return;
+        if (lbl && (m.title || m.artist)) {
+          lbl.textContent = [m.title || tr.name, m.artist, m.album].filter(Boolean).join(' — ');
+        }
+        if (cov && m.coverDataUri) {
+          cov.src = m.coverDataUri;
+          cov.classList.remove('hidden');
+        }
+      }).catch(() => {});
     }
   }
 
@@ -827,6 +850,108 @@
     host.appendChild(card);
   }
 
+  // Constructor modular de plantillas propias (H10-04)
+  async function renderModularBuilder() {
+    const host = $('ex-mode-panel');
+    host.textContent = '';
+    const card = document.createElement('div');
+    card.className = 'ex-mode-card';
+    const h = document.createElement('h3');
+    h.textContent = 'Constructor modular de plantillas (H10-04)';
+    const note = document.createElement('p');
+    note.className = 'muted-note';
+    note.textContent = 'Combiná módulos para armar tu propia plantilla reutilizable (.fg-template.json) o exportar una página HTML sin CDN.';
+
+    const nameInp = document.createElement('input');
+    nameInp.className = 'aero-input sm'; nameInp.placeholder = 'Nombre de tu plantilla (ej. Mi Portal)'; nameInp.value = 'Mi plantilla';
+    const descInp = document.createElement('input');
+    descInp.className = 'aero-input sm'; descInp.placeholder = 'Descripción breve (opcional)';
+    const themeSel = document.createElement('select');
+    themeSel.className = 'aero-select sm';
+    [['aero', 'Tema Aero'], ['mint', 'Tema Menta'], ['night', 'Tema Noche']].forEach(([v, l]) => {
+      const o = document.createElement('option'); o.value = v; o.textContent = l; themeSel.appendChild(o);
+    });
+
+    const modsWrap = document.createElement('div');
+    modsWrap.className = 'v-toolbar';
+    const modDefs = [
+      ['files', 'Archivos', true],
+      ['gallery', 'Galería', true],
+      ['pdf', 'PDF', true],
+      ['audio', 'Música', false],
+      ['video', 'Video', false],
+      ['markdown', 'Notas', false],
+      ['data', 'CSV / JSON', false],
+      ['board', 'Pizarra', false]
+    ];
+    const checks = modDefs.map(([id, lbl, def]) => {
+      const c = makeCheck(lbl, def);
+      c.id = id;
+      modsWrap.appendChild(c.label);
+      return c;
+    });
+
+    const bSave = document.createElement('button');
+    bSave.type = 'button'; bSave.className = 'pill-btn blue sm'; bSave.textContent = 'Guardar plantilla (.fg-template.json)';
+    const bExport = document.createElement('button');
+    bExport.type = 'button'; bExport.className = 'pill-btn green sm'; bExport.textContent = 'Exportar página HTML';
+    const savedList = document.createElement('div');
+
+    function buildPayload() {
+      return {
+        name: nameInp.value.trim() || 'Mi plantilla',
+        description: descInp.value.trim(),
+        theme: themeSel.value,
+        layout: 'stacked',
+        modules: checks.filter((c) => c.input.checked).map((c) => c.id)
+      };
+    }
+
+    async function loadSaved() {
+      if (!st.root || !adapter().builderList) return;
+      const res = await adapter().builderList(st.root);
+      savedList.textContent = '';
+      (res.templates || []).forEach((t) => {
+        const row = document.createElement('div');
+        row.className = 'v-hist-row';
+        row.textContent = '🧩 ' + t.name + ' [' + (t.modules || []).join(', ') + '] · ' + t.theme;
+        savedList.appendChild(row);
+      });
+    }
+
+    bSave.onclick = async () => {
+      if (!st.root) { toast('Abrí una carpeta primero.'); return; }
+      try {
+        const tpl = buildPayload();
+        const fileSlug = tpl.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'plantilla';
+        const out = await adapter().builderSave(st.root, tpl, fileSlug + '.fg-template.json');
+        toast('Plantilla guardada y exportada en ' + out.exportedPath);
+        await loadSaved();
+        await loadCurrentDir(false);
+      } catch (e) { toast(e.message); }
+    };
+    bExport.onclick = async () => {
+      if (!st.root) { toast('Abrí una carpeta primero.'); return; }
+      try {
+        const tpl = buildPayload();
+        const out = await adapter().builderExportHTML(st.root, tpl, 'pagina-modular.html');
+        toast('Página HTML sin CDN exportada en ' + out.entry.relPath);
+        await loadCurrentDir(false);
+      } catch (e) { toast(e.message); }
+    };
+
+    const rowInputs = document.createElement('div');
+    rowInputs.className = 'v-toolbar';
+    rowInputs.append(nameInp, descInp, themeSel);
+    const rowBtns = document.createElement('div');
+    rowBtns.className = 'v-toolbar';
+    rowBtns.append(bSave, bExport);
+
+    card.append(h, note, rowInputs, modsWrap, rowBtns, savedList);
+    host.appendChild(card);
+    await loadSaved();
+  }
+
   function renderCurrentMode() {
     if (st.slideTimer) { clearInterval(st.slideTimer); st.slideTimer = null; }
     const panel = $('ex-mode-panel');
@@ -842,10 +967,11 @@
     panel.classList.remove('hidden');
     if (st.mode === 'share') { renderSharePanel(); return; }
     if (st.mode === 'board') { renderWhiteboard(); return; }
+    if (st.mode === 'builder') { renderModularBuilder(); return; }
     if (!st.root) { panel.textContent = 'Abrí una carpeta para usar este modo.'; return; }
     if (st.mode === 'music') renderMusicMode();
     else if (st.mode === 'photos') renderPhotosMode();
-    else if (st.mode === 'reader') renderCategoryShelf(['pdf', 'markdown', 'text'], 'Modo Lectura');
+    else if (st.mode === 'reader') renderCategoryShelf(['ebook', 'pdf', 'markdown', 'text'], 'Modo Lectura (EPUB, CBZ, PDF, Markdown)');
     else if (st.mode === 'video') renderCategoryShelf(['video'], 'Modo Video');
   }
 

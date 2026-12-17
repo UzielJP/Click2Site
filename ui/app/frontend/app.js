@@ -1739,6 +1739,7 @@
           (online
             ? '<button class="pill-btn silver sm act-open" type="button"' + (s.publicUrl ? '' : ' disabled') + '>Abrir</button>' +
               '<button class="pill-btn silver sm act-copy" type="button"' + (s.publicUrl ? '' : ' disabled') + '>Copiar</button>' +
+              '<button class="pill-btn silver sm act-qr" type="button"' + (s.publicUrl ? '' : ' disabled') + '>QR</button>' +
               (s.folder ? '<button class="pill-btn silver sm act-customize" type="button">Personalizar</button>' : '') +
               (s.folder && !isExtProv ? '<button class="' + updCls + '" type="button">' + updLabel + '</button>' : '') +
               '<button class="pill-btn silver sm act-rollback" type="button">Versiones</button>' +
@@ -1755,6 +1756,18 @@
       if (openBtn) openBtn.onclick = () => s.publicUrl && api('POST', '/api/open-url', { url: s.publicUrl }, 10000);
       const copyBtn = row.querySelector('.act-copy');
       if (copyBtn) copyBtn.onclick = () => s.publicUrl && navigator.clipboard.writeText(s.publicUrl).then(() => showToast(t('common.copied')));
+      const qrBtn = row.querySelector('.act-qr');
+      if (qrBtn) {
+        qrBtn.onclick = () => {
+          if (!s.publicUrl || !window.FischglasAdapter) return;
+          openModal({
+            title: 'Código QR · ' + s.name,
+            bodyHtml: '<div style="text-align:center"><img src="' + esc(window.FischglasAdapter.qrURL(s.publicUrl, 'svg')) + '" alt="QR" style="width:200px;height:200px;border-radius:10px;border:1px solid #cde2f3;background:#fff"><p style="word-break:break-all;font-size:13px">' + esc(s.publicUrl) + '</p><a class="pill-btn blue sm" href="' + esc(window.FischglasAdapter.qrURL(s.publicUrl, 'png')) + '" download="' + esc(s.name) + '-qr.png">Descargar QR PNG</a></div>',
+            confirmText: 'Cerrar',
+            hideCancel: true
+          });
+        };
+      }
       const custBtn = row.querySelector('.act-customize');
       if (custBtn && window.C2SEditor) {
         custBtn.onclick = async () => {

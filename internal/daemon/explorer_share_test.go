@@ -83,11 +83,38 @@ func TestDaemonExplorerAndShareEndToEnd(t *testing.T) {
 		t.Fatalf("/qr status=%d raw=%s", status, string(qrRaw))
 	}
 
-	// 6. Cerrar todas las salas (PEC-810).
+	// 5b. Túnel opcional de sala: bloquea sin confirm:true y funciona con confirm:true (mock tunnel).
+	status, _ = doAPI(t, d, http.MethodPost, "/share/tunnel/start", map[string]any{
+		"roomId": shareRes.Summary.ID,
+		"mode":   "quick",
+	}, nil)
+	if status != http.StatusBadRequest {
+		t.Fatalf("/share/tunnel/start sin confirm:true debía dar 400, obtuve %d", status)
+	}
+	var tunRes struct {
+		PublicURL string `json:"publicUrl"`
+	}
+	status, raw = doAPI(t, d, http.MethodPost, "/share/tunnel/start", map[string]any{
+		"roomId":  shareRes.Summary.ID,
+		"mode":    "quick",
+		"confirm": true,
+	}, &tunRes)
+	if status != http.StatusOK || tunRes.PublicURL != "http://public.test" {
+		t.Fatalf("/share/tunnel/start con confirm falló: status=%d raw=%s", status, string(raw))
+	}
+
+	// 6. Cerrar todas las salas (PEC-810) también cierra sus túneles.
 	var closeAll map[string]any
 	status, _ = doAPI(t, d, http.MethodPost, "/share/close-all", map[string]any{}, &closeAll)
 	if status != http.StatusOK {
 		t.Fatalf("/share/close-all status=%d", status)
+	}
+	var tunStatus struct {
+		Active bool `json:"active"`
+	}
+	status, _ = doAPI(t, d, http.MethodGet, "/share/tunnel/status?roomId="+url.QueryEscape(shareRes.Summary.ID), nil, &tunStatus)
+	if status != http.StatusOK || tunStatus.Active {
+		t.Fatalf("túnel de sala debía cerrarse con close-all: status=%d active=%v", status, tunStatus.Active)
 	}
 	var listRooms struct {
 		Rooms []json.RawMessage `json:"rooms"`

@@ -44,9 +44,12 @@ type ArchiveListing struct {
 	APKSummary  *APKInfo      `json:"apkSummary,omitempty"`
 }
 
-// APKInfo resume el contenido visible de un archivo .apk (H7-06).
+// APKInfo resume el contenido visible y permisos AXML de un archivo .apk (H7-06).
 type APKInfo struct {
 	HasManifest  bool     `json:"hasManifest"`
+	PackageName  string   `json:"packageName,omitempty"`
+	VersionName  string   `json:"versionName,omitempty"`
+	Permissions  []string `json:"permissions,omitempty"`
 	HasDex       bool     `json:"hasDex"`
 	DexCount     int      `json:"dexCount"`
 	NativeABIs   []string `json:"nativeAbis,omitempty"`
@@ -135,6 +138,14 @@ func listZipFile(abs, cleanRel, format string) (ArchiveListing, error) {
 			switch {
 			case f.Name == "AndroidManifest.xml":
 				apk.HasManifest = true
+				if raw, rerr := readZipFileBytes(f, 4<<20); rerr == nil {
+					if axml, ok := ParseAndroidBinaryManifest(raw); ok {
+						apk.PackageName = axml.PackageName
+						apk.VersionName = axml.VersionName
+						apk.Permissions = axml.Permissions
+						apk.Note = "Manifiesto binario AXML decodificado con Go stdlib."
+					}
+				}
 			case strings.HasPrefix(f.Name, "classes") && strings.HasSuffix(f.Name, ".dex"):
 				apk.HasDex = true
 				apk.DexCount++

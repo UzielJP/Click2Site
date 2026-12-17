@@ -75,4 +75,25 @@ func (s *Server) registerExplorerAndShareProxy(mux, apiMux *http.ServeMux) {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 		}
 	})
+
+	// /explorer-cbz-page sirve imágenes de páginas de cómic .cbz con token UI.
+	mux.HandleFunc("/explorer-cbz-page", func(w http.ResponseWriter, r *http.Request) {
+		tok := r.Header.Get("X-UI-Token")
+		if tok == "" {
+			tok = r.URL.Query().Get("t")
+		}
+		if subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) != 1 {
+			http.Error(w, "token inválido", http.StatusUnauthorized)
+			return
+		}
+		q := r.URL.Query()
+		q.Del("t")
+		clone := r.Clone(r.Context())
+		u := *r.URL
+		u.RawQuery = q.Encode()
+		clone.URL = &u
+		if err := s.Client.ProxyDaemon(r.Context(), w, clone, "/explorer/ebook/cbz/page"); err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+		}
+	})
 }
