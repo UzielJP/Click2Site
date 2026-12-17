@@ -2116,3 +2116,12 @@ body.editor-open .aero-body {
 [data-fg-theme="night"] .aero-window, [data-fg-theme="night"] .aero-body, [data-fg-theme="night"] .ex-pane, [data-fg-theme="night"] .v-subpanel { background: #162235; color: #e2edf8; border-color: #334e6f; }
 [data-fg-theme="night"] .ex-item:hover { background: #21344f; }
 [data-fg-theme="night"] .v-pre, [data-fg-theme="night"] .v-code-editor { background: #0f1928; color: #e2edf8; border-color: #334e6f; }
+.v-cell-formula { background: #eef6ff; color: #164e63; font-style: italic; }
+.ex-thumb-lazy { width: 40px; height: 40px; object-fit: cover; border-radius: 6px; display: block; }
+@media (max-width: 820px), (pointer: coarse) {
+  .pill-btn, .ex-item, .v-toolbar button, .v-toolbar a, .ex-toolbar button, .ex-toolbar input, .ex-toolbar select {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .ex-split { grid-template-columns: 1fr; }
+}
