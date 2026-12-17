@@ -464,4 +464,12 @@ func TestSyncPreservesEditorCustomizations(t *testing.T) {
 			t.Fatalf("Sync eliminó archivo del editor %s: %v", p, err)
 		}
 	}
+	if !syncRes.HasChanges() {
+		t.Fatal("HasChanges debía ser true tras agregar b.jpg")
+	}
+	createAssets(t, dir, map[string]string{"c.jpg": "JPG-C"})
+	unsynced := DetectUnsyncedSourceFiles(dir, res.OutputDir, 0)
+	if len(unsynced) == 0 {
+		t.Fatalf("DetectUnsyncedSourceFiles esperaba detectar c.jpg")
+	}
 }

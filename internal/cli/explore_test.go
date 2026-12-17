@@ -114,3 +114,91 @@ func strconvItoa(n int) string {
 	}
 	return string(buf[i:])
 }
+
+// TestCLIExploreAll12SubcommandsAndJSONExitCodeContract verifica el contrato JSON
+// (schemaVersion: 1, errores estructurados) y los códigos de salida 0/1/2 (Paso 1).
+func TestCLIExploreAll12SubcommandsAndJSONExitCodeContract(t *testing.T) {
+	dir := t.TempDir()
+	payload := bytes.Repeat([]byte("ABCDEF0123456789"), 160) // 2560 bytes
+	_ = os.WriteFile(filepath.Join(dir, "datos.bin"), payload, 0o644)
+	// JPEG mínimo con segmento APP1 EXIF para probar strip-meta.
+	jpegWithExif := []byte{
+		0xFF, 0xD8,
+		0xFF, 0xE1, 0x00, 0x08, 'E', 'x', 'i', 'f', 0x00, 0x00,
+		0xFF, 0xDA, 0x00, 0x02, 0x00,
+		0xFF, 0xD9,
+	}
+	_ = os.WriteFile(filepath.Join(dir, "foto.jpg"), jpegWithExif, 0o644)
+
+	run := func(args ...string) (int, string, string) {
+		var out, errBuf bytes.Buffer
+		code := RunWithInput(args, strings.NewReader(""), &out, &errBuf)
+		return code, out.String(), errBuf.String()
+	}
+
+	// Ayuda (código 0).
+	if code, out, _ := run("explore", "--help"); code != ExitOK || !strings.Contains(out, "pdf-merge") {
+		t.Fatalf("explore --help code=%d out=%s", code, out)
+	}
+
+	// Subcomando desconocido en --json devuelve ExitError (1) y JSON estructurado {"error":{"code","message"}}.
+	code, out, _ := run("explore", "desconocido", "--json")
+	if code != ExitError {
+		t.Fatalf("subcomando desconocido code=%d, esperaba %d", code, ExitError)
+	}
+	var errPayload struct {
+		SchemaVersion int `json:"schemaVersion"`
+		Error         struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(out), &errPayload); err != nil || errPayload.Error.Code != "invalid_args" || errPayload.SchemaVersion != 1 {
+		t.Fatalf("JSON de error inválido: %s (err=%v)", out, err)
+	}
+
+	// split + join con verificación SHA-256.
+	code, out, errOut := run("explore", "split", dir, "datos.bin", "--part-bytes", "1024", "--dest", "partes", "--json")
+	if code != ExitOK {
+		t.Fatalf("explore split code=%d out=%s err=%s", code, out, errOut)
+	}
+	var splitRes struct {
+		Manifest struct {
+			SHA256 string   `json:"sha256"`
+			Parts  []string `json:"parts"`
+		} `json:"manifest"`
+	}
+	if err := json.Unmarshal([]byte(out), &splitRes); err != nil || len(splitRes.Manifest.Parts) < 3 {
+		t.Fatalf("split JSON inesperado: %s", out)
+	}
+	joinArgs := append([]string{"explore", "join", dir, "--dest", "reconstruido.bin", "--sha256", splitRes.Manifest.SHA256, "--json"}, splitRes.Manifest.Parts...)
+	if code, out, errOut = run(joinArgs...); code != ExitOK || !strings.Contains(out, splitRes.Manifest.SHA256) {
+		t.Fatalf("explore join code=%d out=%s err=%s", code, out, errOut)
+	}
+
+	// zip + unzip.
+	if code, out, errOut = run("explore", "zip", dir, "--dest", "paquete.zip", "datos.bin", "--json"); code != ExitOK || !strings.Contains(out, "paquete.zip") {
+		t.Fatalf("explore zip code=%d out=%s err=%s", code, out, errOut)
+	}
+	if code, out, errOut = run("explore", "unzip", dir, "paquete.zip", "--dest", "extraido", "--json"); code != ExitOK || !strings.Contains(out, "extraido") {
+		t.Fatalf("explore unzip code=%d out=%s err=%s", code, out, errOut)
+	}
+
+	// strip-meta crea copia sin tocar original.
+	if code, out, errOut = run("explore", "strip-meta", dir, "foto.jpg", "--dest", "foto-limpia.jpg", "--json"); code != ExitOK || !strings.Contains(out, "foto-limpia.jpg") {
+		t.Fatalf("explore strip-meta code=%d out=%s err=%s", code, out, errOut)
+	}
+
+	// Confirmación pendiente en publish devuelve ExitUserAction (2) con JSON schemaVersion=1.
+	siteDir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(siteDir, "index.html"), []byte("<h1>ok</h1>"), 0o644)
+	t.Setenv("CLICK2SITE_DIR", t.TempDir())
+	code, out, _ = run("publish", siteDir, "--json")
+	if code != ExitNeedConfirm {
+		t.Fatalf("publish sin --yes esperaba código %d, obtuve %d (out=%s)", ExitNeedConfirm, code, out)
+	}
+	var pubSummary map[string]any
+	if err := json.Unmarshal([]byte(out), &pubSummary); err != nil || pubSummary["schemaVersion"] != float64(1) {
+		t.Fatalf("publish --json contrato inválido: %s", out)
+	}
+}

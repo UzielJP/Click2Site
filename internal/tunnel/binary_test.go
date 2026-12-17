@@ -116,3 +116,22 @@ func TestChecksumFromBody(t *testing.T) {
 		t.Fatalf("asset inexistente: got %q, esperaba vacío", got)
 	}
 }
+
+func TestTunnelModesAndTgzExtraction(t *testing.T) {
+	if (&Quick{}).Mode() != "quick" || (&Named{}).Mode() != "named" || (&SSH{}).Mode() != "ssh" {
+		t.Fatal("modos de túnel inesperados")
+	}
+	tgz := PackageFakeAsset("cloudflared-darwin-arm64.tgz", []byte("fake-cf-binary"))
+	tgzPath := filepath.Join(t.TempDir(), "cf.tgz")
+	if err := os.WriteFile(tgzPath, tgz, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), "cloudflared")
+	if err := extractCloudflaredTgz(tgzPath, dst); err != nil {
+		t.Fatalf("extractCloudflaredTgz: %v", err)
+	}
+	got, err := os.ReadFile(dst)
+	if err != nil || string(got) != "fake-cf-binary" {
+		t.Fatalf("binario extraído = %q err=%v", string(got), err)
+	}
+}

@@ -296,3 +296,59 @@ func TestActivateRejectsInvalidIDAndTampering(t *testing.T) {
 		t.Fatal("esperaba error de integridad al alterar pending/")
 	}
 }
+
+func TestListReleasesActivateExistingStagePreviewAndScanFilePath(t *testing.T) {
+	st := newStore(t)
+	src := t.TempDir()
+	_ = os.WriteFile(filepath.Join(src, "index.html"), []byte("<h1>v1</h1>"), 0o644)
+	_ = os.WriteFile(filepath.Join(src, "foto.png"), []byte("png"), 0o644)
+	_ = os.WriteFile(filepath.Join(src, "app.js"), []byte("console.log(1)"), 0o644)
+	_ = os.WriteFile(filepath.Join(src, "doc.pdf"), []byte("%PDF-1.4"), 0o644)
+	_ = os.WriteFile(filepath.Join(src, "audio.mp3"), []byte("ID3"), 0o644)
+
+	if _, err := st.Publish(src, Options{}); err != nil {
+		t.Fatalf("Publish v1: %v", err)
+	}
+	_ = os.WriteFile(filepath.Join(src, "index.html"), []byte("<h1>v2</h1>"), 0o644)
+	if _, err := st.Publish(src, Options{}); err != nil {
+		t.Fatalf("Publish v2: %v", err)
+	}
+
+	list, err := st.ListReleases()
+	if err != nil || len(list) != 2 {
+		t.Fatalf("ListReleases: %+v err=%v", list, err)
+	}
+	var prevID string
+	for _, r := range list {
+		if !r.Active {
+			prevID = r.ID
+		}
+	}
+	if prevID == "" {
+		t.Fatal("no se encontró release anterior inactiva")
+	}
+	if _, err := st.ActivateExisting(prevID); err != nil {
+		t.Fatalf("ActivateExisting(%q): %v", prevID, err)
+	}
+	if _, err := st.ActivateExisting("../bad"); err == nil {
+		t.Fatal("ActivateExisting debía rechazar ID inválido")
+	}
+
+	previewDir := filepath.Join(t.TempDir(), "preview")
+	prevSum, err := StagePreview(src, previewDir, Options{})
+	if err != nil || prevSum.Files == 0 {
+		t.Fatalf("StagePreview: %+v err=%v", prevSum, err)
+	}
+
+	secretFile := filepath.Join(t.TempDir(), "cfg.env")
+	fakeStripe := "sk" + "_live_" + strings.Repeat("0", 24)
+	fakeJWT := "eyJhbGciOiJIUzI1NiJ9." + "abcdef123456." + "sig1234567890"
+	_ = os.WriteFile(secretFile, []byte("STRIPE_KEY="+fakeStripe+"\nAuthorization: Bearer "+fakeJWT+"\n"), 0o644)
+	findings, _, err := ScanFilePath(secretFile, "cfg.env")
+	if err != nil || len(findings) == 0 {
+		t.Fatalf("ScanFilePath: findings=%+v err=%v", findings, err)
+	}
+	if msg := (&SecretsError{Findings: findings}).Error(); !strings.Contains(msg, "secreto") {
+		t.Fatalf("SecretsError.Error() inesperado: %q", msg)
+	}
+}

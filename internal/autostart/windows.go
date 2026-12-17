@@ -16,6 +16,10 @@ const (
 
 type windowsManager struct{}
 
+var runRegCmd = func(args ...string) ([]byte, error) {
+	return exec.Command("reg", args...).CombinedOutput()
+}
+
 func newManager() Manager { return windowsManager{} }
 
 // Install registra el inicio automático del demonio en el registro del usuario
@@ -23,24 +27,24 @@ func newManager() Manager { return windowsManager{} }
 // verificados con `reg add /?` localmente.
 func (windowsManager) Install(exePath string) error {
 	val := fmt.Sprintf(`"%s" daemon`, exePath)
-	out, err := exec.Command("reg",
+	out, err := runRegCmd(
 		"add", runKey,
 		"/v", taskName,
 		"/t", "REG_SZ",
 		"/d", val,
 		"/f",
-	).CombinedOutput()
+	)
 	if err != nil {
 		return fmt.Errorf("reg add: %v (%s)", err, strings.TrimSpace(string(out)))
 	}
 	// Quitar el registro heredado de prompt2site si existía para no duplicar arranque.
-	_ = exec.Command("reg", "delete", runKey, "/v", legacyTaskName, "/f").Run()
+	_, _ = runRegCmd("delete", runKey, "/v", legacyTaskName, "/f")
 	return nil
 }
 
 func (windowsManager) Remove() error {
-	_ = exec.Command("reg", "delete", runKey, "/v", legacyTaskName, "/f").Run()
-	out, err := exec.Command("reg", "delete", runKey, "/v", taskName, "/f").CombinedOutput()
+	_, _ = runRegCmd("delete", runKey, "/v", legacyTaskName, "/f")
+	out, err := runRegCmd("delete", runKey, "/v", taskName, "/f")
 	if err != nil {
 		// Si no existía la clave, no es un error fatal.
 		if status, _ := (windowsManager{}).Status(); !status {
@@ -52,9 +56,9 @@ func (windowsManager) Remove() error {
 }
 
 func (windowsManager) Status() (bool, error) {
-	if exec.Command("reg", "query", runKey, "/v", taskName).Run() == nil {
+	if _, err := runRegCmd("query", runKey, "/v", taskName); err == nil {
 		return true, nil
 	}
-	err := exec.Command("reg", "query", runKey, "/v", legacyTaskName).Run()
+	_, err := runRegCmd("query", runKey, "/v", legacyTaskName)
 	return err == nil, nil
 }
