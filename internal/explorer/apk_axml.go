@@ -42,7 +42,9 @@ func ParseAndroidBinaryManifest(data []byte) (AXMLManifestInfo, bool) {
 	permSet := map[string]bool{}
 
 	pos := rootHdrSize
-	for pos+8 <= len(data) {
+	const maxAXMLChunks = 100000
+	const maxAXMLAttrs = 10000
+	for chunks := 0; pos+8 <= len(data) && chunks < maxAXMLChunks; chunks++ {
 		chunkType := binary.LittleEndian.Uint16(data[pos : pos+2])
 		hdrSize := int(binary.LittleEndian.Uint16(data[pos+2 : pos+4]))
 		chunkSize := int(binary.LittleEndian.Uint32(data[pos+4 : pos+8]))
@@ -65,6 +67,9 @@ func ParseAndroidBinaryManifest(data []byte) (AXMLManifestInfo, bool) {
 				// Los atributos arrancan en hdrSize + attrStart (estándar: 16 + 20 = 36).
 				base := hdrSize + attrStart
 				if attrSize >= 20 && base >= 0 {
+					if attrCount > maxAXMLAttrs {
+						attrCount = maxAXMLAttrs
+					}
 					for i := 0; i < attrCount; i++ {
 						off := base + i*attrSize
 						if off+20 > len(chunk) {
