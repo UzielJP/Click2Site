@@ -17,15 +17,16 @@ import (
 
 // Options configura una instalación visual ejecutada por el asistente de 5 pasos.
 type Options struct {
-	TargetDir          string `json:"targetDir"`
-	DesktopShortcut    bool   `json:"desktopShortcut"`
-	StartMenu          bool   `json:"startMenu"`
-	DownloadTunnelTool bool   `json:"downloadTunnelTool"` // doctor --fix (recomendado, marcado por defecto)
-	EnableAutostart    bool   `json:"enableAutostart"`    // autostart on (apagado por defecto)
-	InstallAISkills    bool   `json:"installAiSkills"`    // install-skill (apagado por defecto)
-	AddToPath          bool   `json:"addToPath"`
-	SkipOSRegister     bool   `json:"skipOsRegister"` // usado en tests aislados
-	Version            string `json:"version"`
+	TargetDir          string   `json:"targetDir"`
+	DesktopShortcut    bool     `json:"desktopShortcut"`
+	StartMenu          bool     `json:"startMenu"`
+	DownloadTunnelTool bool     `json:"downloadTunnelTool"` // doctor --fix (recomendado, marcado por defecto)
+	EnableAutostart    bool     `json:"enableAutostart"`    // autostart on (apagado por defecto)
+	InstallAISkills    bool     `json:"installAiSkills"`    // install-skill (apagado por defecto)
+	OpenWithGroups     []string `json:"openWithGroups"`     // grupos elegidos para "Abrir con" (vacío por defecto)
+	AddToPath          bool     `json:"addToPath"`
+	SkipOSRegister     bool     `json:"skipOsRegister"` // usado en tests aislados
+	Version            string   `json:"version"`
 }
 
 // ProgressEvent informa el avance real paso a paso a la ventana del instalador.
@@ -157,6 +158,14 @@ func RunInstall(payloadTarGz []byte, opts Options, emit func(ProgressEvent)) err
 		}
 		if err := RegisterUninstall(target, opts.Version, sizeKB); err != nil {
 			return fmt.Errorf("registrando desinstalador: %w", err)
+		}
+		if len(opts.OpenWithGroups) > 0 {
+			emit(ProgressEvent{Step: "openwith", Percent: 66, Message: "Registrando opciones de «Abrir con Fischglas» (HKCU)", Status: "running"})
+			if err := RegisterOpenWith(target, opts.OpenWithGroups); err != nil {
+				emit(ProgressEvent{Step: "openwith", Percent: 68, Message: "«Abrir con» omitido (podés configurarlo luego en Windows)", Status: "warn"})
+			} else {
+				emit(ProgressEvent{Step: "openwith", Percent: 68, Message: "Opciones de «Abrir con Fischglas» registradas (sin cambiar tus predeterminados)", Status: "ok"})
+			}
 		}
 		emit(ProgressEvent{Step: "shortcuts", Percent: 62, Message: "Creando el acceso directo", Status: "ok"})
 

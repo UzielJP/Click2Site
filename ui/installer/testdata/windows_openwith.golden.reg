@@ -1,0 +1,25 @@
+Windows Registry Editor Version 5.00
+
+[HKEY_CURRENT_USER\Software\Classes\.cbz\OpenWithProgids]
+"Fischglas.File"=""
+
+[HKEY_CURRENT_USER\Software\Classes\.epub\OpenWithProgids]
+"Fischglas.File"=""
+
+[HKEY_CURRENT_USER\Software\Classes\Fischglas.File]
+@="Archivo abierto con Fischglas"
+
+[HKEY_CURRENT_USER\Software\Classes\Fischglas.File\shell\open\command]
+@="\"C:\\Users\\Demo\\AppData\\Local\\Click2Site\\click2site-ui.exe\" \"%1\""
+
+[HKEY_CURRENT_USER\Software\Fischglas\Capabilities]
+"ApplicationDescription"="Explorador y visor universal de archivos local (sin anuncios ni IA)"
+"ApplicationName"="Fischglas"
+
+[HKEY_CURRENT_USER\Software\Fischglas\Capabilities\FileAssociations]
+".cbz"="Fischglas.File"
+".epub"="Fischglas.File"
+
+[HKEY_CURRENT_USER\Software\RegisteredApplications]
+"Fischglas"="Software\\Fischglas\\Capabilities"
+

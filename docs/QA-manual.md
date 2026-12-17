@@ -75,12 +75,19 @@ Probar abrir al menos un archivo real de cada grupo:
 
 ---
 
-## 4. QA Manual — "Abrir con Fischglas" (completar al cerrar Paso 4B)
+## 4. QA Manual — "Abrir con Fischglas" (Paso 4B)
 
-- [ ] **Windows:** instalar marcando solo 1 grupo (p. ej. Imágenes, con todos en *No* por defecto); clic derecho en `.png` → *Abrir con* → aparece Fischglas sin haberse vuelto predeterminado; abrir con doble clic/menú abre el visor directo en modo solo lectura; al desinstalar, verificar con `reg query HKCU\Software\Classes` que no quedan claves huérfanas y que `UserChoice` no fue tocada.
-- [ ] **Linux:** instalar `.desktop`, verificar que aparece en "Abrir con" del gestor de archivos sin cambiar la app predeterminada del usuario.
-- [ ] **macOS:** clic derecho → *Abrir con* muestra la app como opción secundaria (`Alternate`).
-- [ ] **Instancia única PC:** con la app abierta, ejecutar `click2site-ui "ruta con espacios/foto.png"`: reutiliza la ventana existente sin abrir una segunda instancia y restringe el acceso a la carpeta contenedora.
+- [ ] **Windows (instalador `HKCU` + desinstalador):**
+  - [ ] En el Paso 3 del instalador, desplegar *Opción «Abrir con Fischglas»* y confirmar que **todos los grupos vienen desactivados por defecto (No)**.
+  - [ ] Marcar solo 1 grupo (p. ej. *Imágenes*), instalar sin privilegios de administrador y comprobar en el Paso 5 que el botón **Abrir Configuración › Aplicaciones predeterminadas** abre `ms-settings:defaultapps`.
+  - [ ] Clic derecho en un `.png` → *Abrir con* → aparece Fischglas sin haberse vuelto predeterminado.
+  - [ ] Al abrirlo, se carga directo en el visor en **modo solo lectura** con aviso y botón explícito *Habilitar edición…*; intentar escapar de la carpeta contenedora es rechazado (`403`).
+  - [ ] Abrir un `.exe` con *Abrir con* → muestra solo metadatos (`FG-104`) y jamás lo ejecuta.
+  - [ ] Ejecutar `click2site-uninstall.exe` y verificar con `reg query HKCU\Software\Classes\Fischglas.File` y `reg query HKCU\Software\RegisteredApplications` que **no queda ninguna clave huérfana** y que `UserChoice` no fue modificada.
+- [ ] **Linux:** instalar `.desktop`, comprobar `Exec="…" %F` y `MimeType=` de los 21 visores, y verificar que aparece en "Abrir con" del gestor de archivos sin cambiar la app predeterminada del usuario.
+- [ ] **macOS:** clic derecho → *Abrir con* muestra la app como opción secundaria (`LSHandlerRank=Alternate`) y soporta documentos en sitio (`LSSupportsOpeningDocumentsInPlace`).
+- [ ] **Instancia única PC:** con la app abierta, ejecutar `click2site-ui "ruta con espacios/foto.png"`: reutiliza la ventana existente mediante `127.0.0.1` + token sin abrir una segunda instancia.
+- [ ] **Android (`content://`):** abrir un `.png`, un `.pdf` y un archivo desconocido desde *Archivos* / *WhatsApp* eligiendo Fischglas; verificar que no solicita `MANAGE_EXTERNAL_STORAGE`, solicita permiso persistente cuando el proveedor lo ofrece y no expone el resto del almacenamiento.
 
 ---
 

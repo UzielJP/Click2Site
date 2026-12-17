@@ -1,0 +1,61 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+test('AndroidManifest.intents.xml cubre los 21 visores sin duplicados ni MANAGE_EXTERNAL_STORAGE', () => {
+  const xml = fs.readFileSync(path.join(__dirname, 'AndroidManifest.intents.xml'), 'utf8');
+  const stripped = xml.replace(/<!--[\s\S]*?-->/g, '');
+
+  assert.match(stripped, /<manifest\b/);
+  assert.match(stripped, /<\/manifest>/);
+  assert.ok(!stripped.includes('MANAGE_EXTERNAL_STORAGE'), 'Abrir con content:// no debe pedir MANAGE_EXTERNAL_STORAGE');
+
+  // Validar acción VIEW + categorías DEFAULT y BROWSABLE.
+  assert.match(xml, /android\.intent\.action\.VIEW/);
+  assert.match(xml, /android\.intent\.category\.DEFAULT/);
+  assert.match(xml, /android\.intent\.category\.BROWSABLE/);
+  assert.match(xml, /android\.intent\.action\.SEND"/);
+  assert.match(xml, /android\.intent\.action\.SEND_MULTIPLE"/);
+
+  // Extraer todos los mimeType dentro del filtro ACTION_VIEW y verificar sin duplicados.
+  const viewBlockMatch = xml.match(/<intent-filter>[\s\S]*?action\.VIEW[\s\S]*?<\/intent-filter>/);
+  assert.ok(viewBlockMatch, 'falta intent-filter ACTION_VIEW');
+  const viewBlock = viewBlockMatch[0];
+  const mimes = [];
+  const re = /android:mimeType="([^"]+)"/g;
+  let m;
+  while ((m = re.exec(viewBlock)) !== null) {
+    mimes.push(m[1]);
+  }
+  const unique = new Set(mimes);
+  assert.equal(unique.size, mimes.length, 'hay mimeTypes duplicados en ACTION_VIEW: ' + mimes.join(', '));
+
+  const requiredMimes = [
+    'image/*', 'audio/*', 'video/*', 'text/*',
+    'application/pdf', 'application/json', 'application/octet-stream',
+    'application/zip', 'application/x-tar', 'application/gzip',
+    'application/vnd.android.package-archive',
+    'application/epub+zip', 'application/vnd.comicbook+zip',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    'message/rfc822', 'font/ttf', 'application/gpx+xml'
+  ];
+  for (const req of requiredMimes) {
+    assert.ok(unique.has(req), 'falta mimeType en ACTION_VIEW: ' + req);
+  }
+});
+
+test('iOS Info.plist.additions.xml declara CFBundleDocumentTypes con LSHandlerRank=Alternate', () => {
+  const plist = fs.readFileSync(path.join(__dirname, '../ios/Info.plist.additions.xml'), 'utf8');
+  assert.match(plist, /<key>LSSupportsOpeningDocumentsInPlace<\/key>\s*<true\/>/);
+  assert.match(plist, /<key>CFBundleDocumentTypes<\/key>/);
+  assert.ok(!plist.includes('<string>Owner</string>'), 'iOS Info.plist no puede usar Owner');
+  assert.match(plist, /<string>Alternate<\/string>/);
+  for (const uti of ['public.image', 'com.adobe.pdf', 'org.openxmlformats.spreadsheetml.sheet', 'org.idpf.epub-container', 'public.audio', 'public.movie']) {
+    assert.ok(plist.includes(`<string>${uti}</string>`), 'falta UTI iOS: ' + uti);
+  }
+});

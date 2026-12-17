@@ -1,4 +1,6 @@
-<!-- Fragmento para fusionar en android/app/src/main/AndroidManifest.xml al crear la plataforma Android con Capacitor (H6-02, H6-03, H6-04, H9-03). -->
+<!-- Fragmento para fusionar en android/app/src/main/AndroidManifest.xml (Paso 4B-E, H6-02..H6-04, H9-03).
+     Abre archivos vía content:// con ContentResolver y permiso persistente opcional,
+     SIN requerir MANAGE_EXTERNAL_STORAGE para "Abrir con" ni "Compartir con Fischglas". -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
   <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
@@ -9,16 +11,45 @@
 
   <application>
     <activity android:name=".MainActivity" android:exported="true">
-      <!-- H6-03: Aparecer en "Abrir con" desde WhatsApp, Descargas, etc. -->
+      <!-- Paso 4B-E: ACTION_VIEW cubriendo los 21 visores (opción elegible, sin duplicados) -->
       <intent-filter>
         <action android:name="android.intent.action.VIEW" />
         <category android:name="android.intent.category.DEFAULT" />
         <category android:name="android.intent.category.BROWSABLE" />
-        <data android:scheme="content" android:mimeType="*/*" />
-        <data android:scheme="file" android:mimeType="*/*" />
+        <data android:scheme="content" />
+        <data android:scheme="file" />
+        <!-- Imágenes, audio, video, texto y web aislada -->
+        <data android:mimeType="image/*" />
+        <data android:mimeType="audio/*" />
+        <data android:mimeType="video/*" />
+        <data android:mimeType="text/*" />
+        <!-- PDF, JSON, XML y genérico para extensiones sin MIME específico -->
+        <data android:mimeType="application/pdf" />
+        <data android:mimeType="application/json" />
+        <data android:mimeType="application/xml" />
+        <data android:mimeType="application/octet-stream" />
+        <!-- Comprimidos y APK -->
+        <data android:mimeType="application/zip" />
+        <data android:mimeType="application/x-tar" />
+        <data android:mimeType="application/gzip" />
+        <data android:mimeType="application/vnd.android.package-archive" />
+        <!-- Libros y cómics -->
+        <data android:mimeType="application/epub+zip" />
+        <data android:mimeType="application/vnd.comicbook+zip" />
+        <!-- Oficina OOXML (.xlsx, .docx, .pptx) -->
+        <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+        <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+        <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
+        <!-- Especializados: correos (.eml), contactos/calendario (.vcf/.ics), fuentes y GPX -->
+        <data android:mimeType="message/rfc822" />
+        <data android:mimeType="font/ttf" />
+        <data android:mimeType="font/otf" />
+        <data android:mimeType="font/woff" />
+        <data android:mimeType="font/woff2" />
+        <data android:mimeType="application/gpx+xml" />
       </intent-filter>
 
-      <!-- H6-04: Aparecer en "Compartir" hacia la app -->
+      <!-- H6-04 / Paso 4B-E: "Compartir con Fischglas" (uno o varios archivos) -->
       <intent-filter>
         <action android:name="android.intent.action.SEND" />
         <category android:name="android.intent.category.DEFAULT" />
