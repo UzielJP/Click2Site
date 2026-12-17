@@ -48,6 +48,12 @@ jobs:
         working-directory: ui
         run: go test -count=1 ./...
 
+      - name: Race detector (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          go test -race -count=1 ./...
+          (cd ui && go test -race -count=1 ./...)
+
   vps-ssh-e2e:
     name: VPS SSH deploy + rollback E2E (Linux)
     runs-on: ubuntu-latest

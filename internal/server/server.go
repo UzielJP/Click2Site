@@ -187,6 +187,8 @@ func (s *Server) Handler() http.Handler { return s.handler }
 // Listen abre el socket TCP en Addr de forma síncrona para verificar que el
 // puerto está disponible antes de lanzar Serve en segundo plano.
 func (s *Server) Listen() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.ln != nil {
 		return nil
 	}
@@ -203,13 +205,19 @@ func (s *Server) Serve() error {
 	if err := s.Listen(); err != nil {
 		return err
 	}
-	return s.http.Serve(&limitedListener{Listener: s.ln, sem: make(chan struct{}, s.maxConns)})
+	s.mu.RLock()
+	ln := s.ln
+	s.mu.RUnlock()
+	return s.http.Serve(&limitedListener{Listener: ln, sem: make(chan struct{}, s.maxConns)})
 }
 
 // Addr devuelve la dirección real en la que escucha (útil con puerto 0).
 func (s *Server) Addr() string {
-	if s.ln != nil {
-		return s.ln.Addr().String()
+	s.mu.RLock()
+	ln := s.ln
+	s.mu.RUnlock()
+	if ln != nil {
+		return ln.Addr().String()
 	}
 	return s.opts.Addr
 }

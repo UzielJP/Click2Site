@@ -337,6 +337,9 @@ func TestConfigStrict(t *testing.T) {
 
 func TestServeLocalhost(t *testing.T) {
 	s, _ := newTestServer(t, SiteConfig{})
+	if err := s.Listen(); err != nil {
+		t.Fatal(err)
+	}
 	go func() { _ = s.Serve() }()
 	deadline := time.Now().Add(3 * time.Second)
 	var resp *http.Response

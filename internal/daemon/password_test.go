@@ -42,8 +42,8 @@ func TestPasswordProtectionAcrossHotUpdateAndRollbackPV1(t *testing.T) {
 
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		if d.port > 0 {
-			req, _ := http.NewRequest(http.MethodGet, "http://127.0.0.1:"+strconv.Itoa(d.port)+"/health", nil)
+		if p := d.Port(); p > 0 {
+			req, _ := http.NewRequest(http.MethodGet, "http://127.0.0.1:"+strconv.Itoa(p)+"/health", nil)
 			req.Header.Set("X-Click2Site-Token", d.token)
 			if r, err := http.DefaultClient.Do(req); err == nil {
 				r.Body.Close()
@@ -250,7 +250,7 @@ func doDaemonReqRaw(t *testing.T, d *Daemon, method, path string, body any) stri
 		b, _ := json.Marshal(body)
 		rdr = strings.NewReader(string(b))
 	}
-	req, _ := http.NewRequest(method, "http://127.0.0.1:"+strconv.Itoa(d.port)+path, rdr)
+	req, _ := http.NewRequest(method, "http://127.0.0.1:"+strconv.Itoa(d.Port())+path, rdr)
 	req.Header.Set("X-Click2Site-Token", d.token)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -271,7 +271,7 @@ func doDaemonReq(t *testing.T, d *Daemon, method, path string, body any, out any
 		b, _ := json.Marshal(body)
 		rdr = strings.NewReader(string(b))
 	}
-	req, _ := http.NewRequest(method, "http://127.0.0.1:"+strconv.Itoa(d.port)+path, rdr)
+	req, _ := http.NewRequest(method, "http://127.0.0.1:"+strconv.Itoa(d.Port())+path, rdr)
 	req.Header.Set("X-Click2Site-Token", d.token)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")

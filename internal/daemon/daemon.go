@@ -144,7 +144,10 @@ func (d *Daemon) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("daemon: listen: %w", err)
 	}
-	d.port = ln.Addr().(*net.TCPAddr).Port
+	port := ln.Addr().(*net.TCPAddr).Port
+	d.mu.Lock()
+	d.port = port
+	d.mu.Unlock()
 
 	st, err := state.Load()
 	if err != nil {
@@ -172,7 +175,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		return err
 	}
 	defer d.removeDaemonInfo()
-	d.logf("daemon escuchando en 127.0.0.1:%d", d.port)
+	d.logf("daemon escuchando en 127.0.0.1:%d", d.Port())
 
 	select {
 	case <-d.ctx.Done():
@@ -725,6 +728,14 @@ func freePort() (int, error) {
 	return ln.Addr().(*net.TCPAddr).Port, nil
 }
 
+// Port devuelve el puerto loopback en el que escucha la API del demonio de
+// forma segura para acceso concurrente (H0-03 · B4).
+func (d *Daemon) Port() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.port
+}
+
 // ---- daemon.json ----
 
 func (d *Daemon) daemonFilePath() string {
@@ -732,7 +743,7 @@ func (d *Daemon) daemonFilePath() string {
 }
 
 func (d *Daemon) writeDaemonInfo() error {
-	info := daemonInfo{PID: d.pid, Port: d.port, Token: d.token}
+	info := daemonInfo{PID: d.pid, Port: d.Port(), Token: d.token}
 	data, err := json.Marshal(info)
 	if err != nil {
 		return err
