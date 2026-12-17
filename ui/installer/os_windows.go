@@ -191,7 +191,8 @@ func RunUninstall(targetDir string, removeUserData bool, skipOS bool) error {
 		_ = os.RemoveAll(startDir)
 		_ = os.Remove(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Click2Site.lnk"))
 		_ = runHiddenPS(`$desk = [Environment]::GetFolderPath('Desktop'); Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $desk 'Click2Site.lnk')`)
-		// Quitar clave de "Aplicaciones instaladas"
+		// Quitar clave de "Aplicaciones instaladas" y asociaciones HKCU de "Abrir con" (Paso 4B-B)
+		_ = UnregisterOpenWith(targetDir)
 		_ = runHidden("reg.exe", "delete", uninstallRegKey, "/f")
 		// Quitar del PATH de usuario si estaba
 		_ = runHiddenPS(fmt.Sprintf(`$dir = %s

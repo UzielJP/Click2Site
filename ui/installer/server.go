@@ -154,11 +154,13 @@ func (s *WizardServer) Handler() http.Handler {
 			return
 		}
 		cfg, _ := json.Marshal(map[string]any{
-			"token":      s.token,
-			"mode":       s.Mode,
-			"version":    s.Version,
-			"defaultDir": s.DefaultDir,
-			"os":         runtime.GOOS,
+			"token":          s.token,
+			"mode":           s.Mode,
+			"version":        s.Version,
+			"defaultDir":     s.DefaultDir,
+			"os":             runtime.GOOS,
+			"openWithGroups": OpenWithGroups(),
+			"defaultAppsUri": WindowsDefaultAppsURI,
 		})
 		page := bytes.Replace([]byte(wizardHTML), []byte("/*__CFG__*/"), []byte("window.__SETUP_CFG__="+string(cfg)+";"), 1)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -172,6 +174,7 @@ func (s *WizardServer) Handler() http.Handler {
 	apiMux.HandleFunc("/api/progress", s.handleProgress)
 	apiMux.HandleFunc("/api/finish", s.handleFinish)
 	apiMux.HandleFunc("/api/uninstall", s.handleUninstall)
+	apiMux.HandleFunc("/api/open-default-apps", s.handleOpenDefaultApps)
 	apiMux.HandleFunc("/api/close", s.handleClose)
 
 	mux.Handle("/api/", s.requireToken(apiMux))
@@ -344,6 +347,20 @@ func (s *WizardServer) handleUninstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"uninstalled": true})
+}
+
+func (s *WizardServer) handleOpenDefaultApps(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	if !s.SkipOSRegister {
+		if err := OpenDefaultAppsSettings(); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"opened": true, "uri": WindowsDefaultAppsURI})
 }
 
 func (s *WizardServer) handleClose(w http.ResponseWriter, r *http.Request) {
@@ -609,6 +626,11 @@ const wizardHTML = `<!doctype html>
             <input id="opt-ai" type="checkbox">
             <div><strong>Conectar con asistentes de IA <span class="tag-opt">(opcional)</span></strong><small>No hace falta para usar el programa.</small></div>
           </label>
+          <details id="openwith-details" style="border:1px solid #c5d7e8;border-radius:9px;padding:8px 11px;background:#f8fbff">
+            <summary style="cursor:pointer;font-size:.9rem;font-weight:600;color:#123760">Opción «Abrir con Fischglas» (todo desactivado por defecto)</summary>
+            <small style="display:block;color:#5a7087;margin:4px 0 8px">Solo agrega Fischglas como opción por usuario (HKCU). Nunca se declara predeterminado ni toca tus asociaciones.</small>
+            <div id="openwith-groups" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;max-height:110px;overflow:auto"></div>
+          </details>
         </div>
       </section>
 
@@ -622,6 +644,7 @@ const wizardHTML = `<!doctype html>
           <tr><td>Descargar herramienta del enlace</td><td id="sum-tunnel">Sí, desde github.com</td></tr>
           <tr><td>Abrir al encender la compu</td><td id="sum-auto">No</td></tr>
           <tr><td>Asistentes de IA</td><td id="sum-ai">No</td></tr>
+          <tr><td>Opción «Abrir con»</td><td id="sum-openwith">No (ningún grupo marcado)</td></tr>
         </table>
         <p>Al tocar «Instalar» se copian los archivos y se aplica la configuración elegida.</p>
       </section>
@@ -655,6 +678,9 @@ const wizardHTML = `<!doctype html>
           </label>
         </div>
         <p style="font-size:.86rem;color:#5a7087;margin-top:6px">Para quitar el programa más adelante: Configuración de Windows › Aplicaciones › Click2Site.</p>
+        <div id="default-apps-wrap" class="hidden" style="margin-top:4px">
+          <button id="btn-default-apps" class="pill silver" type="button">Abrir Configuración › Aplicaciones predeterminadas</button>
+        </div>
       </section>
     </div>
 
@@ -745,6 +771,22 @@ const wizardHTML = `<!doctype html>
   document.getElementById('mode-install').classList.remove('hidden');
   document.getElementById('dir-input').value = cfg.defaultDir || '';
   document.getElementById('btn-license-toggle').onclick = () => document.getElementById('license-full').classList.toggle('hidden');
+  const owBox = document.getElementById('openwith-groups');
+  if (owBox && Array.isArray(cfg.openWithGroups)) {
+    owBox.innerHTML = cfg.openWithGroups.map(g =>
+      '<label style="display:flex;align-items:flex-start;gap:6px;font-size:.81rem;cursor:pointer">' +
+      '<input type="checkbox" class="opt-ow" value="' + g.id + '"><span>' + g.label.replace(/</g,'&lt;') + '</span></label>'
+    ).join('');
+  }
+  function selectedOpenWith() {
+    return Array.from(document.querySelectorAll('.opt-ow:checked')).map(el => el.value);
+  }
+  if (cfg.os === 'windows') {
+    const dw = document.getElementById('default-apps-wrap');
+    if (dw) dw.classList.remove('hidden');
+    const db = document.getElementById('btn-default-apps');
+    if (db) db.onclick = () => api('/api/open-default-apps', {});
+  }
 
   let view = '1'; // '1', '2', '3', '4a', '4b', '5'
   const sideStepNum = { '1': 1, '2': 2, '3': 3, '4a': 4, '4b': 4, '5': 5 };
@@ -776,6 +818,8 @@ const wizardHTML = `<!doctype html>
       document.getElementById('sum-tunnel').textContent = document.getElementById('opt-tunnel').checked ? 'Sí, desde github.com' : 'No';
       document.getElementById('sum-auto').textContent = document.getElementById('opt-autostart').checked ? 'Sí' : 'No';
       document.getElementById('sum-ai').textContent = document.getElementById('opt-ai').checked ? 'Sí' : 'No';
+      const owSel = selectedOpenWith();
+      document.getElementById('sum-openwith').textContent = owSel.length ? (owSel.length + ' grupo(s): ' + owSel.join(', ')) : 'No (ningún grupo marcado)';
     }
     syncAccept();
   }
@@ -805,7 +849,8 @@ const wizardHTML = `<!doctype html>
       startMenu: true,
       downloadTunnelTool: document.getElementById('opt-tunnel').checked,
       enableAutostart: document.getElementById('opt-autostart').checked,
-      installAiSkills: document.getElementById('opt-ai').checked
+      installAiSkills: document.getElementById('opt-ai').checked,
+      openWithGroups: selectedOpenWith()
     });
     if (!r.ok || r.data.error) {
       const er = document.getElementById('prog-err');

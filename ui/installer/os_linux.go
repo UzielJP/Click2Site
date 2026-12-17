@@ -3,7 +3,6 @@
 package installer
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -38,21 +37,14 @@ func CreateShortcuts(targetDir string, opts Options) error {
 		_ = os.WriteFile(filepath.Join(iconDir, "click2site.png"), rawIcon, 0o644)
 	}
 
-	desktopEntry := fmt.Sprintf(`[Desktop Entry]
-Type=Application
-Name=Click2Site
-Comment=Convertí una carpeta de tu compu en una página web
-Exec=%s
-Icon=click2site
-Terminal=false
-StartupWMClass=Click2Site
-Categories=Network;Utility;
-`, filepath.Join(targetDir, "click2site-ui"))
+	desktopEntry := RenderLinuxDesktopEntry(filepath.Join(targetDir, "click2site-ui"))
 
 	if opts.StartMenu {
 		if err := os.WriteFile(filepath.Join(appDir, "click2site.desktop"), []byte(desktopEntry), 0o644); err != nil {
 			return err
 		}
+		// Actualizar la caché de aplicaciones de escritorio como opción (jamás xdg-mime default).
+		_ = exec.Command("update-desktop-database", appDir).Run()
 	}
 	if opts.DesktopShortcut {
 		deskDir := filepath.Join(home, "Desktop")

@@ -3,7 +3,6 @@
 package installer
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,22 +34,7 @@ func CreateShortcuts(targetDir string, opts Options) error {
 		_ = os.Rename(filepath.Join(targetDir, "icon-256.png"), filepath.Join(resDir, "icon-256.png"))
 	}
 
-	plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleDevelopmentRegion</key><string>es</string>
-  <key>CFBundleDisplayName</key><string>Click2Site</string>
-  <key>CFBundleExecutable</key><string>click2site-ui</string>
-  <key>CFBundleIdentifier</key><string>dev.click2site.app</string>
-  <key>CFBundleName</key><string>Click2Site</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>%s</string>
-  <key>CFBundleVersion</key><string>%s</string>
-  <key>LSMinimumSystemVersion</key><string>12.0</string>
-</dict>
-</plist>
-`, opts.Version, opts.Version)
+	plist := RenderMacOSInfoPlist(opts.Version)
 	return os.WriteFile(filepath.Join(targetDir, "Contents", "Info.plist"), []byte(plist), 0o644)
 }
 
