@@ -49,6 +49,11 @@ jobs:
         working-directory: ui
         run: go test -count=1 ./...
 
+      - name: JS unit tests & mobile shared sync check
+        run: |
+          node mobile/scripts/sync-shared-web.js --check
+          node --test
+
       - name: Race detector (Linux)
         if: runner.os == 'Linux'
         run: |
