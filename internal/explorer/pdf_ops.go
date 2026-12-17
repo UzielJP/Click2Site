@@ -2,13 +2,20 @@ package explorer
 
 import (
 	"bytes"
+	"compress/zlib"
 	"errors"
 	"fmt"
+	"io"
 	"path"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+)
+
+const (
+	maxPDFObjStmDecodedBytes = 16 << 20 // 16 MiB máximo al descomprimir un /ObjStm (anti zip-bomb)
+	maxPDFObjStmObjects      = 50000
 )
 
 // ErrUnsupportedPDF indica que el PDF usa cifrado o estructuras comprimidas
@@ -38,19 +45,24 @@ type pdfObject struct {
 }
 
 var (
-	pdfObjStartRe  = regexp.MustCompile(`(?m)(?:^|[\r\n])(\d+)\s+(\d+)\s+obj\b`)
-	pdfRefRe       = regexp.MustCompile(`\b(\d+)\s+(\d+)\s+R\b`)
-	pdfTypePageRe  = regexp.MustCompile(`/Type\s*/Page\b`)
-	pdfTypePagesRe = regexp.MustCompile(`/Type\s*/Pages\b`)
-	pdfKidsRe      = regexp.MustCompile(`(?s)/Kids\s*\[([^\]]*)\]`)
-	pdfRotateRe    = regexp.MustCompile(`/Rotate\s+(-?\d+)`)
-	pdfStartXRefRe = regexp.MustCompile(`startxref\s+(\d+)`)
-	pdfSizeRe      = regexp.MustCompile(`/Size\s+(\d+)`)
-	pdfRootRefRe   = regexp.MustCompile(`/Root\s+(\d+)\s+(\d+)\s+R`)
-	pdfPagesRefRe  = regexp.MustCompile(`/Pages\s+(\d+)\s+(\d+)\s+R`)
-	pdfXRefStmRe   = regexp.MustCompile(`/Type\s*/XRef\b`)
-	pdfObjStmRe    = regexp.MustCompile(`/ObjStm\b`)
-	pdfEncryptRe   = regexp.MustCompile(`/Encrypt\b`)
+	pdfObjStartRe    = regexp.MustCompile(`(?m)(?:^|[\r\n])(\d+)\s+(\d+)\s+obj\b`)
+	pdfRefRe         = regexp.MustCompile(`\b(\d+)\s+(\d+)\s+R\b`)
+	pdfTypePageRe    = regexp.MustCompile(`/Type\s*/Page\b`)
+	pdfTypePagesRe   = regexp.MustCompile(`/Type\s*/Pages\b`)
+	pdfKidsRe        = regexp.MustCompile(`(?s)/Kids\s*\[([^\]]*)\]`)
+	pdfRotateRe      = regexp.MustCompile(`/Rotate\s+(-?\d+)`)
+	pdfStartXRefRe   = regexp.MustCompile(`startxref\s+(\d+)`)
+	pdfSizeRe        = regexp.MustCompile(`/Size\s+(\d+)`)
+	pdfRootRefRe     = regexp.MustCompile(`/Root\s+(\d+)\s+(\d+)\s+R`)
+	pdfPagesRefRe    = regexp.MustCompile(`/Pages\s+(\d+)\s+(\d+)\s+R`)
+	pdfXRefStmRe     = regexp.MustCompile(`/Type\s*/XRef\b`)
+	pdfObjStmRe      = regexp.MustCompile(`/ObjStm\b`)
+	pdfTypeObjStmRe  = regexp.MustCompile(`/Type\s*/ObjStm\b`)
+	pdfObjStmNRe     = regexp.MustCompile(`/N\s+(\d+)`)
+	pdfObjStmFirstRe = regexp.MustCompile(`/First\s+(\d+)`)
+	pdfLengthRe      = regexp.MustCompile(`/Length\s+(\d+)\b`)
+	pdfFilterRe      = regexp.MustCompile(`/Filter\s*(?:\[([^\]]*)\]|/([A-Za-z0-9]+))`)
+	pdfEncryptRe     = regexp.MustCompile(`/Encrypt\b`)
 )
 
 func checkSupportedPDFForEdit(data []byte) error {
@@ -61,7 +73,10 @@ func checkSupportedPDFForEdit(data []byte) error {
 		return fmt.Errorf("%w: el PDF está cifrado con contraseña (FG-104: podés verlo si el visor lo permite, pero no modificarlo sin descifrarlo)", ErrUnsupportedPDF)
 	}
 	if pdfObjStmRe.Match(data) || pdfXRefStmRe.Match(data) {
-		return fmt.Errorf("%w: el PDF usa flujos comprimidos (/ObjStm o /XRef stream) no soportados para edición directa sin riesgo de corrupción (FG-104)", ErrUnsupportedPDF)
+		objs := parsePDFObjects(data)
+		if len(collectOrderedPageObjNums(objs, data)) == 0 {
+			return fmt.Errorf("%w: el PDF usa flujos comprimidos (/ObjStm o /XRef stream) con filtros o estructura no decodificable con seguridad (FG-104)", ErrUnsupportedPDF)
+		}
 	}
 	return nil
 }
@@ -147,6 +162,29 @@ func (s *Store) RotatePDF(relPath, destRelPath string, degrees int, pages []int)
 	}
 	if len(selected) == 0 {
 		return SaveResult{}, errors.New("ninguna página válida seleccionada para rotar")
+	}
+
+	// Si el PDF usa /ObjStm o /XRef stream (PDF 1.5+), reconstruir limpiamente a un
+	// PDF clásico válido con las rotaciones aplicadas (ISO 32000 prohíbe anexar xref
+	// clásico incremental sobre un archivo puramente XRef-stream).
+	if pdfObjStmRe.Match(data) || pdfXRefStmRe.Match(data) {
+		rebuilt, err := buildCombinedPDF([]pdfSource{{
+			data:        data,
+			rotatePages: selected,
+			rotateDeg:   deg,
+		}})
+		if err != nil {
+			return SaveResult{}, err
+		}
+		destRelPath = defaultDerivedPDFPath(entry.RelPath, destRelPath, fmt.Sprintf("-rotado-%d", deg))
+		if destRelPath == entry.RelPath {
+			return SaveResult{}, errors.New("el PDF rotado debe guardarse en un archivo distinto al original")
+		}
+		return s.SaveFile(destRelPath, rebuilt, SaveOptions{
+			Author:    "dueño",
+			Note:      fmt.Sprintf("PDF rotado %d° desde %s (reconstruido desde /ObjStm)", deg, entry.RelPath),
+			Validator: validatePDFBytes,
+		})
 	}
 
 	// Construir actualización incremental ISO 32000 §7.5.6: conserva intactos
@@ -282,8 +320,10 @@ func (s *Store) MergePDFs(relPaths []string, destRelPath string) (SaveResult, er
 }
 
 type pdfSource struct {
-	data  []byte
-	pages []int // vacío = todas las páginas
+	data        []byte
+	pages       []int        // vacío = todas las páginas
+	rotatePages map[int]bool // índices 1-based de páginas a rotar
+	rotateDeg   int
 }
 
 func buildCombinedPDF(sources []pdfSource) ([]byte, error) {
@@ -310,14 +350,24 @@ func buildCombinedPDF(sources []pdfSource) ([]byte, error) {
 		}
 
 		var chosenPages []int
+		rotateObjSet := map[int]bool{}
 		if len(src.pages) == 0 {
 			chosenPages = orderedPages
+			for i, objNum := range orderedPages {
+				if src.rotatePages[i+1] {
+					rotateObjSet[objNum] = true
+				}
+			}
 		} else {
 			for _, p := range src.pages {
 				if p < 1 || p > len(orderedPages) {
 					return nil, fmt.Errorf("página fuera de rango: %d (total %d)", p, len(orderedPages))
 				}
-				chosenPages = append(chosenPages, orderedPages[p-1])
+				objNum := orderedPages[p-1]
+				chosenPages = append(chosenPages, objNum)
+				if src.rotatePages[p] {
+					rotateObjSet[objNum] = true
+				}
 			}
 		}
 
@@ -383,6 +433,9 @@ func buildCombinedPDF(sources []pdfSource) ([]byte, error) {
 				} else {
 					newBody = injectIntoDict(newBody, "/Parent 2 0 R")
 				}
+				if rotateObjSet[oldN] && src.rotateDeg != 0 {
+					newBody = setPageRotation(newBody, src.rotateDeg)
+				}
 			}
 			allOut = append(allOut, outObj{num: remap[oldN], body: newBody})
 		}
@@ -429,15 +482,192 @@ func parsePDFObjects(data []byte) map[int]pdfObject {
 		num, _ := strconv.Atoi(string(data[loc[2]:loc[3]]))
 		gen, _ := strconv.Atoi(string(data[loc[4]:loc[5]]))
 		bodyStart := loc[1]
-		endRel := bytes.Index(data[bodyStart:], []byte("endobj"))
-		if endRel < 0 {
+		bodyEnd := findPDFObjectEnd(data, bodyStart)
+		if bodyEnd < bodyStart {
 			continue
 		}
-		body := append([]byte(nil), data[bodyStart:bodyStart+endRel]...)
+		body := append([]byte(nil), data[bodyStart:bodyEnd]...)
 		// La última definición gana (soporta actualizaciones incrementales previas).
 		objs[num] = pdfObject{num: num, gen: gen, body: body}
 	}
+
+	// Paso 5: descomprimir flujos de objetos /Type /ObjStm (ISO 32000 §7.5.7) con compress/zlib.
+	var objStms []pdfObject
+	for _, o := range objs {
+		if pdfTypeObjStmRe.Match(splitStreamDict(o.body)) {
+			objStms = append(objStms, o)
+		}
+	}
+	sort.Slice(objStms, func(i, j int) bool { return objStms[i].num < objStms[j].num })
+	for _, stm := range objStms {
+		for _, co := range decodePDFObjectStream(stm.body) {
+			if co.num > 0 {
+				if _, exists := objs[co.num]; !exists {
+					objs[co.num] = co
+				}
+			}
+		}
+	}
 	return objs
+}
+
+// findPDFObjectEnd localiza "endobj" respetando /Length en streams binarios
+// para no truncar objetos si el stream comprimido contuviera bytes arbitrarios.
+func findPDFObjectEnd(data []byte, bodyStart int) int {
+	rest := data[bodyStart:]
+	endRel := bytes.Index(rest, []byte("endobj"))
+	if endRel < 0 {
+		return -1
+	}
+	streamIdx := bytes.Index(rest[:endRel], []byte("stream"))
+	if streamIdx >= 0 {
+		dict := rest[:streamIdx]
+		if m := pdfLengthRe.FindSubmatch(dict); len(m) == 2 {
+			if streamLen, err := strconv.Atoi(string(m[1])); err == nil && streamLen >= 0 {
+				dataStart := streamIdx + len("stream")
+				if dataStart < len(rest) && rest[dataStart] == '\r' {
+					dataStart++
+				}
+				if dataStart < len(rest) && rest[dataStart] == '\n' {
+					dataStart++
+				}
+				afterStream := dataStart + streamLen
+				if afterStream >= 0 && afterStream <= len(rest) {
+					if endAfter := bytes.Index(rest[afterStream:], []byte("endobj")); endAfter >= 0 {
+						return bodyStart + afterStream + endAfter
+					}
+				}
+			}
+		}
+	}
+	return bodyStart + endRel
+}
+
+// decodePDFObjectStream decodifica un objeto /Type /ObjStm (sin comprimir o FlateDecode)
+// con tope estricto de memoria (maxPDFObjStmDecodedBytes) y sin pánicos ante entradas maliciosas.
+func decodePDFObjectStream(body []byte) []pdfObject {
+	streamIdx := bytes.Index(body, []byte("stream"))
+	if streamIdx < 0 {
+		return nil
+	}
+	dict := body[:streamIdx]
+	nMatch := pdfObjStmNRe.FindSubmatch(dict)
+	fMatch := pdfObjStmFirstRe.FindSubmatch(dict)
+	if len(nMatch) != 2 || len(fMatch) != 2 {
+		return nil
+	}
+	nObjs, err1 := strconv.Atoi(string(nMatch[1]))
+	firstOff, err2 := strconv.Atoi(string(fMatch[1]))
+	if err1 != nil || err2 != nil || nObjs <= 0 || nObjs > maxPDFObjStmObjects || firstOff < 0 {
+		return nil
+	}
+
+	dataStart := streamIdx + len("stream")
+	if dataStart < len(body) && body[dataStart] == '\r' {
+		dataStart++
+	}
+	if dataStart < len(body) && body[dataStart] == '\n' {
+		dataStart++
+	}
+	if dataStart >= len(body) {
+		return nil
+	}
+
+	var rawStream []byte
+	if m := pdfLengthRe.FindSubmatch(dict); len(m) == 2 {
+		if l, err := strconv.Atoi(string(m[1])); err == nil && l >= 0 && dataStart+l <= len(body) {
+			rawStream = body[dataStart : dataStart+l]
+		}
+	}
+	if rawStream == nil {
+		endIdx := bytes.Index(body[dataStart:], []byte("endstream"))
+		if endIdx < 0 {
+			return nil
+		}
+		rawStream = bytes.TrimRight(body[dataStart:dataStart+endIdx], "\r\n")
+	}
+
+	decoded, ok := decodePDFStreamPayload(dict, rawStream)
+	if !ok || firstOff > len(decoded) {
+		return nil
+	}
+
+	fields := strings.Fields(string(decoded[:firstOff]))
+	if len(fields) < nObjs*2 {
+		return nil
+	}
+	type pair struct {
+		num int
+		off int
+	}
+	pairs := make([]pair, 0, nObjs)
+	for i := 0; i < nObjs; i++ {
+		num, e1 := strconv.Atoi(fields[i*2])
+		off, e2 := strconv.Atoi(fields[i*2+1])
+		if e1 != nil || e2 != nil || num <= 0 || off < 0 {
+			return nil
+		}
+		pairs = append(pairs, pair{num: num, off: off})
+	}
+
+	out := make([]pdfObject, 0, nObjs)
+	for i, p := range pairs {
+		start := firstOff + p.off
+		end := len(decoded)
+		if i+1 < len(pairs) {
+			end = firstOff + pairs[i+1].off
+		}
+		if start < firstOff || end < start || end > len(decoded) {
+			continue
+		}
+		objBody := bytes.TrimSpace(decoded[start:end])
+		if len(objBody) == 0 {
+			continue
+		}
+		out = append(out, pdfObject{
+			num:  p.num,
+			gen:  0,
+			body: append([]byte(nil), objBody...),
+		})
+	}
+	return out
+}
+
+func decodePDFStreamPayload(dict, raw []byte) ([]byte, bool) {
+	if len(raw) > maxPDFObjStmDecodedBytes {
+		return nil, false
+	}
+	fm := pdfFilterRe.FindSubmatch(dict)
+	if fm == nil {
+		return raw, true
+	}
+	var filters []string
+	if len(fm[2]) > 0 {
+		filters = []string{string(fm[2])}
+	} else {
+		for _, tok := range strings.Fields(string(fm[1])) {
+			tok = strings.TrimPrefix(strings.TrimSpace(tok), "/")
+			if tok != "" {
+				filters = append(filters, tok)
+			}
+		}
+	}
+	if len(filters) == 0 {
+		return raw, true
+	}
+	if len(filters) != 1 || filters[0] != "FlateDecode" {
+		return nil, false
+	}
+	zr, err := zlib.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		return nil, false
+	}
+	defer zr.Close()
+	buf, err := io.ReadAll(io.LimitReader(zr, maxPDFObjStmDecodedBytes+1))
+	if err != nil || len(buf) > maxPDFObjStmDecodedBytes {
+		return nil, false
+	}
+	return buf, true
 }
 
 func collectOrderedPageObjNums(objs map[int]pdfObject, data []byte) []int {

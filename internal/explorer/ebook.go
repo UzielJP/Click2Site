@@ -36,6 +36,12 @@ var (
 	htmlTitleTagRe    = regexp.MustCompile(`(?is)<(?:title|h1|h2)\b[^>]*>(.*?)</(?:title|h1|h2)>`)
 )
 
+const (
+	maxEPUBChapters   = 500
+	maxEPUBTotalBytes = 32 << 20 // 32 MiB total de capítulos leídos
+	maxCBZPages       = 2000
+)
+
 // ReadEPUB extrae metadatos y capítulos legibles en texto seguro de un .epub (H9-05).
 func (s *Store) ReadEPUB(relPath string) (EPUBBook, error) {
 	abs, cleanRel, err := s.Resolve(relPath)
@@ -44,18 +50,24 @@ func (s *Store) ReadEPUB(relPath string) (EPUBBook, error) {
 	}
 	zr, err := zip.OpenReader(abs)
 	if err != nil {
-		return EPUBBook{}, fmt.Errorf("EPUB inválido: %w", err)
+		return EPUBBook{}, fmt.Errorf("EPUB inválido o dañado: %w", err)
 	}
 	defer zr.Close()
 
+	if len(zr.File) > maxArchiveListEntries {
+		return EPUBBook{}, fmt.Errorf("%w: el EPUB supera el tope de %d entradas", ErrArchiveLimitExceeded, maxArchiveListEntries)
+	}
 	files := indexZipFiles(zr.File)
 	opfPath := findEPUBOpfPath(files)
 	if opfPath == "" || files[opfPath] == nil {
-		return EPUBBook{}, errors.New("no se encontró el manifiesto OPF dentro del EPUB")
+		return EPUBBook{}, errors.New("EPUB inválido: no se encontró el manifiesto OPF dentro del archivo")
+	}
+	if safe, warn := validateArchiveEntryName(opfPath, int64(files[opfPath].UncompressedSize64), int64(files[opfPath].CompressedSize64), 4<<20); !safe {
+		return EPUBBook{}, fmt.Errorf("%w: manifiesto OPF rechazado (%s)", ErrArchiveUnsafeEntry, warn)
 	}
 	opfRaw, err := readZipFileBytes(files[opfPath], 4<<20)
 	if err != nil {
-		return EPUBBook{}, err
+		return EPUBBook{}, fmt.Errorf("no se pudo leer el manifiesto OPF del EPUB: %w", err)
 	}
 	title, author, spineHrefs := parseEPUBOpf(opfRaw, path.Dir(opfPath))
 	if title == "" {
@@ -63,14 +75,25 @@ func (s *Store) ReadEPUB(relPath string) (EPUBBook, error) {
 	}
 
 	book := EPUBBook{RelPath: cleanRel, Title: title, Author: author}
+	var totalBytes int64
 	for i, href := range spineHrefs {
+		if len(book.Chapters) >= maxEPUBChapters {
+			break
+		}
 		zf := files[href]
 		if zf == nil {
+			continue
+		}
+		if safe, _ := validateArchiveEntryName(zf.Name, int64(zf.UncompressedSize64), int64(zf.CompressedSize64), 4<<20); !safe {
 			continue
 		}
 		raw, rerr := readZipFileBytes(zf, 4<<20)
 		if rerr != nil {
 			continue
+		}
+		totalBytes += int64(len(raw))
+		if totalBytes > maxEPUBTotalBytes {
+			return EPUBBook{}, fmt.Errorf("%w: el EPUB supera el límite seguro de %d MiB descomprimidos", ErrArchiveLimitExceeded, maxEPUBTotalBytes>>20)
 		}
 		chTitle := fmt.Sprintf("Capítulo %d", i+1)
 		if m := htmlTitleTagRe.FindSubmatch(raw); len(m) == 2 {
@@ -210,9 +233,15 @@ func (s *Store) ListComic(relPath string) (ComicBook, error) {
 		if f.FileInfo().IsDir() {
 			continue
 		}
+		if safe, _ := validateArchiveEntryName(f.Name, int64(f.UncompressedSize64), int64(f.CompressedSize64), 16<<20); !safe {
+			continue
+		}
 		ext := strings.ToLower(path.Ext(f.Name))
 		if ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" || ext == ".gif" {
 			pages = append(pages, f.Name)
+			if len(pages) >= maxCBZPages {
+				break
+			}
 		}
 	}
 	sort.Strings(pages)

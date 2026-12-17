@@ -71,6 +71,6 @@ Este documento describe la arquitectura vigente, los límites entre paquetes, la
 
 ## 4. Errores Tipados y Contrato JSON Único
 
-- **Motor `internal/explorer`:** errores centinela explícitos (`ErrOutsideRoot`, `ErrNotFound`, `ErrConflict`, `ErrVersionConflict`, `ErrInvalidName`, `ErrIsDir`, `ErrUnsupportedPDF`, `ErrFormulaProtected`).
+- **Motor `internal/explorer`:** errores centinela explícitos (`ErrOutsideRoot`, `ErrNotFound`, `ErrConflict`, `ErrVersionConflict`, `ErrInvalidName`, `ErrIsDir`, `ErrUnsupportedPDF`, `ErrFormulaProtected`, `ErrArchiveLimitExceeded`, `ErrArchiveUnsafeEntry`).
 - **API HTTP del demonio (`writeExplorerStatus`):** toda respuesta de error devuelve JSON estructurado `{"error": "<mensaje humano>", "code": "<código estable>"}` con código HTTP semántico (`400`, `401`, `403`, `404`, `409`, `422`).
 - **CLI (`--json`):** toda salida exitosa incluye `schemaVersion: 1`; todo error devuelve `{"schemaVersion": 1, "error": {"code": "...", "message": "..."}}` y código de proceso `0`, `1` o `2`.

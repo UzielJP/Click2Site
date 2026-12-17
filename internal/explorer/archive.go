@@ -19,6 +19,14 @@ const (
 	DefaultMaxArchiveTotalBytes = 256 << 20 // 256 MiB
 	DefaultMaxArchiveFileBytes  = 64 << 20  // 64 MiB
 	maxZipCompressionRatio      = 100
+	maxArchiveListEntries       = 5000
+)
+
+var (
+	// ErrArchiveLimitExceeded indica que un ZIP/TAR/GZ/EPUB/APK supera los límites seguros.
+	ErrArchiveLimitExceeded = errors.New("explorer: el archivo comprimido excede los límites de seguridad")
+	// ErrArchiveUnsafeEntry indica que un comprimido contiene rutas peligrosas o symlinks.
+	ErrArchiveUnsafeEntry = errors.New("explorer: el archivo comprimido contiene entradas inseguras")
 )
 
 // ArchiveItem describe una entrada dentro de un ZIP/APK/TAR/GZ.
@@ -112,9 +120,10 @@ func listZipFile(abs, cleanRel, format string) (ArchiveListing, error) {
 	var apk *APKInfo
 	abiSet := map[string]bool{}
 	if format == "apk" {
-		apk = &APKInfo{Note: "Listado de contenido APK (etapa 1); el análisis de permisos binarios AXML queda para etapa 2."}
+		apk = &APKInfo{Note: "Manifiesto binario AXML ausente o no decodificable (solo listado de entradas)."}
 	}
 
+	listedCount := 0
 	for _, f := range zr.File {
 		safe, warn := validateArchiveEntryName(f.Name, int64(f.UncompressedSize64), int64(f.CompressedSize64), DefaultMaxArchiveFileBytes)
 		if !safe {
@@ -125,26 +134,33 @@ func listZipFile(abs, cleanRel, format string) (ArchiveListing, error) {
 			res.TotalFiles++
 			res.TotalBytes += int64(f.UncompressedSize64)
 		}
-		res.Entries = append(res.Entries, ArchiveItem{
-			Name:           f.Name,
-			Size:           int64(f.UncompressedSize64),
-			CompressedSize: int64(f.CompressedSize64),
-			IsDir:          isDir,
-			ModTime:        f.Modified.UTC().Format(time.RFC3339),
-			Safe:           safe,
-			Warning:        warn,
-		})
+		if listedCount < maxArchiveListEntries {
+			res.Entries = append(res.Entries, ArchiveItem{
+				Name:           f.Name,
+				Size:           int64(f.UncompressedSize64),
+				CompressedSize: int64(f.CompressedSize64),
+				IsDir:          isDir,
+				ModTime:        f.Modified.UTC().Format(time.RFC3339),
+				Safe:           safe,
+				Warning:        warn,
+			})
+			listedCount++
+		}
 		if apk != nil {
 			switch {
 			case f.Name == "AndroidManifest.xml":
 				apk.HasManifest = true
-				if raw, rerr := readZipFileBytes(f, 4<<20); rerr == nil {
-					if axml, ok := ParseAndroidBinaryManifest(raw); ok {
-						apk.PackageName = axml.PackageName
-						apk.VersionName = axml.VersionName
-						apk.Permissions = axml.Permissions
-						apk.Note = "Manifiesto binario AXML decodificado con Go stdlib."
+				if safe {
+					if raw, rerr := readZipFileBytes(f, 4<<20); rerr == nil {
+						if axml, ok := ParseAndroidBinaryManifest(raw); ok {
+							apk.PackageName = axml.PackageName
+							apk.VersionName = axml.VersionName
+							apk.Permissions = axml.Permissions
+							apk.Note = "Manifiesto binario AXML decodificado con Go stdlib."
+						}
 					}
+				} else {
+					apk.Note = "AndroidManifest.xml omitido por límite de seguridad: " + warn
 				}
 			case strings.HasPrefix(f.Name, "classes") && strings.HasSuffix(f.Name, ".dex"):
 				apk.HasDex = true
@@ -188,7 +204,7 @@ func listTarFile(abs, cleanRel string, gzipped bool) (ArchiveListing, error) {
 			return ArchiveListing{}, fmt.Errorf("gzip inválido: %w", err)
 		}
 		defer gz.Close()
-		r = gz
+		r = io.LimitReader(gz, DefaultMaxArchiveTotalBytes+1)
 		format = "tar.gz"
 	}
 	tr := tar.NewReader(r)
@@ -200,6 +216,10 @@ func listTarFile(abs, cleanRel string, gzipped bool) (ArchiveListing, error) {
 		}
 		if err != nil {
 			return ArchiveListing{}, fmt.Errorf("tar inválido: %w", err)
+		}
+		if len(res.Entries) >= maxArchiveListEntries {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("listado truncado al tope de seguridad (%d entradas)", maxArchiveListEntries))
+			break
 		}
 		safe, warn := validateArchiveEntryName(hdr.Name, hdr.Size, 0, DefaultMaxArchiveFileBytes)
 		if hdr.Typeflag == tar.TypeSymlink || hdr.Typeflag == tar.TypeLink {
@@ -222,6 +242,15 @@ func listTarFile(abs, cleanRel string, gzipped bool) (ArchiveListing, error) {
 			Safe:    safe,
 			Warning: warn,
 		})
+	}
+	if res.TotalFiles > DefaultMaxArchiveFiles {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("supera el tope de %d archivos", DefaultMaxArchiveFiles))
+	}
+	if res.TotalBytes > DefaultMaxArchiveTotalBytes {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("supera el tope total de %d MiB", DefaultMaxArchiveTotalBytes>>20))
+	}
+	if res.UnsafeCount > 0 {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("contiene %d entrada(s) con rutas peligrosas o enlaces rechazados", res.UnsafeCount))
 	}
 	return res, nil
 }
@@ -310,22 +339,22 @@ func (s *Store) ExtractZip(zipRelPath, destRelDir string, opts ExtractOptions) (
 	var totalBytes int64
 	for _, f := range zr.File {
 		if f.Mode()&os.ModeSymlink != 0 {
-			return ExtractResult{}, fmt.Errorf("ZIP contiene symlink rechazado: %s", f.Name)
+			return ExtractResult{}, fmt.Errorf("%w: el ZIP contiene symlink rechazado (%s)", ErrArchiveUnsafeEntry, f.Name)
 		}
 		safe, warn := validateArchiveEntryName(f.Name, int64(f.UncompressedSize64), int64(f.CompressedSize64), opts.MaxFileBytes)
 		if !safe {
-			return ExtractResult{}, fmt.Errorf("entrada rechazada %q: %s", f.Name, warn)
+			return ExtractResult{}, fmt.Errorf("%w: entrada rechazada %q (%s)", ErrArchiveUnsafeEntry, f.Name, warn)
 		}
 		if f.FileInfo().IsDir() || strings.HasSuffix(f.Name, "/") {
 			continue
 		}
 		fileCount++
 		if fileCount > opts.MaxFiles {
-			return ExtractResult{}, fmt.Errorf("el ZIP supera el tope de %d archivos", opts.MaxFiles)
+			return ExtractResult{}, fmt.Errorf("%w: el ZIP supera el tope de %d archivos", ErrArchiveLimitExceeded, opts.MaxFiles)
 		}
 		totalBytes += int64(f.UncompressedSize64)
 		if totalBytes > opts.MaxTotalBytes {
-			return ExtractResult{}, fmt.Errorf("el ZIP supera el tope total de %d bytes", opts.MaxTotalBytes)
+			return ExtractResult{}, fmt.Errorf("%w: el ZIP supera el tope total de %d bytes", ErrArchiveLimitExceeded, opts.MaxTotalBytes)
 		}
 	}
 

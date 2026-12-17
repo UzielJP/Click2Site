@@ -63,9 +63,23 @@ test('parseVCF, parseICS y parseGPXPoints extraen datos estructurados', () => {
   assert.equal(events.length, 1);
   assert.equal(events[0].summary, 'Reunión');
 
-  const pts = core.parseGPXPoints('<gpx><trk><trkseg><trkpt lat="-34.60" lon="-58.38"/><trkpt lat="-34.61" lon="-58.39"/></trkseg></trk></gpx>');
+  const pts = core.parseGPXPoints('<gpx><trk><trkseg><trkpt lat="-34.60" lon="-58.38"><ele>25</ele></trkpt><trkpt lat="-34.61" lon="-58.39"><ele>40</ele></trkpt></trkseg></trk></gpx>');
   assert.equal(pts.length, 2);
   assert.equal(pts[0].lat, -34.6);
+  assert.equal(pts[0].ele, 25);
+  const stats = core.computeGPXStats(pts);
+  assert.equal(stats.count, 2);
+  assert.ok(stats.distKm > 1.0 && stats.distKm < 2.0, 'distancia GPX inesperada: ' + stats.distKm);
+  assert.equal(stats.minEle, 25);
+  assert.equal(stats.maxEle, 40);
+  assert.match(stats.polyline, /^\d+\.\d+,\d+\.\d+ \d+\.\d+,\d+\.\d+$/);
+});
+
+test('parseMarkdownBlocks separa encabezados, listas, citas y bloques de código sin HTML crudo', () => {
+  const blocks = core.parseMarkdownBlocks('# Título\n## Sub\n- Ítem 1\n> Cita\n```\nconst x = 1;\n```\nPárrafo final');
+  assert.deepEqual(blocks.map((b) => b.type), ['h1', 'h2', 'li', 'quote', 'code', 'p']);
+  assert.equal(blocks[0].text, 'Título');
+  assert.equal(blocks[4].text, 'const x = 1;');
 });
 
 test('computeVisibleWindow calcula ventana virtualizada para 10.000 elementos', () => {

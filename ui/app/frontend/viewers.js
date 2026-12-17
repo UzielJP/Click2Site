@@ -340,36 +340,26 @@
   }
 
   function renderSafeMarkdown(container, raw) {
-    const lines = raw.replace(/\r\n/g, '\n').split('\n');
-    let inCode = false;
-    let codeBuf = [];
-    lines.forEach((line) => {
-      if (line.trim().startsWith('```')) {
-        if (inCode) {
-          container.appendChild(el('pre', { className: 'v-pre' }, codeBuf.join('\n')));
-          codeBuf = [];
-          inCode = false;
-        } else {
-          inCode = true;
-        }
-        return;
-      }
-      if (inCode) { codeBuf.push(line); return; }
-      if (/^###\s+/.test(line)) container.appendChild(el('h3', {}, line.replace(/^###\s+/, '')));
-      else if (/^##\s+/.test(line)) container.appendChild(el('h2', {}, line.replace(/^##\s+/, '')));
-      else if (/^#\s+/.test(line)) container.appendChild(el('h1', {}, line.replace(/^#\s+/, '')));
-      else if (/^[-*]\s+/.test(line)) container.appendChild(el('div', { className: 'v-md-li' }, '• ' + line.replace(/^[-*]\s+/, '')));
-      else if (/^>\s+/.test(line)) container.appendChild(el('blockquote', { className: 'v-quote' }, line.replace(/^>\s+/, '')));
-      else if (line.trim() === '') container.appendChild(el('div', { style: { height: '8px' } }));
-      else container.appendChild(el('p', {}, line));
+    const blocks = global.FischglasCore && global.FischglasCore.parseMarkdownBlocks
+      ? global.FischglasCore.parseMarkdownBlocks(raw)
+      : [{ type: 'p', text: raw }];
+    blocks.forEach((b) => {
+      if (b.type === 'code') container.appendChild(el('pre', { className: 'v-pre' }, b.text));
+      else if (b.type === 'h1' || b.type === 'h2' || b.type === 'h3') container.appendChild(el(b.type, {}, b.text));
+      else if (b.type === 'li') container.appendChild(el('div', { className: 'v-md-li' }, '• ' + b.text));
+      else if (b.type === 'quote') container.appendChild(el('blockquote', { className: 'v-quote' }, b.text));
+      else if (b.type === 'spacer') container.appendChild(el('div', { style: { height: '8px' } }));
+      else container.appendChild(el('p', {}, b.text));
     });
-    if (inCode && codeBuf.length) container.appendChild(el('pre', { className: 'v-pre' }, codeBuf.join('\n')));
   }
 
   function renderCSVTable(container, raw, sep) {
     const filter = el('input', { type: 'search', className: 'aero-input sm', placeholder: 'Filtrar filas...' });
     const wrap = el('div', { className: 'v-table-wrap' });
-    const rows = raw.replace(/\r\n/g, '\n').split('\n').filter(Boolean).slice(0, 1000).map((r) => r.split(sep));
+    const parsed = global.FischglasCore && global.FischglasCore.parseCSV
+      ? global.FischglasCore.parseCSV(raw, sep)
+      : raw.replace(/\r\n/g, '\n').split('\n').filter(Boolean).map((r) => r.split(sep));
+    const rows = parsed.slice(0, 1000);
     function draw(q) {
       wrap.textContent = '';
       const table = el('table', { className: 'v-table' });
@@ -377,7 +367,7 @@
       rows.forEach((cols, idx) => {
         if (idx > 0 && needle && !cols.join(' ').toLowerCase().includes(needle)) return;
         const tr = el('tr');
-        cols.forEach((c) => tr.appendChild(el(idx === 0 ? 'th' : 'td', {}, c.replace(/^"|"$/g, ''))));
+        cols.forEach((c) => tr.appendChild(el(idx === 0 ? 'th' : 'td', {}, c)));
         table.appendChild(tr);
       });
       wrap.appendChild(table);
@@ -510,10 +500,9 @@
 
       async function attachSubtitles(subRelPath) {
         const raw = await ctx.adapter.readText(ctx.root, subRelPath);
-        let vtt = raw.replace(/\r\n/g, '\n');
-        if (!vtt.trim().startsWith('WEBVTT')) {
-          vtt = 'WEBVTT\n\n' + vtt.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2');
-        }
+        const vtt = global.FischglasCore && global.FischglasCore.srtToVtt
+          ? global.FischglasCore.srtToVtt(raw)
+          : ('WEBVTT\n\n' + raw.replace(/\r\n/g, '\n').replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2'));
         if (trackObjectUrl) URL.revokeObjectURL(trackObjectUrl);
         trackObjectUrl = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }));
         video.querySelectorAll('track').forEach((tr) => tr.remove());
