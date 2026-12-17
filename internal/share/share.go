@@ -420,9 +420,17 @@ func (r *Room) Close() error {
 	r.broadcastLocked()
 	r.mu.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	// Dar una ventana breve para vaciar respuestas en curso y, si algún invitado
+	// mantiene un socket abierto (descarga/keep-alive), cortar al instante (H3-03).
+	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
 	defer cancel()
-	return r.http.Shutdown(ctx)
+	if err := r.http.Shutdown(ctx); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return r.http.Close()
+		}
+		return err
+	}
+	return nil
 }
 
 // Summary devuelve el estado actual de la sala sin exponer tokens ni hashes.

@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -402,6 +404,94 @@ func TestDeployTriggersRollbackWhenLocalProbeFails(t *testing.T) {
 	}
 	if !strings.Contains(joined, "r-prev") {
 		t.Fatalf("no se restauró el symlink a r-prev:\n%s", joined)
+	}
+}
+
+// TestLocalProbeBasicAuthFallbackNoConcatenation evita la regresión donde el
+// respaldo HTTPS->HTTP concatenaba "000" + "200" en "HTTP 000200" al fallar
+// el puerto 443 en entornos HTTP-only (como el contenedor E2E de CI).
+func TestLocalProbeBasicAuthFallbackNoConcatenation(t *testing.T) {
+	probe := localProbeCommand("demo.example.com", true)
+	if strings.Contains(probe, "|| curl") {
+		t.Fatalf("localProbeCommand no debe encadenar ambos curl dentro del mismo $(...): %s", probe)
+	}
+
+	shPath, err := exec.LookPath("sh")
+	if err != nil && runtime.GOOS == "windows" {
+		if _, statErr := os.Stat(`C:\Program Files\Git\bin\sh.exe`); statErr == nil {
+			shPath = `C:\Program Files\Git\bin\sh.exe`
+			err = nil
+		}
+	}
+	if err != nil {
+		t.Skip("sh no está disponible en este entorno")
+	}
+
+	cases := []struct {
+		name     string
+		mockCurl string
+		wantOK   bool
+		wantOut  string
+	}{
+		{
+			name: "https_refused_http_200",
+			mockCurl: `curl() {
+				case "$*" in
+					*https://*) printf '000'; return 7 ;;
+					*) printf '200'; return 0 ;;
+				esac
+			}`,
+			wantOK: true,
+		},
+		{
+			name: "https_401_basic_auth",
+			mockCurl: `curl() {
+				case "$*" in
+					*https://*) printf '401'; return 0 ;;
+					*) printf '500'; return 0 ;;
+				esac
+			}`,
+			wantOK: true,
+		},
+		{
+			name: "both_refused_reports_single_000",
+			mockCurl: `curl() {
+				printf '000'; return 7
+			}`,
+			wantOK:  false,
+			wantOut: "HTTP 000",
+		},
+		{
+			name: "https_502_not_masked_by_http",
+			mockCurl: `curl() {
+				case "$*" in
+					*https://*) printf '502'; return 0 ;;
+					*) printf '200'; return 0 ;;
+				esac
+			}`,
+			wantOK:  false,
+			wantOut: "HTTP 502",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			script := tc.mockCurl + "\n" + probe
+			cmd := exec.Command(shPath, "-c", script)
+			out, runErr := cmd.CombinedOutput()
+			got := strings.TrimSpace(string(out))
+			if tc.wantOK && runErr != nil {
+				t.Fatalf("esperaba éxito, falló con %v (salida=%q)", runErr, got)
+			}
+			if !tc.wantOK {
+				if runErr == nil {
+					t.Fatalf("esperaba error, pero salió 0 (salida=%q)", got)
+				}
+				if got != tc.wantOut {
+					t.Fatalf("salida=%q, esperaba %q", got, tc.wantOut)
+				}
+			}
+		})
 	}
 }
 

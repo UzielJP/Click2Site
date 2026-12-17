@@ -88,7 +88,9 @@ func extractTokenFromURL(raw string) string {
 func newGuestClient(t *testing.T) *http.Client {
 	t.Helper()
 	jar, _ := cookiejar.New(nil)
-	return &http.Client{Jar: jar, Timeout: 5 * time.Second}
+	c := &http.Client{Jar: jar, Timeout: 5 * time.Second}
+	t.Cleanup(c.CloseIdleConnections)
+	return c
 }
 
 func joinRoom(t *testing.T, client *http.Client, baseURL, token, nick, pw string) *http.Response {

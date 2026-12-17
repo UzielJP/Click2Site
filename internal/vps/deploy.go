@@ -381,23 +381,7 @@ func (s *Store) DeployRelease(ctx context.Context, opts DeployOptions, plan Depl
 
 	// 7. Verificar desde el servidor que Caddy responde realmente sin depender del DNS (VP-7).
 	// Si tiene protección básica (PV-2), 401 Unauthorized confirma que Caddy y basic_auth están activos.
-	var probeCmd string
-	if opts.BasicAuthHash != "" {
-		probeCmd = fmt.Sprintf(
-			"code=$(curl -sS -o /dev/null -w '%%{http_code}' --max-time 8 -k --resolve %s:443:127.0.0.1 https://%s/ 2>/dev/null || "+
-				"curl -sS -o /dev/null -w '%%{http_code}' --max-time 8 -H %s http://127.0.0.1/ 2>/dev/null || echo 000); "+
-				"case \"$code\" in 200|301|302|401) exit 0;; *) echo \"HTTP $code\"; exit 1;; esac",
-			shellQuote(domain), shellQuote(domain),
-			shellQuote("Host: "+domain),
-		)
-	} else {
-		probeCmd = fmt.Sprintf(
-			"curl -fsS --max-time 8 -k --resolve %s:443:127.0.0.1 https://%s/ >/dev/null 2>&1 || "+
-				"curl -fsS --max-time 8 -H %s http://127.0.0.1/ >/dev/null 2>&1",
-			shellQuote(domain), shellQuote(domain),
-			shellQuote("Host: "+domain),
-		)
-	}
+	probeCmd := localProbeCommand(domain, opts.BasicAuthHash != "")
 	if out, err := s.runSSH(ctx, opts.Profile, "verify-local-serving", probeCmd, nil); err != nil {
 		rolled := false
 		if prevTarget != "" {
@@ -423,6 +407,32 @@ func (s *Store) DeployRelease(ctx context.Context, opts DeployOptions, plan Depl
 		RemoteReleaseID: remoteRelID,
 		Transport:       transport,
 	}, nil
+}
+
+func localProbeCommand(domain string, basicAuth bool) string {
+	if basicAuth {
+		// Importante: no encadenar ambos curl dentro del mismo $(...), porque
+		// curl -w '%{http_code}' escribe "000" a stdout al fallar antes de que
+		// || ejecute el respaldo HTTP (lo que concatenaba "000200").
+		return fmt.Sprintf(
+			"code=$(curl -sS -o /dev/null -w '%%{http_code}' --max-time 8 -k --resolve %s %s 2>/dev/null || true); "+
+				"if [ -z \"$code\" ] || [ \"$code\" = \"000\" ]; then "+
+				"code=$(curl -sS -o /dev/null -w '%%{http_code}' --max-time 8 -H %s http://127.0.0.1/ 2>/dev/null || true); "+
+				"fi; "+
+				"[ -n \"$code\" ] || code=000; "+
+				"case \"$code\" in 200|301|302|401) exit 0;; *) echo \"HTTP $code\"; exit 1;; esac",
+			shellQuote(domain+":443:127.0.0.1"),
+			shellQuote("https://"+domain+"/"),
+			shellQuote("Host: "+domain),
+		)
+	}
+	return fmt.Sprintf(
+		"curl -fsS --max-time 8 -k --resolve %s %s >/dev/null 2>&1 || "+
+			"curl -fsS --max-time 8 -H %s http://127.0.0.1/ >/dev/null 2>&1",
+		shellQuote(domain+":443:127.0.0.1"),
+		shellQuote("https://"+domain+"/"),
+		shellQuote("Host: "+domain),
+	)
 }
 
 func (s *Store) restoreSymlink(ctx context.Context, profile ServerProfile, siteRoot, target string) error {

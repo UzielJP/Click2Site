@@ -13,10 +13,9 @@ import (
 )
 
 var (
-	modOle32    = syscall.NewLazyDLL("ole32.dll")
-	modUser32   = syscall.NewLazyDLL("user32.dll")
-	modShell32  = syscall.NewLazyDLL("shell32.dll")
-	modKernel32 = syscall.NewLazyDLL("kernel32.dll")
+	modOle32   = syscall.NewLazyDLL("ole32.dll")
+	modUser32  = syscall.NewLazyDLL("user32.dll")
+	modShell32 = syscall.NewLazyDLL("shell32.dll")
 
 	procCoInitializeEx             = modOle32.NewProc("CoInitializeEx")
 	procCoUninitialize             = modOle32.NewProc("CoUninitialize")
@@ -24,14 +23,9 @@ var (
 	procCoTaskMemFree              = modOle32.NewProc("CoTaskMemFree")
 	procCreateWindowExW            = modUser32.NewProc("CreateWindowExW")
 	procDestroyWindow              = modUser32.NewProc("DestroyWindow")
-	procShowWindow                 = modUser32.NewProc("ShowWindow")
 	procSetLayeredWindowAttributes = modUser32.NewProc("SetLayeredWindowAttributes")
-	procGetForegroundWindow        = modUser32.NewProc("GetForegroundWindow")
-	procGetWindowThreadProcessId   = modUser32.NewProc("GetWindowThreadProcessId")
-	procAttachThreadInput          = modUser32.NewProc("AttachThreadInput")
+	procSetWindowPos               = modUser32.NewProc("SetWindowPos")
 	procSetForegroundWindow        = modUser32.NewProc("SetForegroundWindow")
-	procBringWindowToTop           = modUser32.NewProc("BringWindowToTop")
-	procGetCurrentThreadId         = modKernel32.NewProc("GetCurrentThreadId")
 	procSHBrowseForFolderW         = modShell32.NewProc("SHBrowseForFolderW")
 	procSHGetPathFromIDList        = modShell32.NewProc("SHGetPathFromIDListW")
 )
@@ -42,12 +36,19 @@ const (
 	wsExLayered    = 0x00080000
 	wsPopup        = 0x80000000
 	lwaAlpha       = 0x00000002
-	swShow         = 5
+
+	hwndTopMost   = ^uintptr(0) // HWND_TOPMOST ((HWND)-1)
+	swpNoSize     = 0x0001
+	swpNoMove     = 0x0002
+	swpNoActivate = 0x0010
+	swpShowWindow = 0x0040
 )
 
 // newTopMostOwnerHWND crea una ventana propietaria transparente WS_EX_TOPMOST en el
-// hilo STA actual y enlaza brevemente el input al hilo de la ventana en primer plano
-// para que IFileOpenDialog aparezca SIEMPRE superpuesto por delante de prompt2site.
+// hilo STA actual para que IFileOpenDialog aparezca por delante de Click2Site sin
+// enlazar colas de entrada de otros procesos (AttachThreadInput puede bloquearse
+// indefinidamente si la ventana en primer plano no bombea mensajes, p. ej. en CI).
+// Quien la invoque DEBE mantener runtime.LockOSThread() hasta llamar a DestroyWindow.
 func newTopMostOwnerHWND() uintptr {
 	cls, _ := syscall.UTF16PtrFromString("STATIC")
 	hwnd, _, _ := procCreateWindowExW.Call(
@@ -58,27 +59,18 @@ func newTopMostOwnerHWND() uintptr {
 		0, 0, 1, 1,
 		0, 0, 0, 0,
 	)
+	runtime.KeepAlive(cls)
 	if hwnd == 0 {
 		return 0
 	}
 	_, _, _ = procSetLayeredWindowAttributes.Call(hwnd, 0, 0, lwaAlpha)
-	_, _, _ = procShowWindow.Call(hwnd, swShow)
-
-	fg, _, _ := procGetForegroundWindow.Call()
-	curTid, _, _ := procGetCurrentThreadId.Call()
-	var fgTid uintptr
-	if fg != 0 {
-		fgTid, _, _ = procGetWindowThreadProcessId.Call(fg, 0)
-	}
-	attached := fgTid != 0 && fgTid != curTid
-	if attached {
-		_, _, _ = procAttachThreadInput.Call(curTid, fgTid, 1)
-	}
-	_, _, _ = procBringWindowToTop.Call(hwnd)
+	_, _, _ = procSetWindowPos.Call(
+		hwnd,
+		hwndTopMost,
+		0, 0, 0, 0,
+		swpNoMove|swpNoSize|swpNoActivate|swpShowWindow,
+	)
 	_, _, _ = procSetForegroundWindow.Call(hwnd)
-	if attached {
-		_, _, _ = procAttachThreadInput.Call(curTid, fgTid, 0)
-	}
 	return hwnd
 }
 
