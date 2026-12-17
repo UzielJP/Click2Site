@@ -387,6 +387,50 @@ func TestAuthTrustForwardedForUsesRightmostValidIP(t *testing.T) {
 	}
 }
 
+// TestAuthTrustForwardedForBehindCaddyMultipleHeadersCannotBypassRateLimit verifica
+// que enviar múltiples encabezados X-Forwarded-For (atacante primero, Caddy/proxy
+// agregando el real al final) no permite saltear el rate limit (Paso 2).
+func TestAuthTrustForwardedForBehindCaddyMultipleHeadersCannotBypassRateLimit(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "index.html"), []byte("<h1>OK</h1>"), 0o644)
+	hash, err := HashPassword("clave-caddy-2026")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := New(Options{
+		Root:                   dir,
+		Addr:                   "127.0.0.1:0",
+		PasswordHash:           hash,
+		AuthMaxAttempts:        3,
+		AuthWindow:             time.Minute,
+		TrustForwardedFor:      true,
+		AuthGlobalSlowdownStep: -1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := srv.Handler()
+
+	got429 := false
+	for i := 0; i < 5; i++ {
+		form := url.Values{"password": {"mal"}, "next": {"/"}}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, authLoginPath, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Add("X-Forwarded-For", fmt.Sprintf("198.51.100.%d", i+1)) // inyectada por atacante
+		req.Header.Add("X-Forwarded-For", "203.0.113.42")                    // agregada por Caddy en último lugar
+		req.RemoteAddr = "127.0.0.1:54001"
+		h.ServeHTTP(rec, req)
+		if rec.Code == http.StatusTooManyRequests {
+			got429 = true
+			break
+		}
+	}
+	if !got429 {
+		t.Fatal("múltiples encabezados X-Forwarded-For no deben permitir saltear el rate limit detrás de Caddy")
+	}
+}
+
 func TestAuthGlobalSlowdownAcrossRotatingIPs(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<h1>OK</h1>"), 0o644); err != nil {

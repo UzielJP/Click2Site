@@ -311,7 +311,10 @@ func (g *authGate) setSessionCookie(w http.ResponseWriter, r *http.Request, hash
 	exp := time.Now().Add(authSessionTTL).Unix()
 	payload := strconv.FormatInt(exp, 10)
 	sig := g.signToken(payload, hash)
-	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	trustCF, trustXFF := g.s.trustProxyHeaders()
+	proxiedHTTPS := (trustCF || trustXFF) && isLoopbackIP(remoteIPFromAddr(r.RemoteAddr)) &&
+		strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	secure := r.TLS != nil || proxiedHTTPS
 	http.SetCookie(w, &http.Cookie{
 		Name:     authCookieName,
 		Value:    payload + "." + sig,
@@ -453,15 +456,21 @@ func (g *authGate) clientKeyFromRequest(r *http.Request) string {
 	// la conexión TCP proviene de loopback (p. ej. cloudflared o proxy local).
 	if isLoopbackIP(remote) {
 		if trustCF {
-			if ip := parseHeaderIP(r.Header.Get("CF-Connecting-IP")); ip != "" {
-				return ip
+			// Leer desde la última línea CF-Connecting-IP (no solo Header.Get que devuelve la primera).
+			vals := r.Header.Values("CF-Connecting-IP")
+			for i := len(vals) - 1; i >= 0; i-- {
+				if ip := parseHeaderIP(vals[i]); ip != "" {
+					return ip
+				}
 			}
 		}
 		if trustXFF {
-			// Tomar la última IP válida (la que agrega el proxy local confiable),
-			// para no quedar expuesto a valores prefijados por el cliente.
-			if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-				parts := strings.Split(xff, ",")
+			// Iterar desde la última línea X-Forwarded-For y la última IP válida
+			// (la agregada por Caddy/proxy local confiable), evitando el bypass
+			// cuando el atacante envía una primera línea X-Forwarded-For falsa.
+			vals := r.Header.Values("X-Forwarded-For")
+			for hIdx := len(vals) - 1; hIdx >= 0; hIdx-- {
+				parts := strings.Split(vals[hIdx], ",")
 				for i := len(parts) - 1; i >= 0; i-- {
 					if ip := parseHeaderIP(parts[i]); ip != "" {
 						return ip

@@ -493,6 +493,43 @@ func TestLocalProbeBasicAuthFallbackNoConcatenation(t *testing.T) {
 			}
 		})
 	}
+
+	// Verificar además que DeployRelease con BasicAuthHash emite exactamente el probe seguro.
+	var capturedProbe string
+	r := &fakeRunner{
+		handlers: map[string]func(args []string, stdin io.Reader) ([]byte, error){
+			"ssh": func(args []string, stdin io.Reader) ([]byte, error) {
+				cmd := args[len(args)-1]
+				if strings.Contains(cmd, "http_code") {
+					capturedProbe = cmd
+				}
+				return []byte("ok\n"), nil
+			},
+		},
+	}
+	st := newTestStore(t, r)
+	prof, err := st.SaveProfile(ServerProfile{Name: "vps-pv2", Host: "203.0.113.20", Port: 22, User: "deploy", KeyRef: SSHKeyRef("vps-pv2")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Secrets.Set(prof.KeyRef, "vps-ssh-ed25519", "FAKE-PRIV-KEY")
+	_ = st.PinHostIdentity(HostIdentity{Host: prof.Host, Port: prof.Port, KeyLine: "203.0.113.20 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKeyPV2"})
+	siteDir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(siteDir, "index.html"), []byte("<h1>privado</h1>"), 0o644)
+	bcHash, err := HashBcrypt("clave-segura-pv2", 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := st.PrepareDeploy(DeployOptions{Profile: prof, SiteName: "priv", Domain: "priv.example.com", SiteDir: siteDir, BasicAuthHash: bcHash})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DeployRelease(context.Background(), DeployOptions{Profile: prof, SiteName: "priv", Domain: "priv.example.com", SiteDir: siteDir, BasicAuthHash: bcHash}, plan); err != nil {
+		t.Fatalf("DeployRelease PV-2: %v", err)
+	}
+	if capturedProbe == "" || strings.Contains(capturedProbe, "|| curl") || !strings.Contains(capturedProbe, `if [ -z "$code" ] || [ "$code" = "000" ]`) {
+		t.Fatalf("probe PV-2 inesperado: %q", capturedProbe)
+	}
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

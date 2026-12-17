@@ -125,6 +125,9 @@ func comRelease(obj *comObject) {
 // con FOS_PICKFOLDERS) directamente en proceso, sin PowerShell y siempre al frente
 // de la ventana activa de prompt2site (AP-3, DK-5).
 func PickFolder(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	type result struct {
 		path string
 		err  error
