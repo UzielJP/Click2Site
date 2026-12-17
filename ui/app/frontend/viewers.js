@@ -441,7 +441,17 @@
         };
         bar.append(bRot, bSplit, bMerge);
 
+        const warnBanner = el('div', { className: 'aero-callout-blue', style: 'display:none' });
+        contenedor.appendChild(warnBanner);
+
         ctx.adapter.pdfInspect(ctx.root, archivo.relPath).then((pi) => {
+          if (pi && pi.unsupportedReason) {
+            warnBanner.style.display = '';
+            warnBanner.textContent = pi.unsupportedReason;
+            bRot.disabled = true;
+            bSplit.disabled = true;
+            bMerge.disabled = true;
+          }
           if (pi && pi.pageCount > 0) {
             infoLbl.textContent = 'PDF ' + pi.version + ' · ' + pi.pageCount + ' pág.' + (pi.usesObjectStream ? ' (ObjStm)' : '');
           }
@@ -726,7 +736,9 @@
       contenedor.textContent = 'Leyendo libro Excel...';
       const wb = await ctx.adapter.readXLSX(ctx.root, archivo.relPath);
       contenedor.textContent = '';
-      if (wb.formulaNote) contenedor.appendChild(el('div', { className: 'aero-callout-blue' }, wb.formulaNote));
+      if (wb.hasFormulas || wb.formulaNote) {
+        contenedor.appendChild(el('div', { className: 'aero-callout-blue' }, wb.formulaNote || 'Excel no recalcula fórmulas: se muestran los valores cacheados y las fórmulas se conservan intactas.'));
+      }
       const pendingEdits = new Map();
       const tabs = el('div', { className: 'v-toolbar' });
       const btnSave = el('button', { className: 'pill-btn green sm', type: 'button' }, 'Guardar celdas editadas');
@@ -742,9 +754,17 @@
         (sh.rows || []).forEach((row) => {
           const tr = el('tr');
           row.forEach((cell) => {
-            const td = el('td', { title: cell.ref + (cell.hasFormula ? ' (fórmula: =' + cell.formula + ')' : '') });
-            const inp = el('input', { className: 'v-cell-input', value: cell.value });
-            inp.onchange = () => pendingEdits.set(idx + ':' + cell.ref, { sheetIndex: idx, cellRef: cell.ref, value: inp.value });
+            const td = el('td', { title: cell.ref + (cell.hasFormula ? ' (fórmula protegida: =' + cell.formula + ')' : '') });
+            const inp = el('input', {
+              className: 'v-cell-input' + (cell.hasFormula ? ' v-cell-formula' : ''),
+              value: cell.value
+            });
+            if (cell.hasFormula) {
+              inp.readOnly = true;
+              td.appendChild(el('span', { className: 'muted-note' }, 'fx '));
+            } else {
+              inp.onchange = () => pendingEdits.set(idx + ':' + cell.ref, { sheetIndex: idx, cellRef: cell.ref, value: inp.value });
+            }
             td.appendChild(inp);
             tr.appendChild(td);
           });

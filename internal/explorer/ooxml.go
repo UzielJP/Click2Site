@@ -17,6 +17,9 @@ import (
 
 // ---- Excel (.xlsx) ----
 
+// ErrFormulaProtected impide sobrescribir silenciosamente una celda Excel con fórmula.
+var ErrFormulaProtected = errors.New("explorer: la celda contiene una fórmula protegida (Excel no recalcula fórmulas y las fórmulas originales se conservan intactas)")
+
 type XLSXCell struct {
 	Ref        string `json:"ref"`
 	Value      string `json:"value"`
@@ -100,7 +103,7 @@ func (s *Store) ReadXLSX(relPath string) (XLSXWorkbook, error) {
 		})
 	}
 	if wb.HasFormulas {
-		wb.FormulaNote = "Este libro contiene fórmulas. Al editar valores, las fórmulas dependientes pueden quedar sin recalcular hasta abrirlo en Excel o LibreOffice."
+		wb.FormulaNote = "Excel no recalcula fórmulas: se muestran los valores cacheados y las fórmulas originales se conservan intactas al guardar."
 	}
 	return wb, nil
 }
@@ -361,6 +364,12 @@ func patchXLSXSheetXML(raw []byte, edits map[string]string) ([]byte, error) {
 		if loc == nil {
 			// Si la celda no existía aún en la hoja, avisar o omitir sin corromper.
 			continue
+		}
+		if loc[4] >= 0 && loc[5] >= 0 {
+			inner := xmlStr[loc[4]:loc[5]]
+			if strings.Contains(inner, "<f>") || strings.Contains(inner, "<f ") || strings.Contains(inner, "<f/") {
+				return nil, fmt.Errorf("%w (%s)", ErrFormulaProtected, ref)
+			}
 		}
 		attrs := ""
 		if loc[2] >= 0 {

@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -316,5 +317,95 @@ func TestDiffTextsAndPngStripMetadata(t *testing.T) {
 	stripped, err := st.StripImageMetadata("img.png", "img-clean.png")
 	if err != nil || stripped.StrippedRelPath != "img-clean.png" || len(stripped.RemainingBlocks) != 0 {
 		t.Fatalf("StripImageMetadata PNG: %+v err=%v", stripped, err)
+	}
+}
+
+func TestPDFUnsupportedEncryptedAndObjStmNeverCorruptOrOverwrite(t *testing.T) {
+	st, root := newTestStore(t)
+	encPDF := []byte("%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R >>\nendobj\ntrailer\n<< /Root 1 0 R /Encrypt 4 0 R >>\n%%EOF\n")
+	objStmPDF := []byte("%PDF-1.5\n1 0 obj\n<< /Type /ObjStm /N 1 /First 5 /Length 10 >>\nstream\n1234567890\nendstream\nendobj\n2 0 obj\n<< /Type /XRef /Size 3 >>\nendobj\n%%EOF\n")
+	writeTestFile(t, root, "cifrado.pdf", encPDF)
+	writeTestFile(t, root, "comprimido.pdf", objStmPDF)
+	writeTestFile(t, root, "valido.pdf", makeMinimalPDF(1))
+
+	for _, name := range []string{"cifrado.pdf", "comprimido.pdf"} {
+		info, err := st.InspectPDF(name)
+		if err != nil {
+			t.Fatalf("InspectPDF(%s): %v", name, err)
+		}
+		if info.UnsupportedReason == "" {
+			t.Fatalf("InspectPDF(%s) debía incluir UnsupportedReason FG-104: %+v", name, info)
+		}
+		if _, err := st.RotatePDF(name, "out-rot.pdf", 90, nil); !errors.Is(err, ErrUnsupportedPDF) {
+			t.Fatalf("RotatePDF(%s) esperaba ErrUnsupportedPDF, obtuve %v", name, err)
+		}
+		if _, err := st.SplitPDF(name, []int{1}, "out-split.pdf"); !errors.Is(err, ErrUnsupportedPDF) {
+			t.Fatalf("SplitPDF(%s) esperaba ErrUnsupportedPDF, obtuve %v", name, err)
+		}
+		if _, err := st.MergePDFs([]string{"valido.pdf", name}, "out-merge.pdf"); !errors.Is(err, ErrUnsupportedPDF) {
+			t.Fatalf("MergePDFs(%s) esperaba ErrUnsupportedPDF, obtuve %v", name, err)
+		}
+	}
+	// Ningún archivo roto debe haberse creado y los originales deben seguir byte a byte idénticos.
+	for _, out := range []string{"out-rot.pdf", "out-split.pdf", "out-merge.pdf"} {
+		if _, err := st.Stat(out); err == nil {
+			t.Fatalf("se creó un archivo de salida roto %s pese al error", out)
+		}
+	}
+	gotEnc, _, _ := st.ReadBytes("cifrado.pdf", 1<<20)
+	if !bytes.Equal(gotEnc, encPDF) {
+		t.Fatal("el PDF cifrado original fue modificado")
+	}
+	gotObj, _, _ := st.ReadBytes("comprimido.pdf", 1<<20)
+	if !bytes.Equal(gotObj, objStmPDF) {
+		t.Fatal("el PDF con ObjStm original fue modificado")
+	}
+}
+
+func TestXLSXFormulasShowCachedValuesAndPreserveFormulasOnEdit(t *testing.T) {
+	st, root := newTestStore(t)
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	add := func(name, content string) {
+		w, _ := zw.Create(name)
+		_, _ = w.Write([]byte(content))
+	}
+	add("xl/workbook.xml", `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Hoja1" sheetId="1" r:id="rId1"/></sheets></workbook>`)
+	add("xl/_rels/workbook.xml.rels", `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`)
+	add("xl/worksheets/sheet1.xml", `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>10</v></c><c r="A2"><v>20</v></c><c r="A3"><f>SUM(A1:A2)</f><v>30</v></c></row></sheetData></worksheet>`)
+	_ = zw.Close()
+	writeTestFile(t, root, "planilla.xlsx", buf.Bytes())
+
+	wb, err := st.ReadXLSX("planilla.xlsx")
+	if err != nil {
+		t.Fatalf("ReadXLSX: %v", err)
+	}
+	if !wb.HasFormulas || wb.FormulaNote == "" {
+		t.Fatalf("ReadXLSX debía detectar fórmulas y emitir FormulaNote: %+v", wb)
+	}
+	a3 := wb.Sheets[0].Rows[0][2]
+	if !a3.HasFormula || a3.Formula != "SUM(A1:A2)" || a3.Value != "30" {
+		t.Fatalf("celda fórmula inesperada: %+v", a3)
+	}
+
+	// Editar celda normal A1 conserva intacta la fórmula en A3 y su valor cacheado.
+	if _, err := st.EditXLSXCells("planilla.xlsx", []XLSXCellEdit{{SheetIndex: 0, CellRef: "A1", Value: "15"}}, wb.Version, "test"); err != nil {
+		t.Fatalf("EditXLSXCells A1: %v", err)
+	}
+	wb2, err := st.ReadXLSX("planilla.xlsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wb2.Sheets[0].Rows[0][0].Value != "15" || wb2.Sheets[0].Rows[0][2].Formula != "SUM(A1:A2)" || wb2.Sheets[0].Rows[0][2].Value != "30" {
+		t.Fatalf("fórmula no conservada tras editar A1: %+v", wb2.Sheets[0].Rows[0])
+	}
+
+	// Intentar sobrescribir la celda fórmula A3 devuelve ErrFormulaProtected y no la pisa.
+	if _, err := st.EditXLSXCells("planilla.xlsx", []XLSXCellEdit{{SheetIndex: 0, CellRef: "A3", Value: "999"}}, wb2.Version, "test"); !errors.Is(err, ErrFormulaProtected) {
+		t.Fatalf("editar celda con fórmula esperaba ErrFormulaProtected, obtuve %v", err)
+	}
+	wb3, _ := st.ReadXLSX("planilla.xlsx")
+	if wb3.Sheets[0].Rows[0][2].Formula != "SUM(A1:A2)" {
+		t.Fatalf("la fórmula de A3 fue destruida: %+v", wb3.Sheets[0].Rows[0][2])
 	}
 }

@@ -11,14 +11,20 @@ import (
 	"strings"
 )
 
+// ErrUnsupportedPDF indica que el PDF usa cifrado o estructuras comprimidas
+// no soportadas para edición segura (FG-104); nunca se genera salida corrupta.
+var ErrUnsupportedPDF = errors.New("explorer: PDF no soportado para edición")
+
 // PDFInfo resume la estructura básica de un archivo PDF (H5-05).
 type PDFInfo struct {
-	RelPath          string `json:"relPath"`
-	Version          string `json:"version"`
-	PageCount        int    `json:"pageCount"`
-	Encrypted        bool   `json:"encrypted,omitempty"`
-	UsesObjectStream bool   `json:"usesObjectStream,omitempty"`
-	Pages            []struct {
+	RelPath           string `json:"relPath"`
+	Version           string `json:"version"`
+	PageCount         int    `json:"pageCount"`
+	Encrypted         bool   `json:"encrypted,omitempty"`
+	UsesObjectStream  bool   `json:"usesObjectStream,omitempty"`
+	UsesXRefStream    bool   `json:"usesXRefStream,omitempty"`
+	UnsupportedReason string `json:"unsupportedReason,omitempty"`
+	Pages             []struct {
 		Number   int `json:"number"`
 		ObjNum   int `json:"objNum"`
 		Rotation int `json:"rotation"`
@@ -42,7 +48,23 @@ var (
 	pdfSizeRe      = regexp.MustCompile(`/Size\s+(\d+)`)
 	pdfRootRefRe   = regexp.MustCompile(`/Root\s+(\d+)\s+(\d+)\s+R`)
 	pdfPagesRefRe  = regexp.MustCompile(`/Pages\s+(\d+)\s+(\d+)\s+R`)
+	pdfXRefStmRe   = regexp.MustCompile(`/Type\s*/XRef\b`)
+	pdfObjStmRe    = regexp.MustCompile(`/ObjStm\b`)
+	pdfEncryptRe   = regexp.MustCompile(`/Encrypt\b`)
 )
+
+func checkSupportedPDFForEdit(data []byte) error {
+	if !bytes.HasPrefix(data, []byte("%PDF-")) {
+		return errors.New("el archivo no tiene encabezado %PDF- válido")
+	}
+	if pdfEncryptRe.Match(data) {
+		return fmt.Errorf("%w: el PDF está cifrado con contraseña (FG-104: podés verlo si el visor lo permite, pero no modificarlo sin descifrarlo)", ErrUnsupportedPDF)
+	}
+	if pdfObjStmRe.Match(data) || pdfXRefStmRe.Match(data) {
+		return fmt.Errorf("%w: el PDF usa flujos comprimidos (/ObjStm o /XRef stream) no soportados para edición directa sin riesgo de corrupción (FG-104)", ErrUnsupportedPDF)
+	}
+	return nil
+}
 
 // InspectPDF analiza un PDF local usando Go stdlib puro (H5-05).
 func (s *Store) InspectPDF(relPath string) (PDFInfo, error) {
@@ -64,8 +86,12 @@ func inspectPDFBytes(relPath string, data []byte) (PDFInfo, error) {
 	info := PDFInfo{
 		RelPath:          relPath,
 		Version:          ver,
-		Encrypted:        bytes.Contains(data, []byte("/Encrypt")),
-		UsesObjectStream: bytes.Contains(data, []byte("/ObjStm")),
+		Encrypted:        pdfEncryptRe.Match(data),
+		UsesObjectStream: pdfObjStmRe.Match(data),
+		UsesXRefStream:   pdfXRefStmRe.Match(data),
+	}
+	if err := checkSupportedPDFForEdit(data); errors.Is(err, ErrUnsupportedPDF) {
+		info.UnsupportedReason = err.Error()
 	}
 	objs := parsePDFObjects(data)
 	pageNums := collectOrderedPageObjNums(objs, data)
@@ -98,11 +124,8 @@ func (s *Store) RotatePDF(relPath, destRelPath string, degrees int, pages []int)
 	if err != nil {
 		return SaveResult{}, err
 	}
-	if !bytes.HasPrefix(data, []byte("%PDF-")) {
-		return SaveResult{}, errors.New("archivo PDF inválido")
-	}
-	if bytes.Contains(data, []byte("/Encrypt")) {
-		return SaveResult{}, errors.New("el PDF está cifrado y no se puede rotar sin contraseña")
+	if err := checkSupportedPDFForEdit(data); err != nil {
+		return SaveResult{}, err
 	}
 
 	objs := parsePDFObjects(data)
@@ -202,6 +225,9 @@ func (s *Store) SplitPDF(relPath string, pages []int, destRelPath string) (SaveR
 	if err != nil {
 		return SaveResult{}, err
 	}
+	if err := checkSupportedPDFForEdit(data); err != nil {
+		return SaveResult{}, err
+	}
 	outBytes, err := buildCombinedPDF([]pdfSource{{data: data, pages: pages}})
 	if err != nil {
 		return SaveResult{}, err
@@ -230,6 +256,9 @@ func (s *Store) MergePDFs(relPaths []string, destRelPath string) (SaveResult, er
 		data, entry, err := s.ReadBytes(rp, MaxSaveBytes)
 		if err != nil {
 			return SaveResult{}, err
+		}
+		if err := checkSupportedPDFForEdit(data); err != nil {
+			return SaveResult{}, fmt.Errorf("%s: %w", entry.RelPath, err)
 		}
 		if firstRel == "" {
 			firstRel = entry.RelPath
