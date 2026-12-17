@@ -1,78 +1,75 @@
-# Matriz de Estado Real — Fischglas (Línea Base Paso 0)
+# Matriz de Estado Real — Fischglas (Actualizada tras Paso 4B)
 
-> **Regla de honestidad:** ninguna fila se marca `ok` sin test automatizado real que verifique el comportamiento completo. Si solo el motor Go tiene test y la interfaz JS o el endpoint HTTP no lo tienen, se marca `parcial` o `sin test` explícitamente.
+> **Regla de honestidad:** ninguna fila se marca `ok` sin test automatizado real que verifique el comportamiento completo. Lo que no se puede verificar offline queda registrado en [docs/QA-manual.md](./QA-manual.md).
 >
-> **Nota de fuente:** el archivo `docs/fischglas/guia-de-ruta.md` no existe en este repositorio; la referencia vigente utilizada es el documento de ruta `plan-de-accion-fischglas.md` junto con `AGENTS.md` y `NOTAS.md`.
+> **Nota de fuente:** el archivo `docs/fischglas/guia-de-ruta.md` no existe en este repositorio; la referencia vigente utilizada es `plan-de-accion-fischglas.md` junto con `AGENTS.md` y `NOTAS.md`.
 >
 > **Leyenda de `Estado`:**
-> - `ok`: implementado y cubierto por tests automatizados vigentes en verde con `-race`.
-> - `parcial`: parte implementada y probada (p. ej. motor Go), pero faltan tests de UI/JS, cobertura de casos borde, fuzzing o soporte Android real.
-> - `sin test`: código presente (generalmente UI JS, endpoints del demonio o capa móvil) sin test automatizado que lo verifique.
+> - `ok`: implementado y cubierto por tests automatizados vigentes en verde con `-race` / `node --test`.
+> - `parcial`: parte implementada y probada (p. ej. motor Go o contrato puro), pero faltan pruebas visuales/dispositivo real o queda pendiente Paso 5/7/9.
+> - `sin test`: código presente sin test automatizado que lo verifique.
 > - `no soportada`: todavía no implementada o fuera de alcance en esa plataforma.
 
 ---
 
-## 1. Seguridad, Cimientos y Calidad (`H0`)
+## 1. Seguridad, Cimientos y Calidad (`H0` + Pasos 1–3)
 
 | Función / Visor | PC | Android | Test que la cubre | Estado |
 |---|---|---|---|---|
-| Rate limit de contraseña anti-spoofing de IP (`FG-001` / B1) | Implementado (`127.0.0.1` + túnel CF) | No aplica (invitado en móvil) | `internal/server/auth_test.go` (`TestAuthRateLimitIgnoresSpoofedIPHeaders`, `TestAuthRateLimitTrustsCloudflareOnlyWhenEnabledAndLoopback`, `TestAuthGlobalSlowdownAcrossRotatingIPs`), `internal/daemon/password_test.go` | `ok` |
-| Contraseñas ≥ 8 chars + PBKDF2 600k + rehash desde 100k (`FG-002` / B2) | Implementado (`auth.go`, `bcrypt.go`, UI) | No aplica | `internal/server/auth_test.go` (`TestHashPasswordPolicyFG002`, `TestAuthLegacy100kPBKDF2HashStillWorks`), `internal/vps/bcrypt_test.go` | `ok` |
-| Rate limit detrás de Caddy en modo VPS (Paso 2) | Solo `basic_auth` en Caddyfile (sin rate limit / sin revisar IP cliente) | No aplica | — | `sin test` |
-| Carreras de datos en `server` y `daemon` (`H0-03` / B3, B4) | Corregido | Pendiente compilación Android | `go test -race ./...` (`server_test.go`, `password_test.go`) | `ok` |
-| Separación de módulo `ui/` sin importar `internal/` (`BA-3`) | Implementado | Reutiliza misma separación | `ui/bridge/client_test.go` (`TestUINeverImportsEngineInternal`) | `ok` |
-| Bloqueo sin token en los 56 endpoints nuevos del demonio | Implementado en router del demonio | Igual si usa motor Go | Solo `/status` probado en `daemon_test.go`; **falta tabla de los 56 endpoints** | `sin test` |
-| Bloqueo de escrituras con `Origin`/`Host` ajeno (CSRF local) | Parcial (`ui/app` verifica loopback; falta auditoría + test en los 56 endpoints de `daemon`) | Igual si usa motor Go | `ui/app/server_test.go` (solo UI base); **falta test en endpoints de escritura del demonio** | `sin test` |
-| Proxy UI BA-3 (`/api/explorer/*`, `/api/share/*`, `/explorer-file`, `/qr-image`, `/explorer-cbz-page`) | Implementado | No aplica | `ui/app/explorer_proxy_test.go` (solo 4 rutas; faltan `/api/share/*` y escrituras) | `parcial` |
-| Fuzzing nativo de parsers (PDF, OOXML, ZIP, AXML, ID3, EPUB/CBZ, QR) | Sin fuzz tests | Igual | — | `sin test` |
-| Sincronización automática `ui/app/frontend/` ↔ `mobile/www/shared/` en CI | Script manual (`sync-shared-web.js`), sin chequeo en CI | Afecta directamente | — | `sin test` |
+| Rate limit de contraseña anti-spoofing de IP (`FG-001` / B1) | Implementado (`127.0.0.1` + túnel CF) | No aplica (invitado en móvil) | `internal/server/auth_test.go`, `internal/daemon/password_test.go` | `ok` |
+| Rate limit detrás de Caddy/proxy multi-header en modo VPS (Paso 2) | Corregido: lee últimos valores en `r.Header.Values` + `X-Forwarded-Proto` restringido a proxy confiable | No aplica | `TestAuthTrustForwardedForBehindCaddyMultipleHeadersCannotBypassRateLimit` | `ok` |
+| Contraseñas ≥ 8 chars + PBKDF2 600k + rehash desde 100k (`FG-002` / B2) | Implementado (`auth.go`, `bcrypt.go`, UI) | No aplica | `TestHashPasswordPolicyFG002`, `TestAuthLegacy100kPBKDF2HashStillWorks`, `bcrypt_test.go` | `ok` |
+| Carreras de datos en `server` y `daemon` (`H0-03` / B3, B4) | Corregido | Hereda motor Go | `go test -race ./...` (root + `ui/`) | `ok` |
+| Separación de módulo `ui/` sin importar `internal/` (`BA-3`) | Implementado | Reutiliza separación | `TestUINeverImportsEngineInternal` | `ok` |
+| Bloqueo sin token (`401`) en los 56 endpoints nuevos del demonio (Paso 1) | Implementado con `subtle.ConstantTimeCompare` | Igual si usa motor Go | `internal/daemon/security_table_test.go` (tabla de 56 endpoints) | `ok` |
+| Bloqueo de escrituras con `Origin`/`Host` ajeno (`403` CSRF local) | Implementado en `daemon/api.go` y `ui/app/server.go` | Igual si usa motor Go | `internal/daemon/security_table_test.go`, `ui/app/explorer_proxy_test.go` | `ok` |
+| Fuzzing nativo de los 7 parsers (PDF, OOXML, ZIP, AXML, ID3, EPUB/CBZ, QR) | 60 s c/u (6.795.581 ejecuciones, 0 panics) | Hereda motor Go | `internal/explorer/fuzz_test.go`, `internal/share/fuzz_test.go` | `ok` |
+| Sincronización automática `ui/app/frontend/` ↔ `mobile/www/shared/` en CI (Paso 3) | `sync-shared-web.js --check` + paso en `.github/workflows/ci.yml` | Afecta directamente | `node mobile/scripts/sync-shared-web.js --check` | `ok` |
 
 ---
 
-## 2. Explorador de Archivos (`H1` y `H6`)
+## 2. Explorador de Archivos (`H1`, `H6` y Pasos 1–4)
 
 | Función / Visor | PC | Android | Test que la cubre | Estado |
 |---|---|---|---|---|
-| Abrir carpeta y listar sin modificar ni crear dotfiles (`FG-101` / `H1-01`) | Implementado (Go + UI) | Prototipo JS (`mobile-adapter.js`, no compilado en APK) | `internal/explorer/explorer_test.go` (`TestExplorerListDoesNotModifyFolder`), `internal/daemon/explorer_share_test.go`; **UI JS sin test** | `parcial` |
-| Vistas Lista / Cuadrícula + breadcrumbs (`H1-02`) | Implementado en `explorer.js` | Base CSS/HTML en `mobile/www/` | — | `sin test` |
-| Búsqueda recursiva por nombre/extensión y 4 ordenamientos (`FG-103` / `H1-03`) | Implementado (Go + UI) | Parcial en memoria (`mobile-adapter.js`, sin nativo) | `internal/explorer/explorer_test.go` (`TestExplorerSearchAndSort`), `internal/daemon/explorer_share_test.go`; **UI JS sin test** | `parcial` |
-| Crear carpeta, copiar, mover y renombrar con aviso de conflicto (`H1-04`) | Implementado (Go + UI) | No implementado en `mobile-adapter.js` | `internal/explorer/explorer_test.go` (`TestExplorerCopyMoveRenameConflicts`); **endpoints daemon y UI JS sin test** | `parcial` |
-| Papelera recuperable externa, restaurar y vaciar (`H1-05`) | Implementado (Go + UI) | No implementado en `mobile-adapter.js` | `internal/explorer/explorer_test.go` (`TestExplorerTrashAndRestore`); **endpoints daemon y UI JS sin test** | `parcial` |
-| Carpetas grandes (10.000 archivos paginados) (`H1-06`) | Paginación en Go + "Cargar más" en UI (sin virtualización DOM aún) | Sin lista virtualizada ni prueba real en teléfono | `internal/explorer/explorer_test.go` (`TestExplorerLargeFolder10000Files`); **UI JS y Android sin test** | `parcial` |
-| Cárcel de rutas: `..`, symlinks, absolutas, NUL, Windows `\\?\` / `C:\` (`H1-07`) | Implementado en `explorer.go` | Depende de motor Go / SAF | `TestExplorerPathTraversalAndSymlinkEscape` (cubre `..` y symlink; **faltan NUL, `\\?\`, `C:\`**) | `parcial` |
-| Guardado atómico + copia de respaldo en historial + copia de conflicto (Guía G / `H2-04`) | Implementado (Go + UI) | `saveText` básico sin historial ni conflictos | `TestExplorerAtomicSaveConflictAndHistory`, `TestDaemonExplorerAndShareEndToEnd`; **restore historial vía daemon y UI sin test** | `parcial` |
-| Selector nativo de carpetas Windows (`IFileOpenDialog` COM) | Implementado (`picker_windows.go`) | No aplica | `ui/app/picker_windows_test.go` (`TestWindowsFileOpenDialogCOMAvailable`) | `ok` |
-| Contrato común `FileAdapter` (PC ↔ móvil) | Implementado (`file-adapter.js`) | `mobile-adapter.js` incompleto (sin método recurso suelto) | — | `sin test` |
+| Abrir carpeta y listar sin modificar ni crear dotfiles (`FG-101` / `H1-01`) | Implementado (Go + UI) | Contrato HTTP común + degradación documentada en `docs/ANDROID.md` | `TestExplorerListDoesNotModifyFolder`, `TestDaemonExplorerAndShareEndToEnd`, `file-adapter.contract.test.js` | `ok` |
+| Vistas Lista / Cuadrícula + breadcrumbs (`H1-02`) | Implementado en `explorer.js` + lógica pura en `explorer-core.js` | Responsive + botones ≥ 44 px + restauración `sessionStorage` | `ui/app/frontend/explorer-core.test.js` (`node --test`); render DOM manual en QA | `parcial` |
+| Búsqueda recursiva por nombre/extensión y 4 ordenamientos (`FG-103` / `H1-03`) | Implementado (Go + UI) | Mismo contrato `FileAdapter.search` | `TestExplorerSearchAndSort`, `file-adapter.contract.test.js`, `explorer-core.test.js` | `ok` |
+| Crear carpeta, copiar, mover y renombrar con aviso de conflicto (`H1-04`) | Implementado (Go + UI) | Mismo contrato `FileAdapter` | `TestExplorerCopyMoveRenameConflicts`, `explorer_share_coverage_test.go`, `file-adapter.contract.test.js` | `ok` |
+| Papelera recuperable externa, restaurar y vaciar (`H1-05`) | Implementado (Go + UI) | Mismo contrato `FileAdapter.trash` | `TestExplorerTrashAndRestore`, `explorer_share_coverage_test.go`, `file-adapter.contract.test.js` | `ok` |
+| Carpetas grandes (1.000–10.000 archivos paginados + lista virtualizada) (`H1-06` / Paso 4) | Paginación Go + ventana virtualizada `computeVisibleWindow` + miniaturas `loading="lazy"` | Igual + presupuesto memoria en `docs/ANDROID.md` (pendiente dispositivo físico) | `TestExplorerLargeFolder10000Files`, `explorer-core.test.js` | `parcial` |
+| Cárcel de rutas: `..`, symlinks, absolutas, NUL, Windows `\\?\`, `C:\`, ADS (`H1-07` / Paso 1) | Endurecido en `CleanRelPath` y `ResolveStandalonePath` | Igual | `TestExplorerPathTraversalAndSymlinkEscape`, `TestStandaloneSingleInstancePathJailReadOnlyAndExecutableSafety` | `ok` |
+| Guardado atómico + copia de respaldo en historial + copia de conflicto (`H2-04`) | Implementado (Go + daemon + UI) | Igual vía `FileAdapter.writeText` | `TestExplorerAtomicSaveConflictAndHistory`, `explorer_share_coverage_test.go`, `file-adapter.contract.test.js` | `ok` |
+| Selector nativo de carpetas Windows (`IFileOpenDialog` COM) | Corregido (sin `AttachThreadInput`, chequeo `ctx.Err()` temprano) | No aplica | `TestWindowsFileOpenDialogCOMAvailable`, `TestPickFolderReturnsImmediatelyOnCanceledContext` | `ok` |
+| Contrato común `FileAdapter` raíz-agnóstico + `openStandalone` (Paso 4) | Adaptador HTTP PC | Mismo adaptador si Paso 6/7 valida motor Go | `ui/app/frontend/file-adapter.contract.test.js` (10/10 en Memoria + HTTP loopback) | `ok` |
 
 ---
 
-## 3. Los 21 Visores y Editores Integrados (`H2`, `H5`, `H7`, `H9`)
+## 3. Los 21 Visores y Editores Integrados + Columna "Abrir con" (`H2`, `H5`, `H7`, `H9`, Paso 4B)
 
-> **Nota común:** actualmente existen **0 tests JS (`node --test`)** en el repositorio. Por eso ningún visor tiene cobertura automatizada de su render/interacción en `viewers.js`.
-
-| Visor (`id` en `viewers.js`) | PC | Android | Test que la cubre | Estado |
-|---|---|---|---|---|
-| `image` (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.bmp`, `.ico`, `.avif`) + zoom/rotación/Canvas + EXIF | Visor + editor Canvas + metadatos/limpieza EXIF/PNG en Go | Visor JS compartido (sin EXIF/limpieza sin motor Go) | Backend: `TestExplorerViewerClassificationAndUnsupportedFormat`, `TestExplorerSplitJoinEMLHashesAndStripMetadata`; **UI/Canvas sin test** | `parcial` |
-| `text` (`.txt`, `.log`, código fuente) | Visor + editor + guardado con historial | Visor/editor JS compartido | Backend: `TestExplorerAtomicSaveConflictAndHistory`; **UI JS sin test** | `parcial` |
-| `markdown` (`.md`, `.markdown`) | Vista previa + editor | Visor/editor JS compartido | Backend: clasificación + guardado; **render/editor JS sin test** | `parcial` |
-| `json` (`.json`, `.jsonl`) | Visor formateado + validación + editor | Visor/editor JS compartido | Backend: clasificación + guardado; **UI JS sin test** | `parcial` |
-| `csv` (`.csv`, `.tsv`) | Tabla + filtro + editor | Visor/editor JS compartido | Backend: clasificación + guardado; **parser/UI JS sin test** | `parcial` |
-| `pdf` (`.pdf`) — ver + rotar/separar/unir (`H5-05`) | Visor `<iframe/embed>` nativo + `pdf_ops.go` (xref clásico; **sin encriptados ni xref streams/ObjStm aún**) | WebView Android no siempre renderiza PDF nativo (requiere motor/pdf.js en paso 9) | Backend: `TestPDFInspectRotateSplitAndMergeNeverOverwritesOriginal`, `TestCLIExplorePDFOps`; **faltan tests PDF encriptado/ObjStm y UI JS** | `parcial` |
-| `audio` (`.mp3`, `.wav`, `.ogg`, `.oga`, `.m4a`, `.flac`, `.aac`, `.opus`) + ID3/carátula (`H9-02`) | Reproductor HTML5 + lector ID3v2/v1/`APIC` en Go | Reproductor HTML5 compartido (sin ID3 sin motor Go) | Backend: `TestAudioID3AndCoverReader`; **endpoint `/explorer/audio/meta` y UI JS sin test** | `parcial` |
-| `video` (`.mp4`, `.webm`, `.ogv`, `.mov`, `.mkv`) + subtítulos `.srt`/`.vtt` (`H9-06`) | Reproductor HTML5 + carga `.srt`/`.vtt` en JS | Reproductor HTML5 compartido (códecs dependen del dispositivo) | — | `sin test` |
-| `isolated-web` (`.html`, `.htm`, `.svg`) (`H2-07`) | `<iframe sandbox="">` + `CSP: sandbox` en `/explorer-file` | `<iframe sandbox="">` en JS (sin CSP server sin motor Go) | Proxy: `TestExplorerAndShareProxyRespectsAuthAndLoopback` (`CSP: sandbox`); **UI JS sin test** | `parcial` |
-| `archive` (`.zip`, `.tar`, `.gz`, `.tgz`) (`H2-06`) | Listado, extracción segura (anti Zip Slip/symlinks/bomba) y creación en Go | No soportado sin motor Go | Backend: `TestExplorerZipSafeExtractAndZipSlipBlocked`; **TAR/GZ, endpoints daemon y UI JS sin test** | `parcial` |
-| `apk` (`.apk`) (`H7-06`) | Inspector de entradas + decodificador binario `AndroidManifest.xml` (AXML) en Go | No soportado sin motor Go | Backend: `TestAPKBinaryAXMLDecoder`; **UI JS sin test** | `parcial` |
-| `epub` (`.epub`) (`H9-05`) | Lector de capítulos en Go + memoria de lectura `localStorage` | No soportado sin motor Go | Backend: `TestEPUBCBZAndModularBuilder`; **endpoint daemon y UI JS sin test** | `parcial` |
-| `cbz` (`.cbz`) (`H9-05`) | Lector por páginas en Go + `/explorer-cbz-page` con token | No soportado sin motor Go | Backend: `TestEPUBCBZAndModularBuilder`, proxy: `TestExplorerAndShareProxyRespectsAuthAndLoopback`; **UI JS sin test** | `parcial` |
-| `xlsx` (`.xlsx`) (`H5-01`/`H5-02`) | Lectura y edición quirúrgica OOXML (preserva estilos/medios; **no recalcula fórmulas ni avisa todavía en UI**) | No soportado sin motor Go | Backend: `TestExplorerOOXMLReadAndSurgicalEditPreservesStylesAndMedia`; **fórmulas/aviso UI y endpoints daemon sin test** | `parcial` |
-| `docx` (`.docx`) (`H5-03`) | Lectura y edición quirúrgica de párrafos OOXML (preserva medios/estilos) | No soportado sin motor Go | Backend: `TestExplorerOOXMLReadAndSurgicalEditPreservesStylesAndMedia`; **endpoints daemon y UI JS sin test** | `parcial` |
-| `pptx` (`.pptx`) (`H5-04`) | Lectura y edición quirúrgica de textos por diapositiva OOXML | No soportado sin motor Go | Backend: `TestExplorerOOXMLReadAndSurgicalEditPreservesStylesAndMedia`; **endpoints daemon y UI JS sin test** | `parcial` |
-| `contact-cal` (`.vcf`, `.ics`) (`H7-03`) | Parser/visor en `viewers.js` | Visor JS compartido | — | `sin test` |
-| `eml` (`.eml`) (`H7-02`) | Parser MIME + guardar adjunto en Go + visor JS | No soportado sin motor Go | Backend: `TestExplorerSplitJoinEMLHashesAndStripMetadata`; **endpoints daemon y UI JS sin test** | `parcial` |
-| `font` (`.ttf`, `.otf`, `.woff`, `.woff2`) (`H7-04`) | Vista previa con `FontFace` API en `viewers.js` | Visor JS compartido | — | `sin test` |
-| `gpx` (`.gpx`) (`H7-04`) | Parser XML + trazado SVG en `viewers.js` | Visor JS compartido | — | `sin test` |
-| `unsupported` (cualquier otra extensión, `FG-104`) | Metadatos reales + aviso claro sin fallar (nunca ejecuta binarios) | Fallback JS compartido | Backend: `TestExplorerViewerClassificationAndUnsupportedFormat`; **UI JS sin test** | `parcial` |
+| Visor (`id`) | PC | Android | Abrir con (Win / Lin / macOS / Android / iOS) | Test que la cubre | Estado |
+|---|---|---|---|---|---|
+| `image` (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.bmp`, `.ico`, `.avif`) | Visor + Canvas + EXIF/limpieza Go | Visor JS compartido (EXIF con motor Go) | Win `HKCU` (`images`), Lin `image/*`, macOS `Alternate`, Android `image/*` (`content://`), iOS `public.image` | `TestExplorerViewerClassificationAndUnsupportedFormat`, `TestExplorerSplitJoinEMLHashesAndStripMetadata`, `openwith_test.go`, `manifest.test.js` | `parcial` |
+| `text` (`.txt`, `.log`, código fuente) | Visor + editor + historial | Visor/editor compartido | Win (`documents`/`data`), Lin `text/plain`, macOS `Alternate`, Android `text/*`, iOS `public.plain-text` | `TestExplorerAtomicSaveConflictAndHistory`, `file-adapter.contract.test.js`, `openwith_test.go`, `manifest.test.js` | `parcial` |
+| `markdown` (`.md`, `.markdown`) | Vista previa + editor | Visor/editor compartido | Win (`documents`), Lin `text/markdown`, macOS `Alternate`, Android `text/*`, iOS `markdown` | `TestStandaloneSingleInstancePathJailReadOnlyAndExecutableSafety`, `openwith_test.go`, `manifest.test.js` | `parcial` |
+| `json` (`.json`, `.jsonl`) | Visor formateado + editor | Visor/editor compartido | Win (`data`), Lin `application/json`, macOS `Alternate`, Android `application/json`, iOS `public.json` | Backend + `openwith_test.go` + `manifest.test.js`; render JS sin test | `parcial` |
+| `csv` (`.csv`, `.tsv`) | Tabla + filtro + editor | Visor/editor compartido | Win (`data`), Lin `text/csv`, macOS `Alternate`, Android `text/*`, iOS `comma-separated-values-text` | Backend + `openwith_test.go` + `manifest.test.js`; parser JS pasa a Paso 5 | `parcial` |
+| `pdf` (`.pdf`) — ver + rotar/separar/unir | Visor nativo + `pdf_ops.go` (`FG-104` para encriptados/ObjStm; xref streams/ObjStm en Paso 5) | WebView Android requiere motor/pdf.js (Paso 9) | Win (`documents`), Lin `application/pdf`, macOS `Alternate`, Android `application/pdf`, iOS `com.adobe.pdf` | `TestPDFInspectRotateSplitAndMergeNeverOverwritesOriginal`, `TestPDFUnsupportedEncryptedAndObjStmNeverCorruptOrOverwrite`, `FuzzPDFParser` | `parcial` |
+| `audio` (`.mp3`, `.wav`, `.ogg`, `.m4a`, `.flac`, `.aac`, `.opus`) + ID3 | Reproductor HTML5 + lector ID3v2/v1/`APIC` Go | Reproductor HTML5 (ID3 con motor Go) | Win (`audio`), Lin `audio/*`, macOS `Alternate`, Android `audio/*`, iOS `public.audio` | `TestAudioID3AndCoverReader`, `FuzzAudioID3Parser`, `explorer_share_coverage_test.go`, `openwith_test.go`, `manifest.test.js` | `parcial` |
+| `video` (`.mp4`, `.webm`, `.ogv`, `.mov`, `.mkv`) + `.srt`/`.vtt` | Reproductor HTML5 + subtítulos `.srt`/`.vtt` | Reproductor HTML5 (códecs nativos del dispositivo) | Win (`video`), Lin `video/*`, macOS `Alternate`, Android `video/*`, iOS `public.movie` | `openwith_test.go`, `manifest.test.js`; parser `.srt→.vtt` pasa a Paso 5 | `parcial` |
+| `isolated-web` (`.html`, `.htm`, `.svg`) | `<iframe sandbox="">` + `CSP: sandbox` | `<iframe sandbox="">` | Win (`web`), Lin `text/html;image/svg+xml`, macOS `Alternate`, Android `text/*;image/*`, iOS `public.html` | `TestExplorerAndShareProxyRespectsAuthAndLoopback`, `standalone_test.go` | `parcial` |
+| `archive` (`.zip`, `.tar`, `.gz`, `.tgz`) | Listado, extracción segura (anti Zip Slip/bomba) y creación | Con motor Go (degrada con aviso sin motor) | Win (`archives`), Lin `application/zip;x-tar;gzip`, macOS `Alternate`, Android `zip/tar/gzip`, iOS `public.zip-archive` | `TestExplorerZipSafeExtractAndZipSlipBlocked`, `FuzzZipArchiveParser`; TAR/GZ en Paso 5 | `parcial` |
+| `apk` (`.apk`) | Inspector + decodificador binario `AndroidManifest.xml` (AXML) | Con motor Go | Win (`archives`), Lin `vnd.android.package-archive`, macOS `Alternate`, Android `vnd.android.package-archive`, iOS N/A | `TestAPKBinaryAXMLDecoder`, `FuzzAPKBinaryManifestAXML`, `explorer_share_coverage_test.go` | `ok` |
+| `epub` (`.epub`) | Lector de capítulos Go + memoria lectura | Con motor Go | Win (`ebooks`), Lin `application/epub+zip`, macOS `Alternate`, Android `application/epub+zip`, iOS `org.idpf.epub-container` | `TestEPUBCBZAndModularBuilder`, `FuzzEPUBAndCBZParsers`, `explorer_share_coverage_test.go` | `parcial` |
+| `cbz` (`.cbz`) | Lector por páginas Go + `/explorer-cbz-page` | Con motor Go | Win (`ebooks`), Lin `vnd.comicbook+zip`, macOS `Alternate`, Android `vnd.comicbook+zip`, iOS `public.zip-archive` | `TestEPUBCBZAndModularBuilder`, `FuzzEPUBAndCBZParsers`, `TestExplorerAndShareProxyRespectsAuthAndLoopback` | `parcial` |
+| `xlsx` (`.xlsx`) | Lectura/edición quirúrgica OOXML + valores cacheados + protección de fórmulas + aviso UI (Paso 2) | Con motor Go | Win (`office`), Lin `spreadsheetml.sheet`, macOS `Alternate`, Android `spreadsheetml.sheet`, iOS `spreadsheetml.sheet` | `TestExplorerOOXMLReadAndSurgicalEditPreservesStylesAndMedia`, `TestXLSXFormulasShowCachedValuesAndPreserveFormulasOnEdit`, `FuzzOOXMLParsers` | `ok` |
+| `docx` (`.docx`) | Lectura y edición quirúrgica párrafos OOXML | Con motor Go | Win (`office`), Lin `wordprocessingml.document`, macOS `Alternate`, Android `wordprocessingml.document`, iOS `wordprocessingml.document` | `TestExplorerOOXMLReadAndSurgicalEditPreservesStylesAndMedia`, `FuzzOOXMLParsers`, `explorer_share_coverage_test.go` | `ok` |
+| `pptx` (`.pptx`) | Lectura y edición quirúrgica diapositivas OOXML | Con motor Go | Win (`office`), Lin `presentationml.presentation`, macOS `Alternate`, Android `presentationml.presentation`, iOS `presentationml.presentation` | `TestExplorerOOXMLReadAndSurgicalEditPreservesStylesAndMedia`, `FuzzOOXMLParsers`, `explorer_share_coverage_test.go` | `ok` |
+| `contact-cal` (`.vcf`, `.ics`) | Parser/visor en `viewers-docs.js` | Visor JS compartido | Win (`specialized`), Lin `text/vcard;text/calendar`, macOS `Alternate`, Android `text/*`, iOS `vcard/ics` | `openwith_test.go`, `manifest.test.js`; parser JS pasa a Paso 5 | `parcial` |
+| `eml` (`.eml`) | Parser MIME + guardar adjunto Go + visor JS | Con motor Go | Win (`specialized`), Lin `message/rfc822`, macOS `Alternate`, Android `message/rfc822`, iOS `com.apple.mail.email` | `TestExplorerSplitJoinEMLHashesAndStripMetadata`, `explorer_share_coverage_test.go` | `parcial` |
+| `font` (`.ttf`, `.otf`, `.woff`, `.woff2`) | Vista previa `FontFace` API en `viewers-docs.js` | Visor JS compartido | Win (`specialized`), Lin `font/*`, macOS `Alternate`, Android `font/ttf` + `octet-stream`, iOS `public.font` | `openwith_test.go`, `manifest.test.js`; UI `FontFace` manual en QA | `parcial` |
+| `gpx` (`.gpx`) | Parser XML + trazado SVG en `viewers-docs.js` | Visor JS compartido | Win (`specialized`), Lin `application/gpx+xml`, macOS `Alternate`, Android `application/gpx+xml`, iOS `com.topografix.gpx` | `openwith_test.go`, `manifest.test.js`; parser GPX pasa a Paso 5 | `parcial` |
+| `unsupported` (cualquier otra extensión / ejecutables, `FG-104`) | Metadatos reales + aviso claro; ejecutables nunca se ejecutan | Fallback JS compartido | Win/Lin/macOS/Android (`application/octet-stream`) siempre solo inspección | `TestExplorerViewerClassificationAndUnsupportedFormat`, `TestStandaloneSingleInstancePathJailReadOnlyAndExecutableSafety` | `ok` |
 
 ---
 
@@ -80,14 +77,13 @@
 
 | Función / Visor | PC | Android | Test que la cubre | Estado |
 |---|---|---|---|---|
-| Escaneo de secretos obligatorio previo a compartir (`H3-01`) | Implementado (`ScanBeforeShare`) | No crea salas (solo invitado) | `internal/share/share_test.go` (`TestShareSecretsScanBlocksUnlessConfirmed`) | `ok` |
-| Puerto separado dueño vs invitados en `127.0.0.1` + tokens 32B/SHA-256 + `#fragment → POST → cookie HttpOnly` | Implementado (`share.go`) | Invitado vía navegador/WebView | `TestShareViewEditRolesForceFollowKickAndRevoke`, `TestDaemonExplorerAndShareEndToEnd` | `ok` |
-| Generador QR ISO/IEC 18004 stdlib (SVG y PNG) (`H3-02`, `H8-02`) | Implementado (`qr.go`, `/qr`, `/qr-image`, Paso 4 y *Mis sitios*) | Puede mostrar SVG/PNG vía motor | `TestQREncoderSpecVectorsAndOutputs`, `TestDaemonExplorerAndShareEndToEnd`, `TestCLIExploreListSearchHashAndQR`, `TestExplorerAndShareProxyRespectsAuthAndLoopback` | `ok` |
-| Contraseña opcional, vencimiento, expulsión y cierre instantáneo (`H3-03`, `H3-07`, `H3-08`) | Implementado (`share.go`) | Invitado recibe corte | `TestShareViewEditRolesForceFollowKickAndRevoke` (con `-race`) | `ok` |
-| Long polling presentador + modo libre + "obligar a seguir" en servidor (`H3-04..H3-06`) | Implementado (cero SSE) | Invitado web | `TestShareViewEditRolesForceFollowKickAndRevoke`; **UI invitado (`guest_ui.go`) sin test JS** | `parcial` |
-| Roles separados Ver (`403` escritura) y Editar + subida por partes + conflictos + historial (`H4-01..H4-04`) | Implementado | Invitado web | `TestShareViewEditRolesForceFollowKickAndRevoke`, `TestShareChunkedUploadConflictPreservationAndHistory` | `ok` |
-| Túnel público opcional de sala con `confirm: true` y cierre automático | Implementado en demonio (mock probado; **túnel real no verificado offline**) | No crea salas | `TestDaemonExplorerAndShareEndToEnd` (solo túnel simulado) | `parcial` |
-| Interfaz web del dueño para crear/gestionar salas (`explorer.js`) | Implementado | No aplica en v1 Android | — | `sin test` |
+| Escaneo de secretos obligatorio previo a compartir (`H3-01`) | Implementado (`ScanBeforeShare`) | No crea salas (solo invitado) | `TestShareSecretsScanBlocksUnlessConfirmed`, `explorer_share_coverage_test.go` | `ok` |
+| Puerto separado dueño vs invitados en `127.0.0.1` + tokens 32B/SHA-256 + `#fragment → POST → cookie HttpOnly` | Implementado (`share.go` + `handlers.go`) | Invitado vía navegador/WebView | `TestShareViewEditRolesForceFollowKickAndRevoke`, `TestDaemonExplorerAndShareEndToEnd` | `ok` |
+| Generador QR ISO/IEC 18004 stdlib (SVG y PNG) (`H3-02`, `H8-02`) | Implementado (`qr.go`, `/qr`, `/qr-image`) | Puede mostrar SVG/PNG | `TestQREncoderSpecVectorsAndOutputs`, `FuzzEncodeQR`, `TestCLIExploreListSearchHashAndQR` | `ok` |
+| Contraseña opcional, vencimiento, expulsión y cierre instantáneo (`H3-03`, `H3-07`, `H3-08`) | Implementado (`Room.Close` con fallback forzado 1 s) | Invitado recibe corte | `TestShareViewEditRolesForceFollowKickAndRevoke` (con `-race`) | `ok` |
+| Long polling presentador + modo libre + "obligar a seguir" en servidor (`H3-04..H3-06`) | Implementado (cero SSE) | Invitado web | `TestShareViewEditRolesForceFollowKickAndRevoke`; UI invitado manual en QA | `parcial` |
+| Roles separados Ver (`403`) y Editar + subida por partes + conflictos + historial (`H4-01..H4-04`) | Implementado | Invitado web | `TestShareViewEditRolesForceFollowKickAndRevoke`, `TestShareChunkedUploadConflictPreservationAndHistory` | `ok` |
+| Túnel público opcional de sala con `confirm: true` y cierre automático | Mock probado; túnel real en QA manual | No crea salas | `TestDaemonExplorerAndShareEndToEnd` | `parcial` |
 
 ---
 
@@ -95,12 +91,12 @@
 
 | Función / Visor | PC | Android | Test que la cubre | Estado |
 |---|---|---|---|---|
-| Hashes de archivo (SHA-256, SHA-1, MD5) (`H7-07`) | Go + daemon + CLI + UI | No soportado sin motor Go | `TestExplorerSplitJoinEMLHashesAndStripMetadata`, `TestCLIExploreListSearchHashAndQR` | `ok` |
-| Partir y unir archivos con verificación SHA-256 (`H7-05`) | Go + daemon + CLI | No soportado sin motor Go | `TestExplorerSplitJoinEMLHashesAndStripMetadata`; **CLI `split`/`join` y endpoints daemon sin test** | `parcial` |
-| Limpieza de metadatos EXIF/PNG sin pisar original (`PEC-807`) | Go + daemon + CLI + UI | No soportado sin motor Go | `TestExplorerSplitJoinEMLHashesAndStripMetadata`; **CLI `strip-meta` y endpoints daemon sin test** | `parcial` |
-| Diff de dos archivos de texto (`H7-07`) | Go + daemon + UI | No soportado sin motor Go | — | `sin test` |
-| CLI `click2site explore` (12 subcomandos + JSON + códigos `0/1/2`) | Implementado (`explore.go`) | No aplica | `explore_test.go` cubre 7 subcomandos (`list`, `search`, `hash`, `qr`, `pdf-*`); **faltan `split`, `join`, `zip`, `unzip`, `strip-meta` y contrato de códigos `0/1/2` en errores** | `parcial` |
-| OCR local (`Tesseract.js`) y conversión video/audio (`ffmpeg.wasm`) | Postergado al Paso 9 (requiere dependencias) | Postergado al Paso 9 | — | `no soportada` |
+| Hashes de archivo (SHA-256, SHA-1, MD5) (`H7-07`) | Go + daemon + CLI + UI | Con motor Go | `TestExplorerSplitJoinEMLHashesAndStripMetadata`, `TestCLIExploreListSearchHashAndQR` | `ok` |
+| Partir y unir archivos con verificación SHA-256 (`H7-05`) | Go + daemon + CLI | Con motor Go | `TestExplorerSplitJoinEMLHashesAndStripMetadata`, `TestCLIExploreAllSubcommandsAndExitCodes` | `ok` |
+| Limpieza de metadatos EXIF/PNG sin pisar original (`PEC-807`) | Go + daemon + CLI + UI | Con motor Go | `TestExplorerSplitJoinEMLHashesAndStripMetadata`, `TestCLIExploreAllSubcommandsAndExitCodes` | `ok` |
+| Diff de dos archivos de texto (`H7-07`) | Go + daemon + UI | Con motor Go | `TestExplorerDiffTextsAndEndpoint` (`extra_features_test.go`, `explorer_share_coverage_test.go`) | `ok` |
+| CLI `click2site explore` (12 subcomandos + contrato JSON + códigos `0/1/2`) (Paso 1) | Implementado (`explore.go`) | No aplica | `TestCLIExploreListSearchHashAndQR`, `TestCLIExplorePDFOps`, `TestCLIExploreAllSubcommandsAndExitCodes` | `ok` |
+| OCR local (`Tesseract.js`) y conversión video/audio (`ffmpeg.wasm`) | Postergado al Paso 9 | Postergado al Paso 9 | — | `no soportada` |
 
 ---
 
@@ -108,13 +104,13 @@
 
 | Función / Visor | PC | Android | Test que la cubre | Estado |
 |---|---|---|---|---|
-| Modo Música persistente + listas `.m3u` + `MediaSession` (`H9-01..H9-03`) | Implementado en `explorer.js` + `audio_meta.go` | `MediaSession` en `mobile-adapter.js` (no verificado en teléfono) | Solo lector ID3 Go (`TestAudioID3AndCoverReader`); **cola/barra/`.m3u`/UI sin test** | `sin test` |
-| Modo Fotos (galería/presentación) (`H9-04`) | Implementado en `explorer.js` | Compartible tras unificar UI | — | `sin test` |
-| Modo Lectura (libros/cómics/MD con memoria) (`H9-05`) | Backend `ebook.go` + UI `explorer.js`/`viewers.js` | Sin motor Go todavía | Backend `TestEPUBCBZAndModularBuilder`; **UI JS sin test** | `parcial` |
-| Modo Video (`H9-06`) | Implementado en `explorer.js`/`viewers.js` | Compartible | — | `sin test` |
-| Pizarra propia en Canvas (`H10-02`) | Implementado en `explorer.js` | Sin prueba táctil | — | `sin test` |
-| Temas (Claro/Oscuro/Aero/Sepia) y densidad (`H10-01`) | Implementado en `explorer.js`/`style.css` | Base parcial en `mobile.css` | — | `sin test` |
-| Constructor Modular de Plantillas `.fg-template.json` + export HTML cero-CDN (`H10-04`) | Backend `builder.go` + pestaña `🧩 Plantilla` | No prioritario en móvil | Backend `TestEPUBCBZAndModularBuilder`; **endpoints daemon y UI JS sin test** | `parcial` |
+| Modo Música persistente + listas `.m3u` + `MediaSession` (`H9-01..H9-03`) | `explorer-modes.js` + `audio_meta.go` | `MediaSession` (QA dispositivo físico) | Backend `TestAudioID3AndCoverReader`, `explorer_share_coverage_test.go`; UI audio manual en QA | `parcial` |
+| Modo Fotos (galería/presentación) (`H9-04`) | `explorer-modes.js` | Compartido | QA visual manual | `sin test` |
+| Modo Lectura (libros/cómics/MD con memoria) (`H9-05`) | `ebook.go` + `explorer-modes.js` | Con motor Go | Backend `TestEPUBCBZAndModularBuilder`, `FuzzEPUBAndCBZParsers` | `parcial` |
+| Modo Video (`H9-06`) | `explorer-modes.js` + `viewers.js` | Compartido | QA visual manual | `sin test` |
+| Pizarra propia en Canvas (`H10-02`) | `explorer-modes.js` | Sin prueba táctil | QA visual manual | `sin test` |
+| Temas (Claro/Oscuro/Aero/Sepia) y densidad (`H10-01`) | `explorer.js` + `style.css` | Base en `mobile.css` | QA visual manual | `sin test` |
+| Constructor Modular `.fg-template.json` + export HTML cero-CDN (`H10-04`) | `builder.go` + `explorer-modes.js` | No prioritario en móvil | `TestEPUBCBZAndModularBuilder`, `explorer_share_coverage_test.go` | `parcial` |
 
 ---
 
@@ -122,11 +118,11 @@
 
 | Función / Visor | PC | Android | Test que la cubre | Estado |
 |---|---|---|---|---|
-| 20 plantillas embebidas + scaffold + sin CDN (`H0-06`) | Implementado | No aplica (publicación PC) | `TestAll20TemplatesScaffoldServeAndZeroCDN`, `scaffold_test.go`, `wave2_test.go`, `wave3_test.go` | `ok` |
-| Editor Visual de Páginas (Nivel 1, `editor.go` + `editor.js`) | Implementado | No aplica | Backend: `ui/app/editor_test.go`; **frontend `editor.js` sin test JS** | `parcial` |
+| 20 plantillas embebidas + scaffold + sin CDN (`H0-06`) | Implementado | No aplica | `TestAll20TemplatesScaffoldServeAndZeroCDN`, `scaffold_test.go`, `wave2_test.go`, `wave3_test.go` | `ok` |
+| Editor Visual de Páginas (Nivel 1, `editor.go` + `editor.js`) | Implementado | No aplica | Backend `ui/app/editor_test.go`; UI manual en QA | `parcial` |
 | Publicación local + túneles (`quick`/`named`/`ssh`) + hot-update + rollback | Implementado | No aplica | `internal/daemon/*_test.go`, `internal/tunnel/*_test.go`, `internal/cli/rollback_test.go` | `ok` |
-| Proveedores estáticos (Netlify, Vercel, Cloudflare Workers + OAuth PKCE) | Implementado | No aplica | `internal/provider/provider_test.go`, `internal/cli/provider_test.go` (APIs simuladas; **red real no verificada**) | `parcial` |
-| Despliegue VPS por SSH + Caddy + `basic_auth` + rollback | Implementado | No aplica | `internal/vps/vps_test.go` (incluye `TestLocalProbeBasicAuthFallbackNoConcatenation`); **Docker E2E pendiente de CI Linux** | `parcial` |
+| Proveedores estáticos (Netlify, Vercel, Cloudflare Workers + OAuth PKCE) | Implementado | No aplica | `internal/provider/provider_test.go`, `internal/cli/provider_test.go` (APIs simuladas) | `parcial` |
+| Despliegue VPS por SSH + Caddy + `basic_auth` + rollback | Implementado (`localProbeCommand` corregido) | No aplica | `internal/vps/vps_test.go` (incluye `TestDeployReleaseProbeHandlesBasicAuthFallback`); Docker E2E en CI Linux | `parcial` |
 
 ---
 
@@ -134,19 +130,10 @@
 
 | Función / Visor | PC | Android | Test que la cubre | Estado |
 |---|---|---|---|---|
-| Argumento `click2site-ui <archivo>...` + instancia única + sesión archivo suelto (Paso 4B-A) | No implementado aún | No aplica (usa Intent) | — | `no soportada` |
-| Registro "Abrir con" Windows `HKCU` + desinstalación completa (Paso 4B-B) | No implementado aún (instalador base sí probado) | No aplica | Instalador base: `ui/installer/installer_test.go`; **"Abrir con" aún no existe** | `no soportada` |
-| Archivo `.desktop` Linux con 21 MIME types sin `xdg-mime default` (Paso 4B-C) | No implementado aún | No aplica | — | `no soportada` |
-| `Info.plist` macOS (`CFBundleDocumentTypes` + `Alternate`) (Paso 4B-D) | No implementado aún | No aplica | — | `no soportada` |
-| Manifest Android 21 MIME types + `content://` sin `MANAGE_EXTERNAL_STORAGE` (Paso 4B-E) | No aplica | Esqueleto inicial (`AndroidManifest.intents.xml` parcial, sin validador ni `content://` real) | — | `sin test` |
-| Motor Go compilado para Android (`GOOS=android GOARCH=arm64`, Paso 6–7) | No aplica | No iniciado aún | — | `no soportada` |
-| UI táctil móvil (objetivos ≥ 44 px, responsive, botón atrás, rotación, listas virtualizadas) | No aplica | Base inicial sin virtualización ni tests | — | `sin test` |
-
----
-
-## 9. Resumen de Celdas `sin test` (visibles para atacar en Pasos 1–4)
-
-1. **Seguridad / Demonio:** tabla de rechazo sin token de los 56 endpoints nuevos; bloqueo de escrituras con `Origin`/`Host` ajeno; rate limit en modo VPS detrás de Caddy; fuzz tests de los 7 parsers (PDF, OOXML, ZIP, AXML, ID3, EPUB/CBZ, QR); chequeo en CI de sincronización `mobile/www`.
-2. **Frontend JS (0 archivos `node --test` hoy):** contrato `FileAdapter`, lógica de los 21 visores (`viewers.js`), `video` + `.srt`/`.vtt`, `contact-cal`, `font`, `gpx`, vistas lista/cuadrícula (`explorer.js`), panel de compartir del dueño, modos (Música, Fotos, Video), Pizarra Canvas, temas/densidad, UI táctil móvil.
-3. **Backend / CLI sin cobertura directa:** `DiffTexts` (`internal/explorer/tools.go`), subcomandos CLI `split`/`join`/`zip`/`unzip`/`strip-meta` y códigos de salida `0/1/2` de `explore`, y los endpoints daemon no ejercitados en `explorer_share_test.go`.
-4. **Móvil:** validación XML de `AndroidManifest.intents.xml` y contrato `FileAdapter` móvil.
+| Argumento `click2site-ui <archivo>...` + instancia única + sesión archivo suelto (Paso 4B-A) | Implementado (`standalone.go`, `main.go`, `explorer.js`) | No aplica (usa Intent) | `ui/app/standalone_test.go` (espacios, Unicode, UNC, `\\?\`, instancia única, cárcel `403`, solo lectura, ejecutables `unsupported`) | `ok` |
+| Registro "Abrir con" Windows `HKCU` + desinstalación completa (Paso 4B-B) | Implementado (`openwith.go`, `openwith_windows.go`, `server.go`, `os_windows.go`; todo *No* por defecto; jamás toca `UserChoice`) | No aplica | `ui/installer/openwith_test.go` (golden file `.reg` + `MemoryRegistry` aplicar/revertir sin huérfanos) | `ok` |
+| Archivo `.desktop` Linux con 21 MIME types sin `xdg-mime default` (Paso 4B-C) | Implementado (`RenderLinuxDesktopEntry` + `os_linux.go`) | No aplica | `TestLinuxDesktopEntryValidAndNeverRunsXdgMimeDefault` | `ok` |
+| `Info.plist` macOS (`CFBundleDocumentTypes` + `Alternate` + `InPlace`) (Paso 4B-D) | Implementado (`RenderMacOSInfoPlist` + `os_darwin.go`) | No aplica | `TestMacOSInfoPlistValidXMLAlternateRankAndOpenInPlace` | `ok` |
+| Manifest Android 21 MIME types + `content://` sin `MANAGE_EXTERNAL_STORAGE` + iOS UTI (Paso 4B-E/F) | No aplica | `AndroidManifest.intents.xml` + `Info.plist.additions.xml` validados; prueba real en teléfono pendiente | `mobile/android/manifest.test.js` (`node --test`), `file-adapter.contract.test.js` (`openStandalone`) | `parcial` |
+| UI táctil móvil (≥ 44 px, responsive, botón atrás, rotación, listas virtualizadas) (Paso 4) | Responsive CSS compartido | `style.css` + `mobile/www/index.html` (`sessionStorage`, `computeVisibleWindow`); falta prueba táctil física | `explorer-core.test.js` | `parcial` |
+| Motor Go compilado para Android (`GOOS=android GOARCH=arm64`, Paso 6–7) | No aplica | Pendiente Paso 6 (NDK no instalado en este equipo) | — | `no soportada` |
