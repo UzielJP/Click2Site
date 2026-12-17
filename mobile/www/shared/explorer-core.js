@@ -195,16 +195,82 @@
 
   function parseGPXPoints(xmlText) {
     const pts = [];
-    const re = /<(?:trkpt|wpt|rtept)\b[^>]*\blat="([^"]+)"[^>]*\blon="([^"]+)"/gi;
+    const re = /<(?:trkpt|wpt|rtept)\b([^>]*)>([\s\S]*?)<\/(?:trkpt|wpt|rtept)>|<(?:trkpt|wpt|rtept)\b([^>]*)\/>/gi;
     let m;
     while ((m = re.exec(String(xmlText || ''))) !== null) {
-      const lat = Number(m[1]);
-      const lon = Number(m[2]);
-      if (Number.isFinite(lat) && Number.isFinite(lon)) {
-        pts.push({ lat, lon });
-      }
+      const attrs = m[1] || m[3] || '';
+      const inner = m[2] || '';
+      const latM = /\blat="([^"]+)"/i.exec(attrs);
+      const lonM = /\blon="([^"]+)"/i.exec(attrs);
+      if (!latM || !lonM) continue;
+      const lat = Number(latM[1]);
+      const lon = Number(lonM[1]);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+      const eleM = /<ele>([^<]+)<\/ele>/i.exec(inner);
+      const ele = eleM ? Number(eleM[1]) : 0;
+      pts.push({ lat, lon, ele: Number.isFinite(ele) ? ele : 0 });
     }
     return pts;
+  }
+
+  function computeGPXStats(pts) {
+    if (!Array.isArray(pts) || !pts.length) {
+      return { count: 0, distKm: 0, minEle: 0, maxEle: 0, polyline: '' };
+    }
+    let distKm = 0;
+    let minEle = Number(pts[0].ele || 0), maxEle = minEle;
+    let minLat = pts[0].lat, maxLat = pts[0].lat, minLon = pts[0].lon, maxLon = pts[0].lon;
+    const toRad = (d) => (d * Math.PI) / 180;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const ele = Number(p.ele || 0);
+      minLat = Math.min(minLat, p.lat); maxLat = Math.max(maxLat, p.lat);
+      minLon = Math.min(minLon, p.lon); maxLon = Math.max(maxLon, p.lon);
+      minEle = Math.min(minEle, ele); maxEle = Math.max(maxEle, ele);
+      if (i > 0) {
+        const q = pts[i - 1];
+        const dLat = toRad(p.lat - q.lat), dLon = toRad(p.lon - q.lon);
+        const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(q.lat)) * Math.cos(toRad(p.lat)) * Math.sin(dLon / 2) ** 2;
+        distKm += 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+    }
+    const dLonSpan = Math.max(0.0001, maxLon - minLon);
+    const dLatSpan = Math.max(0.0001, maxLat - minLat);
+    const polyline = pts.map((p) => {
+      const x = 20 + ((p.lon - minLon) / dLonSpan) * 560;
+      const y = 240 - ((p.lat - minLat) / dLatSpan) * 220;
+      return x.toFixed(1) + ',' + y.toFixed(1);
+    }).join(' ');
+    return { count: pts.length, distKm, minEle, maxEle, polyline };
+  }
+
+  function parseMarkdownBlocks(raw) {
+    const lines = String(raw || '').replace(/\r\n/g, '\n').split('\n');
+    const blocks = [];
+    let inCode = false;
+    let codeBuf = [];
+    for (const line of lines) {
+      if (line.trim().startsWith('```')) {
+        if (inCode) {
+          blocks.push({ type: 'code', text: codeBuf.join('\n') });
+          codeBuf = [];
+          inCode = false;
+        } else {
+          inCode = true;
+        }
+        continue;
+      }
+      if (inCode) { codeBuf.push(line); continue; }
+      if (/^###\s+/.test(line)) blocks.push({ type: 'h3', text: line.replace(/^###\s+/, '') });
+      else if (/^##\s+/.test(line)) blocks.push({ type: 'h2', text: line.replace(/^##\s+/, '') });
+      else if (/^#\s+/.test(line)) blocks.push({ type: 'h1', text: line.replace(/^#\s+/, '') });
+      else if (/^[-*]\s+/.test(line)) blocks.push({ type: 'li', text: line.replace(/^[-*]\s+/, '') });
+      else if (/^>\s+/.test(line)) blocks.push({ type: 'quote', text: line.replace(/^>\s+/, '') });
+      else if (line.trim() === '') blocks.push({ type: 'spacer', text: '' });
+      else blocks.push({ type: 'p', text: line });
+    }
+    if (inCode && codeBuf.length) blocks.push({ type: 'code', text: codeBuf.join('\n') });
+    return blocks;
   }
 
   // Cálculo de ventana visible para listas virtualizadas (1.000+ archivos sin saturar DOM).
@@ -272,6 +338,8 @@
     parseVCF,
     parseICS,
     parseGPXPoints,
+    computeGPXStats,
+    parseMarkdownBlocks,
     computeVisibleWindow,
     classifyViewerExtension,
     VIEWER_EXT_MAP

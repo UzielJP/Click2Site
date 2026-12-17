@@ -355,22 +355,27 @@
     async abrir(contenedor, archivo, ctx) {
       const raw = await ctx.adapter.readText(ctx.root, archivo.relPath);
       contenedor.textContent = '';
-      const blocks = raw.replace(/\r\n/g, '\n').split(/BEGIN:(?:VCARD|VEVENT)/i).slice(1);
-      if (!blocks.length) {
+      const core = global.FischglasCore;
+      const cards = core && core.parseVCF ? core.parseVCF(raw) : [];
+      const events = core && core.parseICS ? core.parseICS(raw) : [];
+      if (!cards.length && !events.length) {
         contenedor.appendChild(el('pre', { className: 'v-pre' }, raw));
         return { irA() {}, cerrar() {} };
       }
-      blocks.forEach((blk) => {
+      cards.forEach((c) => {
         const card = el('div', { className: 'v-subpanel' });
-        blk.split('\n').forEach((line) => {
-          if (/^END:/i.test(line) || !line.includes(':')) return;
-          const idx = line.indexOf(':');
-          const key = line.slice(0, idx).split(';')[0].toUpperCase();
-          const val = line.slice(idx + 1).trim();
-          if (['FN', 'N', 'TEL', 'EMAIL', 'ORG', 'SUMMARY', 'DTSTART', 'DTEND', 'LOCATION', 'DESCRIPTION'].includes(key)) {
-            card.appendChild(el('div', {}, key + ': ' + val));
-          }
-        });
+        if (c.fn) card.appendChild(el('div', {}, 'Nombre: ' + c.fn));
+        if (c.org) card.appendChild(el('div', {}, 'Organización: ' + c.org));
+        c.tel.forEach((t) => card.appendChild(el('div', {}, 'Tel: ' + t)));
+        c.email.forEach((e) => card.appendChild(el('div', {}, 'Correo: ' + e)));
+        contenedor.appendChild(card);
+      });
+      events.forEach((ev) => {
+        const card = el('div', { className: 'v-subpanel' });
+        if (ev.summary) card.appendChild(el('div', {}, 'Evento: ' + ev.summary));
+        if (ev.dtstart) card.appendChild(el('div', {}, 'Inicio: ' + ev.dtstart));
+        if (ev.dtend) card.appendChild(el('div', {}, 'Fin: ' + ev.dtend));
+        if (ev.location) card.appendChild(el('div', {}, 'Lugar: ' + ev.location));
         contenedor.appendChild(card);
       });
       return { irA() {}, cerrar() {} };
@@ -452,32 +457,14 @@
     async abrir(contenedor, archivo, ctx) {
       const xml = await ctx.adapter.readText(ctx.root, archivo.relPath);
       contenedor.textContent = '';
-      const doc = new DOMParser().parseFromString(xml, 'application/xml');
-      const pts = Array.from(doc.querySelectorAll('trkpt')).map((p) => ({
-        lat: parseFloat(p.getAttribute('lat')),
-        lon: parseFloat(p.getAttribute('lon')),
-        ele: parseFloat((p.querySelector('ele') || {}).textContent || '0')
-      })).filter((p) => !isNaN(p.lat) && !isNaN(p.lon));
+      const core = global.FischglasCore;
+      const pts = core && core.parseGPXPoints ? core.parseGPXPoints(xml) : [];
       if (!pts.length) {
         contenedor.appendChild(el('p', {}, 'El archivo GPX no contiene puntos de ruta (<trkpt>).'));
         return { irA() {}, cerrar() {} };
       }
-      let distKm = 0, minE = pts[0].ele, maxE = pts[0].ele;
-      let minLat = pts[0].lat, maxLat = pts[0].lat, minLon = pts[0].lon, maxLon = pts[0].lon;
-      const toRad = (d) => (d * Math.PI) / 180;
-      for (let i = 0; i < pts.length; i++) {
-        const p = pts[i];
-        minLat = Math.min(minLat, p.lat); maxLat = Math.max(maxLat, p.lat);
-        minLon = Math.min(minLon, p.lon); maxLon = Math.max(maxLon, p.lon);
-        minE = Math.min(minE, p.ele); maxE = Math.max(maxE, p.ele);
-        if (i > 0) {
-          const q = pts[i - 1];
-          const dLat = toRad(p.lat - q.lat), dLon = toRad(p.lon - q.lon);
-          const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(q.lat)) * Math.cos(toRad(p.lat)) * Math.sin(dLon / 2) ** 2;
-          distKm += 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-        }
-      }
-      contenedor.appendChild(el('p', {}, 'Puntos: ' + pts.length + ' · Distancia: ' + distKm.toFixed(2) + ' km · Altura: ' + Math.round(minE) + ' m – ' + Math.round(maxE) + ' m'));
+      const stats = core.computeGPXStats(pts);
+      contenedor.appendChild(el('p', {}, 'Puntos: ' + stats.count + ' · Distancia: ' + stats.distKm.toFixed(2) + ' km · Altura: ' + Math.round(stats.minEle) + ' m – ' + Math.round(stats.maxEle) + ' m'));
       const svgNS = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(svgNS, 'svg');
       svg.setAttribute('viewBox', '0 0 600 260');
@@ -488,13 +475,7 @@
       poly.setAttribute('fill', 'none');
       poly.setAttribute('stroke', '#0f82c4');
       poly.setAttribute('stroke-width', '3');
-      const dLonSpan = Math.max(0.0001, maxLon - minLon);
-      const dLatSpan = Math.max(0.0001, maxLat - minLat);
-      poly.setAttribute('points', pts.map((p) => {
-        const x = 20 + ((p.lon - minLon) / dLonSpan) * 560;
-        const y = 240 - ((p.lat - minLat) / dLatSpan) * 220;
-        return x.toFixed(1) + ',' + y.toFixed(1);
-      }).join(' '));
+      poly.setAttribute('points', stats.polyline);
       svg.appendChild(poly);
       contenedor.appendChild(svg);
       return { irA() {}, cerrar() {} };
