@@ -2667,7 +2667,13 @@
     loadDaemonStatus();
     loadProvidersAndCapabilities();
 
-    if (new URLSearchParams(window.location.search).get('guide') === '1') {
+    const openSessionId = new URLSearchParams(window.location.search).get('open');
+    if (openSessionId) {
+      showScreen('explorer');
+      if (window.FischglasExplorer && typeof window.FischglasExplorer.openStandaloneSession === 'function') {
+        window.FischglasExplorer.openStandaloneSession(openSessionId);
+      }
+    } else if (new URLSearchParams(window.location.search).get('guide') === '1') {
       openModal({
         title: 'Guía rápida en 3 pasos',
         html:

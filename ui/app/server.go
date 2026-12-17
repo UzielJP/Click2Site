@@ -55,6 +55,7 @@ type Server struct {
 	pubJobs        map[string]*publishJob
 	editorMu       sync.Mutex
 	editorSessions map[string]editorSession
+	standalone     *standaloneStore
 }
 
 type publishJobStep struct {
@@ -117,6 +118,7 @@ func NewServer(client *bridge.Client) (*Server, error) {
 		token:          hex.EncodeToString(buf),
 		pubJobs:        make(map[string]*publishJob),
 		editorSessions: make(map[string]editorSession),
+		standalone:     newStandaloneStore(),
 	}, nil
 }
 
@@ -241,6 +243,7 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("/api/editor/code", s.handleEditorCode)
 	apiMux.HandleFunc("/api/editor/create-post", s.handleEditorCreatePost)
 	apiMux.HandleFunc("/api/shutdown", s.handleShutdown)
+	s.registerStandaloneRoutes(apiMux)
 	s.registerExplorerAndShareProxy(mux, apiMux)
 
 	mux.Handle("/api/", s.requireToken(apiMux))

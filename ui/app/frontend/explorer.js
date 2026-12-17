@@ -584,7 +584,95 @@
     if (last && $('ex-root-input')) $('ex-root-input').value = last;
   }
 
-  global.FischglasExplorer = { init, openFolder, _ctx: { st, $, adapter, toast, fmtSize, iconFor, openFile, loadCurrentDir } };
+  async function openStandaloneSession(sessionId) {
+    const token = global.__P2S_UI_TOKEN__ || '';
+    try {
+      const res = await fetch('/api/standalone/list', {
+        headers: { 'X-UI-Token': token },
+        cache: 'no-store'
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      const sessions = data.sessions || [];
+      if (!sessions.length) return;
+      const sess = (sessionId && sessions.find((x) => x.id === sessionId)) || sessions[sessions.length - 1];
+      if (!sess) return;
+
+      st.root = sess.containingDir || '';
+      st.dir = '';
+      if ($('ex-root-input') && st.root) $('ex-root-input').value = st.root;
+      if (st.root) await loadCurrentDir(false);
+
+      const entry = {
+        name: sess.fileName,
+        relPath: sess.relPath,
+        size: sess.size || 0,
+        ext: sess.ext || '',
+        category: sess.executable ? 'unsupported' : (sess.viewerId === 'unsupported' ? 'unsupported' : ''),
+        editable: !sess.readOnly && !sess.executable
+      };
+
+      const title = $('ex-viewer-title');
+      const sub = $('ex-viewer-sub');
+      const body = $('ex-viewer-body');
+      const mod = sess.executable ? global.FischglasViewers.findForEntry({ ext: '.exe', category: 'unsupported' }) : global.FischglasViewers.findForEntry(entry);
+
+      if (title) title.textContent = sess.fileName;
+      if (sub) {
+        sub.textContent = (sess.readOnly ? 'Solo lectura (archivo suelto) · ' : 'Edición confirmada · ') +
+          fmtSize(sess.size || 0) + ' · Visor: ' + mod.nombre;
+      }
+      if (!body) return;
+      body.textContent = '';
+
+      const banner = document.createElement('div');
+      banner.className = 'ex-viewer-note';
+      if (sess.executable) {
+        banner.textContent = 'FG-104 · Archivo ejecutable (' + (sess.ext || 'bin') + '): solo se muestran metadatos. Fischglas nunca ejecuta programas externos.';
+      } else if (sess.readOnly) {
+        const msg = document.createElement('span');
+        msg.textContent = 'Archivo suelto en modo solo lectura (acceso limitado a su carpeta contenedora). ';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pill silver sm';
+        btn.textContent = 'Habilitar edición…';
+        btn.onclick = async () => {
+          if (!global.confirm('¿Habilitar edición para "' + sess.fileName + '"? La cárcel de rutas sigue limitada a esta carpeta.')) return;
+          const r = await fetch('/api/standalone/confirm-edit', {
+            method: 'POST',
+            headers: { 'X-UI-Token': token, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: sess.id, confirm: true })
+          });
+          if (r.ok) {
+            toast('Edición habilitada para ' + sess.fileName);
+            openStandaloneSession(sess.id);
+          }
+        };
+        banner.append(msg, btn);
+      } else {
+        banner.textContent = 'Edición habilitada tras confirmación explícita (cárcel de rutas en la carpeta contenedora).';
+      }
+      const host = document.createElement('div');
+      body.append(banner, host);
+
+      const fileURL = '/api/standalone/file?id=' + encodeURIComponent(sess.id) + '&path=' + encodeURIComponent(sess.relPath);
+      const archivo = Object.assign({}, entry, { url: fileURL });
+      const contexto = {
+        root: st.root,
+        adapter: adapter(),
+        puedeGuardar: !sess.readOnly && !sess.executable,
+        notificar: toast,
+        onRefresh: () => loadCurrentDir(false),
+        onPlayAudio: (a) => startMusicFromEntry(a),
+        informarPosicion: () => {}
+      };
+      st.activeViewerHandle = await mod.abrir(host, archivo, contexto);
+    } catch (err) {
+      toast('Error abriendo archivo suelto: ' + err.message);
+    }
+  }
+
+  global.FischglasExplorer = { init, openFolder, openStandaloneSession, _ctx: { st, $, adapter, toast, fmtSize, iconFor, openFile, loadCurrentDir } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 })(window);

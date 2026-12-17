@@ -22,8 +22,9 @@ import (
 )
 
 type uiInstanceInfo struct {
-	PID int    `json:"pid"`
-	URL string `json:"url"`
+	PID   int    `json:"pid"`
+	URL   string `json:"url"`
+	Token string `json:"token,omitempty"`
 }
 
 func main() {
@@ -36,17 +37,24 @@ func main() {
 	flag.BoolVar(&noOpen, "no-open", false, "no abrir automáticamente la ventana del navegador")
 	flag.BoolVar(&openGuide, "guide", false, "mostrar la guía rápida al abrir la aplicación")
 	flag.Parse()
+	openFiles := app.ParseOpenArgs(flag.Args())
 
 	client := &bridge.Client{EngineBinary: engineBin}
 
-	// Evitar múltiples instancias superpuestas de prompt2site-ui: si ya hay una
-	// activa para el mismo directorio de estado, enfocar su ventana y salir.
+	// Evitar múltiples instancias superpuestas de click2site-ui: si ya hay una
+	// activa para el mismo directorio de estado, pasarle los archivos (Paso 4B-A)
+	// por 127.0.0.1 con token, enfocar su ventana y salir.
 	uiInfoPath := ""
 	windowProfileDir := ""
 	if stDir, err := client.StateDirPath(); err == nil {
 		uiInfoPath = filepath.Join(stDir, "ui.json")
 		windowProfileDir = filepath.Join(stDir, "window-profile")
 		if existing, ok := aliveUIInstance(uiInfoPath); ok {
+			if len(openFiles) > 0 && existing.Token != "" {
+				if err := app.ForwardStandaloneToInstance(existing.URL, existing.Token, openFiles); err != nil {
+					fmt.Fprintf(os.Stderr, "click2site-ui: no se pudieron reenviar los archivos: %v\n", err)
+				}
+			}
 			fmt.Fprintf(os.Stdout, "Click2Site ya está corriendo en %s\n", existing.URL)
 			if !noOpen {
 				_, _ = app.OpenDesktopWindow(app.DesktopWindowOptions{
@@ -96,8 +104,14 @@ func main() {
 		fmt.Fprintf(os.Stderr, "click2site-ui: %v\n", err)
 		os.Exit(1)
 	}
+	var firstOpenID string
+	for _, fp := range openFiles {
+		if sess, oerr := srv.OpenStandaloneFile(fp); oerr == nil && firstOpenID == "" {
+			firstOpenID = sess.ID
+		}
+	}
 	if uiInfoPath != "" {
-		writeUIInfo(uiInfoPath, uiInstanceInfo{PID: os.Getpid(), URL: url})
+		writeUIInfo(uiInfoPath, uiInstanceInfo{PID: os.Getpid(), URL: url, Token: srv.Token()})
 		defer os.Remove(uiInfoPath)
 	}
 
@@ -114,7 +128,9 @@ func main() {
 
 	if !noOpen {
 		openTarget := url
-		if openGuide {
+		if firstOpenID != "" {
+			openTarget = url + "/?open=" + firstOpenID
+		} else if openGuide {
 			openTarget = url + "/?guide=1"
 		}
 		if win, winErr := app.OpenDesktopWindow(app.DesktopWindowOptions{
