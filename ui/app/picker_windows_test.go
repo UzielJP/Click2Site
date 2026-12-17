@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"runtime"
 	"testing"
 	"time"
@@ -39,6 +40,18 @@ func TestWindowsFileOpenDialogCOMAvailable(t *testing.T) {
 		}
 	case <-time.After(15 * time.Second):
 		t.Fatal("newTopMostOwnerHWND se bloqueó (posible deadlock Win32)")
+	}
+}
+
+func TestPickFolderReturnsImmediatelyOnCanceledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	start := time.Now()
+	if _, err := PickFolder(ctx); err == nil {
+		t.Fatal("PickFolder con contexto cancelado debía devolver error")
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Fatalf("PickFolder tardó demasiado en cancelar: %v", time.Since(start))
 	}
 }
 

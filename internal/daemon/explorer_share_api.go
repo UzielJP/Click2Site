@@ -109,9 +109,13 @@ func writeExplorerStatus(w http.ResponseWriter, err error) {
 	case errors.Is(err, explorer.ErrNotFound):
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
 	case errors.Is(err, explorer.ErrConflict), errors.Is(err, explorer.ErrVersionConflict):
-		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "conflict"})
+	case errors.Is(err, explorer.ErrUnsupportedPDF):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": err.Error(), "code": "unsupported_pdf"})
+	case errors.Is(err, explorer.ErrFormulaProtected):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": err.Error(), "code": "formula_protected"})
 	default:
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error(), "code": "bad_request"})
 	}
 }
 
