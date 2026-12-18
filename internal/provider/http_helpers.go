@@ -14,8 +14,10 @@ import (
 	"time"
 )
 
+const providerUserAgent = "Suiso/1.0"
+
 func defaultHTTPClient() *http.Client {
-	return &http.Client{Timeout: 60 * time.Second}
+	return &http.Client{Timeout: 120 * time.Second}
 }
 
 func mapHTTPError(providerName string, status int, body []byte) error {
@@ -27,8 +29,11 @@ func mapHTTPError(providerName string, status int, body []byte) error {
 	switch status {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		code = ErrCodeAuthInvalid
-	case http.StatusTooManyRequests:
+	case http.StatusTooManyRequests, http.StatusPaymentRequired:
 		code = ErrCodeRateLimited
+		if status == http.StatusPaymentRequired && !strings.Contains(strings.ToLower(msg), "cuota") {
+			msg = "límite del plan gratuito alcanzado (" + msg + ")"
+		}
 	case http.StatusNotFound:
 		code = ErrCodeNotFound
 	case http.StatusConflict:
@@ -96,7 +101,7 @@ func doJSONRequest(ctx context.Context, hc *http.Client, providerName, method, r
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "Click2Site/1.0")
+	req.Header.Set("User-Agent", providerUserAgent)
 
 	if hc == nil {
 		hc = defaultHTTPClient()

@@ -687,7 +687,7 @@ func (c *ctx) publishToExternalProvider(abs, siteDir, folder, name string, opts 
 		}
 	}
 
-	depCtx, cancel := context.WithTimeout(c.runCtx, 2*time.Minute)
+	depCtx, cancel := context.WithTimeout(c.runCtx, 5*time.Minute)
 	defer cancel()
 	res, siteInfo, err := provider.DeployPrepared(depCtx, p, store, tok, sum.ReleaseID, siteReq)
 	if err != nil {

@@ -388,7 +388,9 @@ func TestCloudflareWorkersSimulatedAPIAndGlobalKeyRejection(t *testing.T) {
 	}
 
 	validToken := "cf_tok_scoped_workers_1234567890abcdef"
-	var sawSession, sawUpload, sawScriptPut, sawRollback bool
+	var sawSession, sawUpload, sawScriptPut, sawSubdomainEnable, sawRollback bool
+	var putMeta map[string]any
+	var putPartNames []string
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -432,7 +434,30 @@ func TestCloudflareWorkersSimulatedAPIAndGlobalKeyRejection(t *testing.T) {
 				return
 			}
 			sawScriptPut = true
-			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": map[string]any{"id": "ver-2"}})
+			if mr, err := r.MultipartReader(); err == nil {
+				for {
+					p, perr := mr.NextPart()
+					if perr != nil {
+						break
+					}
+					putPartNames = append(putPartNames, p.FormName())
+					raw, _ := io.ReadAll(p)
+					if p.FormName() == "metadata" {
+						_ = json.Unmarshal(raw, &putMeta)
+					}
+				}
+			}
+			// Cloudflare devuelve el nombre del script en PUT; el version_id real sale de /versions.
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": map[string]any{"id": "mi-worker"}})
+		case r.Method == http.MethodPost && r.URL.Path == "/accounts/acc-1/workers/scripts/mi-worker/subdomain":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if enabled, _ := body["enabled"].(bool); !enabled {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			sawSubdomainEnable = true
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": map[string]any{"enabled": true}})
 		case r.Method == http.MethodGet && r.URL.Path == "/accounts/acc-1/workers/scripts/mi-worker/versions":
 			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": map[string]any{"items": []map[string]any{
 				{"id": "ver-2", "created_on": "2026-12-12T11:00:00Z"},
@@ -451,6 +476,8 @@ func TestCloudflareWorkersSimulatedAPIAndGlobalKeyRejection(t *testing.T) {
 	ctx := context.Background()
 	store, src := makeTestReleaseStore(t, map[string]string{
 		"index.html": "<h1>CF Workers Static Assets</h1>",
+		"empty.txt":  "",
+		"empty.css":  "",
 	})
 	sum, err := PrepareForProvider(cf, store, src, "mi-worker", "", release.Options{})
 	if err != nil {
@@ -460,14 +487,92 @@ func TestCloudflareWorkersSimulatedAPIAndGlobalKeyRejection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DeployPrepared cf: %v", err)
 	}
-	if !sawSession || !sawUpload || !sawScriptPut {
-		t.Fatalf("faltó algún paso del flujo de Workers Static Assets: session=%v upload=%v put=%v", sawSession, sawUpload, sawScriptPut)
+	if !sawSession || !sawUpload || !sawScriptPut || !sawSubdomainEnable {
+		t.Fatalf("faltó algún paso del flujo de Workers Static Assets: session=%v upload=%v put=%v subdomain=%v",
+			sawSession, sawUpload, sawScriptPut, sawSubdomainEnable)
+	}
+	if _, hasMain := putMeta["main_module"]; hasMain {
+		t.Fatalf("Worker estático puro no debe subir main_module/worker.mjs: %+v", putMeta)
+	}
+	if len(putPartNames) != 1 || putPartNames[0] != "metadata" {
+		t.Fatalf("esperaba solo parte metadata (assets-only), obtuve: %v", putPartNames)
+	}
+	if res.UploadedFiles != 3 {
+		t.Fatalf("archivos idénticos con distinta extensión no deben colisionar en hash: uploaded=%d", res.UploadedFiles)
+	}
+	if res.DeployID != "ver-2" {
+		t.Fatalf("esperaba version_id resuelto desde /versions (ver-2), obtuve %q", res.DeployID)
 	}
 	if res.URL != "https://mi-worker.uziel.workers.dev" {
 		t.Fatalf("URL inesperada: %q", res.URL)
 	}
 	if _, err := cf.ActivateDeploy(ctx, validToken, *site, "ver-1"); err != nil || !sawRollback {
 		t.Fatalf("rollback falló: %v", err)
+	}
+}
+
+func TestCloudflareWorkersAccountTokenMissingSubdomainAnd25MiBLimit(t *testing.T) {
+	acctToken := "cf_acct_token_1234567890abcdef"
+	subExists := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/user/tokens/verify":
+			// Los Account API Tokens devuelven 401 en /user/tokens/verify.
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":1000,"message":"Invalid access token"}]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/accounts":
+			if r.Header.Get("Authorization") != "Bearer "+acctToken {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": []map[string]any{{"id": "acc-acct", "name": "Cuenta Empresa"}}})
+		case r.Method == http.MethodGet && r.URL.Path == "/accounts/acc-acct/workers/subdomain":
+			if !subExists {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":10007,"message":"workers.api.error.subdomain_not_found"}]}`))
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": map[string]any{"subdomain": "miempresa"}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cf := NewCloudflareWorkers(srv.URL)
+	ctx := context.Background()
+
+	// Account API Token debe validarse vía /accounts aunque /user/tokens/verify dé 401.
+	cred, err := cf.ValidateCredential(ctx, acctToken)
+	if err != nil || !cred.Verified || cred.AccountID != "acc-acct" {
+		t.Fatalf("Account API Token debió validarse: cred=%+v err=%v", cred, err)
+	}
+
+	// Sin subdominio workers.dev configurado debe devolver error claro (jamás inventar <name>.workers.dev).
+	if _, err := cf.EnsureSite(ctx, acctToken, SiteRequest{Name: "mi-web"}); ErrorCode(err) != ErrCodeNotFound || !strings.Contains(err.Error(), "workers.dev") {
+		t.Fatalf("esperaba error claro por falta de subdominio workers.dev, obtuve: %v", err)
+	}
+
+	// Con subdominio activo debe rechazar archivos > 25 MiB antes de subir nada.
+	subExists = true
+	site, err := cf.EnsureSite(ctx, acctToken, SiteRequest{Name: "mi-web"})
+	if err != nil || site.URL != "https://mi-web.miempresa.workers.dev" {
+		t.Fatalf("EnsureSite: %+v err=%v", site, err)
+	}
+	dir := t.TempDir()
+	bigPath := filepath.Join(dir, "video.bin")
+	f, err := os.Create(bigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(cfMaxAssetSizeBytes + 1); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	f.Close()
+	_, err = cf.Deploy(ctx, acctToken, *site, dir, []release.FileEntry{{Path: "video.bin", Size: cfMaxAssetSizeBytes + 1}})
+	if ErrorCode(err) != ErrCodeFileRejected || !strings.Contains(err.Error(), "25 MiB") {
+		t.Fatalf("esperaba rechazo por tope de 25 MiB, obtuve: %v", err)
 	}
 }
 

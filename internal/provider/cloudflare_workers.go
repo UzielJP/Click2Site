@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -22,7 +23,11 @@ import (
 	"click2site/internal/release"
 )
 
-const defaultCloudflareBaseURL = "https://api.cloudflare.com/client/v4"
+const (
+	defaultCloudflareBaseURL = "https://api.cloudflare.com/client/v4"
+	cfMaxAssetSizeBytes      = 25 << 20 // 25 MiB por archivo en Workers Static Assets
+	cfMaxAssetFiles          = 20000    // 20.000 archivos en plan gratuito
+)
 
 var cfGlobalAPIKeyRe = regexp.MustCompile(`^[0-9a-fA-F]{37}$`)
 
@@ -121,11 +126,14 @@ func (c *CloudflareWorkers) ValidateCredential(ctx context.Context, token string
 			Status string `json:"status"`
 		} `json:"result"`
 	}
-	if err := doJSONRequest(ctx, c.HTTPClient, "cloudflare-workers", http.MethodGet, c.BaseURL+"/user/tokens/verify", token, nil, &verify); err != nil {
-		return nil, err
-	}
-	if !verify.Success || strings.ToLower(verify.Result.Status) != "active" {
+	verifyErr := doJSONRequest(ctx, c.HTTPClient, "cloudflare-workers", http.MethodGet, c.BaseURL+"/user/tokens/verify", token, nil, &verify)
+	if verifyErr == nil && (!verify.Success || strings.ToLower(verify.Result.Status) != "active") {
 		return nil, &ProviderError{Provider: "cloudflare-workers", Code: ErrCodeAuthInvalid, Message: "el API Token de Cloudflare no está activo"}
+	}
+	// Si /user/tokens/verify falla con 401/403 puede ser un Account API Token
+	// válido (que no tiene endpoint /user/tokens/verify); comprobamos /accounts.
+	if verifyErr != nil && ErrorCode(verifyErr) != ErrCodeAuthInvalid {
+		return nil, verifyErr
 	}
 
 	var accts struct {
@@ -135,15 +143,28 @@ func (c *CloudflareWorkers) ValidateCredential(ctx context.Context, token string
 			Name string `json:"name"`
 		} `json:"result"`
 	}
-	accountID, accountName := "", ""
-	if err := doJSONRequest(ctx, c.HTTPClient, "cloudflare-workers", http.MethodGet, c.BaseURL+"/accounts?per_page=5", token, nil, &accts); err == nil && len(accts.Result) > 0 {
-		accountID = accts.Result[0].ID
-		accountName = accts.Result[0].Name
+	if err := doJSONRequest(ctx, c.HTTPClient, "cloudflare-workers", http.MethodGet, c.BaseURL+"/accounts?per_page=5", token, nil, &accts); err != nil {
+		if verifyErr != nil {
+			return nil, verifyErr
+		}
+		return nil, &ProviderError{
+			Provider: "cloudflare-workers",
+			Code:     ErrCodeAuthInvalid,
+			Message:  "el token es válido pero no tiene permiso para leer tu cuenta (Account Settings: Read). Creá el token con el enlace prearmado",
+			Cause:    err,
+		}
+	}
+	if len(accts.Result) == 0 {
+		return nil, &ProviderError{
+			Provider: "cloudflare-workers",
+			Code:     ErrCodeAuthInvalid,
+			Message:  "el token no tiene acceso a ninguna cuenta de Cloudflare (verificá Account Resources en el token)",
+		}
 	}
 	return &CredentialInfo{
 		Provider:    "cloudflare-workers",
-		AccountID:   accountID,
-		AccountName: accountName,
+		AccountID:   accts.Result[0].ID,
+		AccountName: accts.Result[0].Name,
 		Verified:    true,
 	}, nil
 }
@@ -163,32 +184,61 @@ func (c *CloudflareWorkers) EnsureSite(ctx context.Context, token string, req Si
 	if accountID == "" {
 		return nil, &ProviderError{Provider: "cloudflare-workers", Code: ErrCodeAuthInvalid, Message: "no se pudo detectar ninguna cuenta de Cloudflare para este token"}
 	}
-	subdomain := req.Name
 	var subResp struct {
 		Success bool `json:"success"`
 		Result  struct {
 			Subdomain string `json:"subdomain"`
 		} `json:"result"`
 	}
-	if err := doJSONRequest(ctx, c.HTTPClient, "cloudflare-workers", http.MethodGet,
-		c.BaseURL+"/accounts/"+url.PathEscape(accountID)+"/workers/subdomain", token, nil, &subResp); err == nil && subResp.Result.Subdomain != "" {
-		subdomain = req.Name + "." + subResp.Result.Subdomain
+	subErr := doJSONRequest(ctx, c.HTTPClient, "cloudflare-workers", http.MethodGet,
+		c.BaseURL+"/accounts/"+url.PathEscape(accountID)+"/workers/subdomain", token, nil, &subResp)
+	acctSub := strings.TrimSpace(subResp.Result.Subdomain)
+	if subErr != nil || acctSub == "" {
+		return nil, &ProviderError{
+			Provider: "cloudflare-workers",
+			Code:     ErrCodeNotFound,
+			Message:  "tu cuenta de Cloudflare todavía no tiene un subdominio *.workers.dev activado. Entrá una sola vez a https://dash.cloudflare.com -> Workers & Pages para elegir tu subdominio gratuito y volvé a intentar",
+			Cause:    subErr,
+		}
 	}
 	return &SiteInfo{
 		ID:        req.Name,
 		Name:      req.Name,
 		AccountID: accountID,
-		URL:       "https://" + subdomain + ".workers.dev",
+		URL:       "https://" + req.Name + "." + acctSub + ".workers.dev",
 	}, nil
 }
 
-// Deploy implementa la subida directa oficial de Workers Static Assets:
-//  1. POST /accounts/{id}/workers/scripts/{name}/assets-upload-session (manifiesto hash 32-hex + tamaño)
-//  2. POST /accounts/{id}/workers/assets/upload?base64=true con Bearer JWT de sesión (multipart por bucket)
-//  3. PUT  /accounts/{id}/workers/scripts/{name} adjuntando el completion JWT de assets.
+// cfAssetHash32 calcula un hash hexadecimal de 32 caracteres incluyendo la
+// extensión (alineado con Wrangler) para evitar colisiones de Content-Type
+// entre archivos con igual contenido y distinta extensión.
+func cfAssetHash32(raw []byte, relPath string) string {
+	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(relPath)), ".")
+	h := sha256.New()
+	_, _ = h.Write([]byte(base64.StdEncoding.EncodeToString(raw)))
+	_, _ = h.Write([]byte(ext))
+	sum := h.Sum(nil)
+	return hex.EncodeToString(sum[:16])
+}
+
+// Deploy implementa la subida directa oficial de Workers Static Assets
+// (modo puro assets-only, sin ejecutar JS en cada visita -> tráfico y
+// solicitudes estáticas ilimitadas en plan gratuito):
+//  1. Pre-valida topes de Cloudflare (25 MiB/archivo, 20.000 archivos).
+//  2. POST /accounts/{id}/workers/scripts/{name}/assets-upload-session
+//  3. POST /accounts/{id}/workers/assets/upload?base64=true (multipart por bucket)
+//  4. PUT  /accounts/{id}/workers/scripts/{name} (solo metadata con assets.jwt, sin main_module)
+//  5. POST /accounts/{id}/workers/scripts/{name}/subdomain {"enabled": true}
 func (c *CloudflareWorkers) Deploy(ctx context.Context, token string, site SiteInfo, releaseDir string, manifest []release.FileEntry) (*DeployResult, error) {
 	if site.AccountID == "" || site.Name == "" {
 		return nil, &ProviderError{Provider: "cloudflare-workers", Code: ErrCodeNotFound, Message: "faltan accountId o nombre de script para desplegar en Cloudflare"}
+	}
+	if len(manifest) > cfMaxAssetFiles {
+		return nil, &ProviderError{
+			Provider: "cloudflare-workers",
+			Code:     ErrCodeFileRejected,
+			Message:  fmt.Sprintf("el sitio tiene %d archivos y supera el límite gratuito de Cloudflare Workers (%d archivos)", len(manifest), cfMaxAssetFiles),
+		}
 	}
 	type assetMeta struct {
 		Hash string `json:"hash"`
@@ -199,12 +249,22 @@ func (c *CloudflareWorkers) Deploy(ctx context.Context, token string, site SiteI
 
 	for _, f := range manifest {
 		full := filepath.Join(releaseDir, filepath.FromSlash(f.Path))
+		fi, err := os.Stat(full)
+		if err != nil {
+			return nil, fmt.Errorf("cloudflare-workers: leyendo %s: %w", f.Path, err)
+		}
+		if fi.Size() > cfMaxAssetSizeBytes {
+			return nil, &ProviderError{
+				Provider: "cloudflare-workers",
+				Code:     ErrCodeFileRejected,
+				Message:  fmt.Sprintf("el archivo %q mide %.1f MiB y supera el límite de 25 MiB por archivo de Cloudflare Workers Static Assets", f.Path, float64(fi.Size())/(1<<20)),
+			}
+		}
 		raw, err := os.ReadFile(full)
 		if err != nil {
 			return nil, fmt.Errorf("cloudflare-workers: leyendo %s: %w", f.Path, err)
 		}
-		sum := sha256.Sum256(raw)
-		hash32 := hex.EncodeToString(sum[:16])
+		hash32 := cfAssetHash32(raw, f.Path)
 		webPath := "/" + strings.TrimPrefix(filepath.ToSlash(f.Path), "/")
 		assetManifest[webPath] = assetMeta{Hash: hash32, Size: int64(len(raw))}
 		fileByHash[hash32] = full
@@ -270,7 +330,7 @@ func (c *CloudflareWorkers) Deploy(ctx context.Context, token string, site SiteI
 		}
 		req.Header.Set("Authorization", "Bearer "+sessResp.Result.JWT)
 		req.Header.Set("Content-Type", mw.FormDataContentType())
-		req.Header.Set("User-Agent", "Click2Site/1.0")
+		req.Header.Set("User-Agent", providerUserAgent)
 		resp, err := hc.Do(req)
 		if err != nil {
 			return nil, &ProviderError{Provider: "cloudflare-workers", Code: ErrCodeNetwork, Message: "error de red subiendo assets a Cloudflare", Cause: err}
@@ -290,14 +350,18 @@ func (c *CloudflareWorkers) Deploy(ctx context.Context, token string, site SiteI
 		}
 	}
 
-	// Paso 3: publicar atómicamente el Worker con sus assets adjuntos.
+	// Paso 3: publicar atómicamente el Worker en modo estático puro (assets-only,
+	// sin main_module ni script JS para evitar Error 1101 y no consumir cuota de Workers).
 	var putBody bytes.Buffer
 	mw := multipart.NewWriter(&putBody)
 	metaJSON, _ := json.Marshal(map[string]any{
-		"main_module":        "worker.mjs",
 		"compatibility_date": "2026-01-01",
 		"assets": map[string]any{
 			"jwt": completionJWT,
+			"config": map[string]any{
+				"html_handling":      "auto-trailing-slash",
+				"not_found_handling": "404-page",
+			},
 		},
 	})
 	metaHdr := textproto.MIMEHeader{}
@@ -308,15 +372,6 @@ func (c *CloudflareWorkers) Deploy(ctx context.Context, token string, site SiteI
 		return nil, err
 	}
 	_, _ = mp.Write(metaJSON)
-
-	modHdr := textproto.MIMEHeader{}
-	modHdr.Set("Content-Disposition", `form-data; name="worker.mjs"; filename="worker.mjs"`)
-	modHdr.Set("Content-Type", "application/javascript+module")
-	modPart, err := mw.CreatePart(modHdr)
-	if err != nil {
-		return nil, err
-	}
-	_, _ = modPart.Write([]byte("export default { async fetch(req, env) { return env.ASSETS.fetch(req); } };\n"))
 	if err := mw.Close(); err != nil {
 		return nil, err
 	}
@@ -328,7 +383,7 @@ func (c *CloudflareWorkers) Deploy(ctx context.Context, token string, site SiteI
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
-	req.Header.Set("User-Agent", "Click2Site/1.0")
+	req.Header.Set("User-Agent", providerUserAgent)
 	resp, err := hc.Do(req)
 	if err != nil {
 		return nil, &ProviderError{Provider: "cloudflare-workers", Code: ErrCodeNetwork, Message: "error de red finalizando Worker en Cloudflare", Cause: err}
@@ -344,7 +399,29 @@ func (c *CloudflareWorkers) Deploy(ctx context.Context, token string, site SiteI
 		} `json:"result"`
 	}
 	_ = json.Unmarshal(respData, &deployResp)
+
+	// Paso 4: habilitar explícitamente la ruta *.workers.dev (por defecto viene desactivada en Workers nuevos).
+	subEnableURL := scriptURL + "/subdomain"
+	if err := doJSONRequest(ctx, hc, "cloudflare-workers", http.MethodPost, subEnableURL, token, map[string]any{"enabled": true}, nil); err != nil {
+		// 409 indica que ya estaba habilitado; cualquier otro fallo debe informarse claramente.
+		var pe *ProviderError
+		if !errors.As(err, &pe) || pe.StatusCode != http.StatusConflict {
+			return nil, &ProviderError{
+				Provider: "cloudflare-workers",
+				Code:     ErrorCode(err),
+				Message:  "el sitio se subió a Cloudflare pero no se pudo activar su URL pública *.workers.dev: " + err.Error(),
+				Cause:    err,
+			}
+		}
+	}
+
+	// Resolver el version_id real para que el rollback funcione si PUT devolvió el nombre del script.
 	depID := deployResp.Result.ID
+	if depID == "" || depID == site.Name {
+		if list, lErr := c.ListDeploys(ctx, token, site); lErr == nil && len(list) > 0 && list[0].ID != "" {
+			depID = list[0].ID
+		}
+	}
 	if depID == "" {
 		depID = "cf-" + site.Name
 	}
