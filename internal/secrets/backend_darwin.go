@@ -12,9 +12,10 @@ import (
 )
 
 const (
-	darwinService       = "click2site"
-	legacyDarwinService = "prompt2site"
-	darwinB64Prefix     = "p2s-b64:"
+	darwinService             = "fischglas"
+	legacyClick2SiteDarwinSvc = "click2site"
+	legacyDarwinService       = "prompt2site"
+	darwinB64Prefix           = "p2s-b64:"
 )
 
 var darwinAcctRe = regexp.MustCompile(`"acct"<blob>="([^"]+)"`)
@@ -50,14 +51,16 @@ func (darwinBackend) Set(name, value string) error {
 }
 
 func (darwinBackend) Get(name string) (string, error) {
-	val, err := getDarwinService(darwinService, name)
-	if err == nil {
-		return val, nil
+	for _, svc := range []string{darwinService, legacyClick2SiteDarwinSvc, legacyDarwinService} {
+		val, err := getDarwinService(svc, name)
+		if err == nil {
+			return val, nil
+		}
+		if err != ErrNotFound {
+			return "", err
+		}
 	}
-	if err == ErrNotFound {
-		return getDarwinService(legacyDarwinService, name)
-	}
-	return "", err
+	return "", ErrNotFound
 }
 
 func getDarwinService(service, name string) (string, error) {
@@ -78,15 +81,23 @@ func getDarwinService(service, name string) (string, error) {
 }
 
 func (darwinBackend) Delete(name string) error {
-	errNew := deleteDarwinService(darwinService, name)
-	errOld := deleteDarwinService(legacyDarwinService, name)
-	if errNew == nil || errOld == nil {
+	var firstErr error
+	deletedAny := false
+	for _, svc := range []string{darwinService, legacyClick2SiteDarwinSvc, legacyDarwinService} {
+		err := deleteDarwinService(svc, name)
+		if err == nil {
+			deletedAny = true
+		} else if err != ErrNotFound && firstErr == nil {
+			firstErr = err
+		}
+	}
+	if deletedAny {
 		return nil
 	}
-	if errNew != ErrNotFound {
-		return errNew
+	if firstErr != nil {
+		return firstErr
 	}
-	return errOld
+	return ErrNotFound
 }
 
 func deleteDarwinService(service, name string) error {
@@ -111,7 +122,9 @@ func (darwinBackend) List() ([]string, error) {
 	seen := map[string]bool{}
 	blocks := strings.Split(stdout.String(), "keychain:")
 	for _, b := range blocks {
-		if !strings.Contains(b, `"svce"<blob>="`+darwinService+`"`) && !strings.Contains(b, `"svce"<blob>="`+legacyDarwinService+`"`) {
+		if !strings.Contains(b, `"svce"<blob>="`+darwinService+`"`) &&
+			!strings.Contains(b, `"svce"<blob>="`+legacyClick2SiteDarwinSvc+`"`) &&
+			!strings.Contains(b, `"svce"<blob>="`+legacyDarwinService+`"`) {
 			continue
 		}
 		if m := darwinAcctRe.FindStringSubmatch(b); len(m) == 2 && !seen[m[1]] {

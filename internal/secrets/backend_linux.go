@@ -12,9 +12,10 @@ import (
 )
 
 const (
-	linuxService       = "click2site"
-	legacyLinuxService = "prompt2site"
-	linuxB64Prefix     = "p2s-b64:"
+	linuxService             = "fischglas"
+	legacyClick2SiteLinuxSvc = "click2site"
+	legacyLinuxService       = "prompt2site"
+	linuxB64Prefix           = "p2s-b64:"
 )
 
 type linuxBackend struct{}
@@ -37,7 +38,7 @@ func (linuxBackend) Set(name, value string) error {
 	if strings.ContainsAny(value, "\r\n") || strings.HasPrefix(value, linuxB64Prefix) {
 		stored = linuxB64Prefix + base64.StdEncoding.EncodeToString([]byte(value))
 	}
-	cmd := exec.Command("secret-tool", "store", "--label=click2site: "+name, "service", linuxService, "account", name)
+	cmd := exec.Command("secret-tool", "store", "--label=fischglas: "+name, "service", linuxService, "account", name)
 	cmd.Stdin = strings.NewReader(stored)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -48,14 +49,16 @@ func (linuxBackend) Set(name, value string) error {
 }
 
 func (linuxBackend) Get(name string) (string, error) {
-	val, err := getLinuxService(linuxService, name)
-	if err == nil {
-		return val, nil
+	for _, svc := range []string{linuxService, legacyClick2SiteLinuxSvc, legacyLinuxService} {
+		val, err := getLinuxService(svc, name)
+		if err == nil {
+			return val, nil
+		}
+		if err != ErrNotFound {
+			return "", err
+		}
 	}
-	if err == ErrNotFound {
-		return getLinuxService(legacyLinuxService, name)
-	}
-	return "", err
+	return "", ErrNotFound
 }
 
 func getLinuxService(service, name string) (string, error) {
@@ -82,12 +85,19 @@ func getLinuxService(service, name string) (string, error) {
 }
 
 func (linuxBackend) Delete(name string) error {
-	errNew := deleteLinuxService(linuxService, name)
-	errOld := deleteLinuxService(legacyLinuxService, name)
-	if errNew == nil || errOld == nil {
+	var firstErr error
+	deletedAny := false
+	for _, svc := range []string{linuxService, legacyClick2SiteLinuxSvc, legacyLinuxService} {
+		if err := deleteLinuxService(svc, name); err == nil {
+			deletedAny = true
+		} else if firstErr == nil {
+			firstErr = err
+		}
+	}
+	if deletedAny {
 		return nil
 	}
-	return errNew
+	return firstErr
 }
 
 func deleteLinuxService(service, name string) error {
@@ -103,7 +113,7 @@ func deleteLinuxService(service, name string) error {
 func (linuxBackend) List() ([]string, error) {
 	var out []string
 	seen := map[string]bool{}
-	for _, service := range []string{linuxService, legacyLinuxService} {
+	for _, service := range []string{linuxService, legacyClick2SiteLinuxSvc, legacyLinuxService} {
 		cmd := exec.Command("secret-tool", "search", "--all", "service", service)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout

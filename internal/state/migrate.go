@@ -13,7 +13,8 @@ import (
 	"time"
 )
 
-const migrationMarker = ".migrated-from-prompt2site"
+const migrationMarker = ".migrated-legacy-state"
+const legacyMigrationMarker = ".migrated-from-prompt2site"
 
 // MigrateLegacyDir copia de forma segura e idempotente el estado heredado de
 // `prompt2site` (sitios, releases, conexiones, logs, binarios, backups y
@@ -44,6 +45,7 @@ func MigrateLegacyDir(legacyDir, targetDir string) (bool, error) {
 	// Si el destino ya tiene datos migrados o activos, no sobrescribir nada.
 	for _, sentinel := range []string{
 		migrationMarker,
+		legacyMigrationMarker,
 		"state.json",
 		"secrets.json",
 		"secrets-index.json",
@@ -108,7 +110,7 @@ func MigrateLegacyDir(legacyDir, targetDir string) (bool, error) {
 func shouldSkipMigrationEntry(rel, base string) bool {
 	top := strings.Split(filepath.ToSlash(rel), "/")[0]
 	switch top {
-	case "daemon.json", "ui.json", "window-profile", "daemon-stderr.log", migrationMarker:
+	case "daemon.json", "ui.json", "window-profile", "daemon-stderr.log", migrationMarker, legacyMigrationMarker:
 		return true
 	}
 	if strings.HasPrefix(base, ".staging-") || strings.HasSuffix(base, ".tmp") {
