@@ -361,6 +361,18 @@
       return '/qr-image?' + qs({ text, format: format || 'svg', t: getUIToken() });
     },
 
+    packsList() {
+      return apiFetch('/api/explorer/packs');
+    },
+
+    packFileURL(packId, relPath) {
+      const cfg = engineCfg();
+      if (cfg && cfg.baseURL) {
+        return resolvePath('/api/explorer/packs/file?' + qs({ id: packId, path: relPath }));
+      }
+      return '/api/explorer/packs/file?' + qs({ id: packId, path: relPath });
+    },
+
     openStandalone(resourceRef) {
       return apiFetch('/api/standalone/open', {
         method: 'POST',
