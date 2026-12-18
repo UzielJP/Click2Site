@@ -287,22 +287,34 @@
 
   function showScreen(name) {
     const isWizard = name === 'wizard';
-    document.getElementById('view-home').classList.toggle('hidden', name !== 'home');
-    document.getElementById('view-wizard').classList.toggle('hidden', !isWizard);
-    const exView = document.getElementById('view-explorer');
-    if (exView) exView.classList.toggle('hidden', name !== 'explorer');
-    document.getElementById('view-sites').classList.toggle('hidden', name !== 'sites');
-    document.getElementById('view-help').classList.toggle('hidden', name !== 'help');
+    const screens = {
+      home: 'view-home',
+      wizard: 'view-wizard',
+      explorer: 'view-explorer',
+      sites: 'view-sites',
+      help: 'view-help',
+      designs: 'view-designs',
+      builder: 'view-builder',
+      activity: 'view-activity',
+      settings: 'view-settings'
+    };
+    Object.keys(screens).forEach((k) => {
+      const el = document.getElementById(screens[k]);
+      if (el) el.classList.toggle('hidden', k !== name);
+    });
 
-    const activeTab = isWizard ? 'home' : name;
+    const activeTab = isWizard ? 'explorer' : name;
     document.querySelectorAll('.aero-tab').forEach((btn) => {
       const isAct = btn.getAttribute('data-tab') === activeTab;
       btn.classList.toggle('active', isAct);
       btn.setAttribute('aria-selected', String(isAct));
     });
     showAlert('');
-    if (name === 'sites') { loadSites(); loadDaemonStatus(); }
+    if (name === 'sites' || name === 'settings') { loadSites(); loadDaemonStatus(); }
     if (isWizard) syncStepper();
+    if (window.SuisoShell && typeof window.SuisoShell.onScreenChanged === 'function') {
+      window.SuisoShell.onScreenChanged(name);
+    }
   }
 
   function goToStep(step) {
@@ -390,25 +402,27 @@
     if (daemonRunning) {
       const v = ver || appVersion;
       if (badge) {
-        badge.textContent = 'Demonio activo (v' + v + ')';
+        badge.textContent = '● Tus archivos siguen privados';
+        badge.title = 'Motor local activo en 127.0.0.1 (v' + v + ') · Tocá para Ajustes';
         badge.classList.remove('err');
       }
       if (heading) heading.textContent = 'Demonio local: activo (v' + v + ')';
       if (desc) desc.textContent = 'Mantiene tus páginas activas en segundo plano aunque cierres esta ventana.';
       if (toggleBtn) {
         toggleBtn.textContent = 'Detener';
-        toggleBtn.className = 'pill-btn silver sm';
+        toggleBtn.className = 'btn small';
       }
     } else {
       if (badge) {
-        badge.textContent = 'Demonio apagado';
+        badge.textContent = '● Motor local apagado';
+        badge.title = 'Motor local apagado · Tocá para encender en Ajustes';
         badge.classList.add('err');
       }
       if (heading) heading.textContent = 'Demonio local: apagado';
       if (desc) desc.textContent = 'Encendelo para mantener sitios publicados o usar vistas previas.';
       if (toggleBtn) {
         toggleBtn.textContent = 'Encender';
-        toggleBtn.className = 'pill-btn blue sm';
+        toggleBtn.className = 'btn primary small';
       }
     }
   }
@@ -478,7 +492,7 @@
     const autoOn = Boolean(data && data.autostart);
     document.getElementById('autostart-toggle').checked = autoOn;
     document.getElementById('autostart-status-heading').textContent = 'Arranque automático: ' + (autoOn ? 'prendido' : 'apagado');
-    document.getElementById('help-version-meta').textContent = 'Click2Site v' + appVersion + ' · Solo escucha en 127.0.0.1';
+    document.getElementById('help-version-meta').textContent = 'Suisō v' + appVersion + ' (alias Click2Site / fischglas) · Solo escucha en 127.0.0.1';
   }
 
   async function loadDoctor() {
@@ -2324,29 +2338,56 @@
 
   /* ================= EVENTOS ================= */
   function bindEvents() {
-    document.getElementById('brand-home-btn').onclick = () => showScreen('home');
+    document.getElementById('brand-home-btn').onclick = () => {
+      showScreen('explorer');
+      if (window.SuisoShell && typeof window.SuisoShell.goToThisPC === 'function') window.SuisoShell.goToThisPC();
+    };
     document.querySelectorAll('.aero-tab').forEach((b) => {
       b.onclick = () => showScreen(b.getAttribute('data-tab'));
     });
 
-    // Pantalla Inicio
+    // Pantalla Inicio y puente Suisō
     const btnHomeExplore = document.getElementById('btn-home-explore');
     if (btnHomeExplore) btnHomeExplore.onclick = () => showScreen('explorer');
     document.getElementById('btn-home-publish').onclick = () => { showScreen('wizard'); goToStep(1); loadDoctor(); };
-    window.__FG_PUBLISH_FOLDER__ = (folderPath) => {
+    window.__FG_PUBLISH_FOLDER__ = (folderPath, preferredTemplate) => {
+      if (preferredTemplate) {
+        selectedTemplate = preferredTemplate;
+        renderTemplates();
+      }
       showScreen('wizard');
       goToStep(1);
       loadDoctor();
       const inp = document.getElementById('folder-input');
-      if (inp) {
-        inp.value = folderPath || '';
-        inp.dispatchEvent(new Event('change'));
+      if (inp && folderPath) {
+        inp.value = folderPath;
       }
-      if (typeof inspectSelectedFolder === 'function') inspectSelectedFolder();
+      if (folderPath) {
+        inspectFolder(folderPath).then(() => {
+          if (preferredTemplate) {
+            selectedTemplate = preferredTemplate;
+            renderTemplates();
+            updateMiniPreview();
+          }
+        });
+      }
+    };
+    window.__SUISO_APP__ = {
+      showScreen,
+      api,
+      showToast,
+      openModal,
+      selectTemplate: (id) => { selectedTemplate = id; renderTemplates(); updateMiniPreview(); },
+      getSelectedTemplate: () => selectedTemplate,
+      getTemplates: () => templates,
+      getFriendlyNames: () => FRIENDLY_NAMES,
+      publishFolder: (folderPath, preferredTemplate) => window.__FG_PUBLISH_FOLDER__(folderPath, preferredTemplate),
+      openAdvancedTool: (name) => openAdvancedTool(name),
+      loadSites: () => loadSites()
     };
     document.getElementById('btn-home-sites').onclick = () => showScreen('sites');
     document.getElementById('btn-home-help').onclick = () => showScreen('help');
-    document.getElementById('btn-help-home').onclick = () => showScreen('home');
+    document.getElementById('btn-help-home').onclick = () => showScreen('explorer');
 
     // Stepper: validación estricta — nunca permite saltear pasos incompletos.
     document.querySelectorAll('.stepper-btn').forEach((b) => {
@@ -2428,7 +2469,7 @@
       else showAlert(t('step1.dropBrowserNote'));
     });
 
-    document.getElementById('btn-step1-back').onclick = () => showScreen('home');
+    document.getElementById('btn-step1-back').onclick = () => showScreen('explorer');
     document.getElementById('btn-step1-next').onclick = () => {
       if (!step1Valid) {
         showAlert('Primero elegí y analizá una carpeta con archivos.');
@@ -2599,9 +2640,9 @@
     if (daemonBtn) daemonBtn.onclick = toggleDaemon;
     const engineBadge = document.getElementById('home-engine-badge');
     if (engineBadge) {
-      engineBadge.onclick = () => showScreen('sites');
+      engineBadge.onclick = () => showScreen('settings');
       engineBadge.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showScreen('sites'); }
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showScreen('settings'); }
       });
     }
     document.getElementById('btn-sites-add').onclick = () => {
@@ -2656,7 +2697,7 @@
       });
     }
     bindEvents();
-    showScreen('home');
+    showScreen('explorer');
 
     const [tRes] = await Promise.all([api('GET', '/api/templates'), loadBootstrap()]);
     templates = (tRes.data && tRes.data.templates) || [];

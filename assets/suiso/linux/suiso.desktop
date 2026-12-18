@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Suisō
+GenericName=Explorador de archivos
+Comment=Explorá, organizá y compartí tus carpetas
+Exec=fischglas %U
+Icon=suiso
+Terminal=false
+Categories=Utility;FileManager;Network;
+StartupNotify=true
+MimeType=inode/directory;

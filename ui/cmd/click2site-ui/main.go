@@ -60,9 +60,9 @@ func main() {
 				_, _ = app.OpenDesktopWindow(app.DesktopWindowOptions{
 					URL:        existing.URL,
 					ProfileDir: windowProfileDir,
-					Width:      1140,
-					Height:     760,
-					AppClass:   "Click2Site",
+					Width:      1360,
+					Height:     860,
+					AppClass:   "Suiso",
 				})
 			}
 			return
@@ -136,9 +136,9 @@ func main() {
 		if win, winErr := app.OpenDesktopWindow(app.DesktopWindowOptions{
 			URL:        openTarget,
 			ProfileDir: windowProfileDir,
-			Width:      1140,
-			Height:     760,
-			AppClass:   "Click2Site",
+			Width:      1360,
+			Height:     860,
+			AppClass:   "Suiso",
 		}); winErr == nil && win.Dedicated {
 			go func() {
 				_ = win.Wait()

@@ -283,12 +283,21 @@ func buildMacOS(rootDir, outDir, setupPayloadPath, version string) {
 	goBuild(filepath.Join(rootDir, "ui"), "darwin", "arm64", uiOut, uiLD, "./cmd/click2site-ui")
 	goBuild(filepath.Join(rootDir, "ui"), "darwin", "arm64", uninstOut, setupLD, "./cmd/click2site-uninstall")
 	copyFile(pngSrc, filepath.Join(resDir, "icon-256.png"), 0o644)
+	icnsSrc := filepath.Join(rootDir, "assets", "suiso", "macos", "Suiso.icns")
+	if _, err := os.Stat(icnsSrc); err == nil {
+		copyFile(icnsSrc, filepath.Join(resDir, "Suiso.icns"), 0o644)
+	}
 	must(os.WriteFile(filepath.Join(appContents, "Info.plist"), []byte(fmt.Sprintf(macInfoPlist, version, version)), 0o644))
 
 	// Bundle clickable del instalador visual en macOS: Instalar Click2Site.app
 	setupContents := filepath.Join(outDir, "Instalar Click2Site.app", "Contents")
 	setupMacOS := filepath.Join(setupContents, "MacOS")
+	setupRes := filepath.Join(setupContents, "Resources")
 	must(os.MkdirAll(setupMacOS, 0o755))
+	must(os.MkdirAll(setupRes, 0o755))
+	if _, err := os.Stat(icnsSrc); err == nil {
+		copyFile(icnsSrc, filepath.Join(setupRes, "Suiso.icns"), 0o644)
+	}
 	payload := buildPayloadTarGz(map[string]string{
 		"fischglas":            fischOut,
 		"click2site":           engineOut,
@@ -463,11 +472,12 @@ const macInfoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>es</string>
-  <key>CFBundleDisplayName</key><string>Click2Site</string>
+  <key>CFBundleDisplayName</key><string>Suisō</string>
   <key>CFBundleExecutable</key><string>click2site-ui</string>
+  <key>CFBundleIconFile</key><string>Suiso.icns</string>
   <key>CFBundleIdentifier</key><string>dev.click2site.app</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleName</key><string>Click2Site</string>
+  <key>CFBundleName</key><string>Suisō</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>%s</string>
   <key>CFBundleVersion</key><string>%s</string>
@@ -482,11 +492,12 @@ const macSetupInfoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>es</string>
-  <key>CFBundleDisplayName</key><string>Instalar Click2Site</string>
+  <key>CFBundleDisplayName</key><string>Instalar Suisō</string>
   <key>CFBundleExecutable</key><string>click2site-setup</string>
+  <key>CFBundleIconFile</key><string>Suiso.icns</string>
   <key>CFBundleIdentifier</key><string>dev.click2site.setup</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleName</key><string>Instalar Click2Site</string>
+  <key>CFBundleName</key><string>Instalar Suisō</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>%s</string>
   <key>CFBundleVersion</key><string>%s</string>

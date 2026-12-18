@@ -89,9 +89,9 @@ func main() {
 		if win, werr := app.OpenDesktopWindow(app.DesktopWindowOptions{
 			URL:        url,
 			ProfileDir: profDir,
-			Width:      820,
-			Height:     590,
-			AppClass:   "Click2Site-setup",
+			Width:      1060,
+			Height:     690,
+			AppClass:   "Suiso-setup",
 		}); werr == nil && win.Dedicated {
 			go func() {
 				_ = win.Wait()

@@ -57,7 +57,7 @@ class FischglasEngineService : Service() {
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
-            buildNotification("Motor local Fischglas activo en 127.0.0.1"),
+            buildNotification("Motor local Suisō activo en 127.0.0.1"),
             fgsType
         )
         startSupervisor()

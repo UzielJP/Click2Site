@@ -149,3 +149,29 @@ test('Regresión Kotlin: comentarios de bloque anidados (/* ... */) y llaves bal
     assert.equal(braceDepth, 0, `${file}: llaves { } desbalanceadas (profundidad final ${braceDepth})`);
   }
 });
+
+test('Suisō Brand Kit: íconos multiplataforma (Windows/Linux/macOS/Android) y estética Aero 2007 presentes', () => {
+  const root = path.join(__dirname, '../..');
+  const requiredFiles = [
+    'assets/suiso/windows/suiso.ico',
+    'assets/suiso/windows/suiso-setup.ico',
+    'assets/suiso/windows/suiso-uninstall.ico',
+    'assets/suiso/windows/suiso-shortcut.ico',
+    'assets/suiso/macos/Suiso.icns',
+    'assets/suiso/linux/suiso.desktop',
+    'mobile/android-app/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml',
+    'mobile/android-app/app/src/main/res/mipmap-nodpi/ic_launcher_foreground.png',
+    'mobile/android-app/app/src/main/res/mipmap-nodpi/ic_launcher_background.png',
+    'mobile/android-app/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png',
+    'ui/app/frontend/suiso.css',
+    'ui/app/frontend/suiso-shell.js',
+    'mobile/www/icon-256.png'
+  ];
+  for (const rel of requiredFiles) {
+    assert.ok(fs.existsSync(path.join(root, rel)), 'falta recurso Suisō: ' + rel);
+  }
+  const mHtml = fs.readFileSync(path.join(root, 'mobile/www/index.html'), 'utf8');
+  assert.ok(mHtml.includes('Suisō') && mHtml.includes('AERO 2007'), 'mobile/www/index.html debe usar la identidad Suisō AERO 2007');
+  const dHtml = fs.readFileSync(path.join(root, 'ui/app/frontend/index.html'), 'utf8');
+  assert.ok(dHtml.includes('Suisō') && dHtml.includes('suiso.css') && dHtml.includes('suiso-shell.js'), 'ui/app/frontend/index.html debe cargar Suisō AERO 2007');
+});

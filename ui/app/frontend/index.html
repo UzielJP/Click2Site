@@ -2,782 +2,822 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Fischglas (Click2Site)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1688d8">
+  <title>Suisō · Explorador</title>
   <link rel="icon" type="image/x-icon" href="/icon.ico">
   <link rel="icon" type="image/png" sizes="256x256" href="/icon-256.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/suiso.css">
 </head>
 <body>
-  <a href="#main-content" class="skip-link">Saltar al contenido principal</a>
+  <a href="#workspace" class="skip-link">Saltar al contenido principal</a>
 
-  <div class="aero-backdrop">
-    <div class="aero-window" role="application" aria-label="Fischglas (Click2Site)">
-      <!-- Barra superior estilo Frutiger Aero / Aqua -->
-      <header class="aero-header">
-        <div class="aero-brand" id="brand-home-btn" role="button" tabindex="0" title="Ir a Inicio">
-          <img class="aero-logo-img" src="/icon-256.png" alt="" width="34" height="34">
-          <span class="aero-brand-name">Fisch<span class="brand-site">glas</span></span>
+  <!-- Burbujas flotantes Frutiger Aero 2007 -->
+  <div class="bubble" style="width:36px;height:36px;left:10%;top:17%" aria-hidden="true"></div>
+  <div class="bubble" style="width:19px;height:19px;left:24%;top:8%" aria-hidden="true"></div>
+  <div class="bubble" style="width:27px;height:27px;right:13%;bottom:18%" aria-hidden="true"></div>
+
+  <div class="app-shell" id="appShell" role="application" aria-label="Suisō · Explorador">
+    <!-- ============ FRANJA 1: MARCA Y VENTANA SUISŌ ============ -->
+    <header class="titlebar">
+      <div class="brand" id="brand-home-btn" role="button" tabindex="0" title="Ir a Esta PC">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span class="brand-name">Suisō&nbsp;</span>
+        <span class="beta">AERO 2007</span>
+        <span class="title-caption" id="titleCaption">— Archivos · Esta PC</span>
+      </div>
+      <div class="bar-right">
+        <span id="home-engine-badge" class="privacy-chip" role="button" tabindex="0" title="Estado de privacidad y motor local en 127.0.0.1">● Tus archivos siguen privados</span>
+        <div class="window-controls">
+          <button id="suiso-win-min" class="win-btn" type="button" aria-label="Minimizar" title="Minimizar">–</button>
+          <button id="suiso-win-max" class="win-btn" type="button" aria-label="Maximizar" title="Maximizar">□</button>
+          <button id="suiso-win-close" class="win-btn close" type="button" aria-label="Cerrar" title="Cerrar">×</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <!-- ============ BARRA LATERAL IZQUIERDA SUISŌ ============ -->
+      <aside class="sidebar" aria-label="Navegación principal" id="sidebar">
+        <div class="side-top">
+          <div class="device-label">
+            <span class="device-orb" aria-hidden="true">⌂</span>
+            <div><b>Mi espacio</b><span>Este dispositivo</span></div>
+          </div>
         </div>
 
-        <nav class="aero-tabs" role="tablist" aria-label="Secciones principales">
-          <button class="aero-tab active" role="tab" aria-selected="true" data-tab="home" data-i18n="nav.home">Inicio</button>
-          <button class="aero-tab" role="tab" aria-selected="false" data-tab="explorer">Explorador</button>
-          <button class="aero-tab" role="tab" aria-selected="false" data-tab="sites">
-            <span data-i18n="nav.sites">Mis sitios</span>
-            <span id="sites-count-badge" class="tab-badge hidden">0</span>
-          </button>
-          <button class="aero-tab" role="tab" aria-selected="false" data-tab="help" data-i18n="nav.help">Ayuda</button>
-        </nav>
-      </header>
+        <div class="side-heading">Favoritos</div>
+        <button class="nav-item" type="button" data-nav="recent"><span class="nav-icon orange">◷</span><span class="nav-label">Recientes</span></button>
+        <button class="nav-item" type="button" data-location="desktop"><span class="nav-icon blue">▣</span><span class="nav-label">Escritorio</span></button>
+        <button class="nav-item" type="button" data-location="downloads"><span class="nav-icon green">↓</span><span class="nav-label">Descargas</span></button>
+        <button class="nav-item" type="button" data-location="documents"><span class="nav-icon purple">▤</span><span class="nav-label">Documentos</span></button>
 
-      <!-- Cuerpo blanco redondeado -->
-      <main id="main-content" class="aero-body" tabindex="-1">
-        <div id="global-alert" class="aero-callout-red hidden" role="alert"></div>
+        <div class="side-heading">Este equipo</div>
+        <button class="nav-item active" type="button" data-location="root"><span class="nav-icon blue">⌂</span><span class="nav-label">Esta PC</span></button>
+        <button class="nav-item" type="button" data-location="music"><span class="nav-icon orange">♫</span><span class="nav-label">Música</span></button>
+        <button class="nav-item" type="button" data-location="pictures"><span class="nav-icon purple">▧</span><span class="nav-label">Imágenes</span></button>
+        <button class="nav-item" type="button" data-location="videos"><span class="nav-icon blue">▶</span><span class="nav-label">Videos</span></button>
 
-        <!-- ============ VISTA: INICIO (Pág. 5 del PDF) ============ -->
-        <section id="view-home" class="screen">
-          <div class="screen-content">
-            <div class="screen-head">
-              <h1 data-i18n="home.title">¡Hola! ¿Qué querés hacer hoy?</h1>
-              <p class="lead" data-i18n="home.subtitle"></p>
-            </div>
+        <div class="side-heading">Suisō</div>
+        <button class="nav-item aero-tab" type="button" data-tab="sites" data-nav="sites"><span class="nav-icon green">●</span><span class="nav-label">Mis sitios</span><span class="nav-count hidden" id="sites-count-badge">0</span></button>
+        <button class="nav-item" type="button" data-nav="designs"><span class="nav-icon orange">✧</span><span class="nav-label">20 diseños</span></button>
+        <button class="nav-item" type="button" data-nav="builder"><span class="nav-icon purple">🧩</span><span class="nav-label">Constructor modular</span></button>
+        <button class="nav-item" type="button" data-nav="editor"><span class="nav-icon blue">✎</span><span class="nav-label">Editor visual</span></button>
+        <button class="nav-item" type="button" data-nav="share"><span class="nav-icon green">🔗</span><span class="nav-label">Salas y QR</span></button>
+        <button class="nav-item" type="button" data-nav="activity"><span class="nav-icon">◴</span><span class="nav-label">Actividad</span></button>
 
-            <div class="home-cards">
-              <article class="home-card">
-                <div class="home-tile" data-icon="folder" data-size="68"></div>
-                <h2>Explorar una carpeta</h2>
-                <p>Abrí cualquier carpeta con visores integrados, búsqueda, edición, ZIP, Office y compartir con QR.</p>
-                <button id="btn-home-explore" class="pill-btn blue lg" type="button">Abrir explorador</button>
-              </article>
+        <div class="side-heading">Preferencias</div>
+        <button class="nav-item" type="button" data-nav="settings"><span class="nav-icon">⚙</span><span class="nav-label">Ajustes</span></button>
+        <button class="nav-item aero-tab" type="button" data-tab="help" data-nav="help"><span class="nav-icon blue">?</span><span class="nav-label">Ayuda</span></button>
 
-              <article class="home-card">
-                <div class="home-tile" data-icon="folder" data-size="68"></div>
-                <h2 data-i18n="home.cardPublishTitle">Publicar una carpeta</h2>
-                <p data-i18n="home.cardPublishDesc"></p>
-                <button id="btn-home-publish" class="pill-btn green lg" type="button" data-i18n="home.cardPublishBtn">Empezar</button>
-              </article>
+        <div class="side-tip">
+          <b><span class="tip-check">✓</span>Todo bajo tu control</b>
+          Primero mirás tus archivos. Suisō no modifica ni comparte nada sin que lo confirmes.
+        </div>
+      </aside>
 
-              <article class="home-card">
-                <div class="home-tile" data-icon="online" data-size="68"></div>
-                <h2 data-i18n="home.cardSitesTitle">Ver mis sitios</h2>
-                <p data-i18n="home.cardSitesDesc"></p>
-                <button id="btn-home-sites" class="pill-btn blue lg" type="button" data-i18n="home.cardSitesBtn">Abrir</button>
-              </article>
-
-              <article class="home-card">
-                <div class="home-tile" data-icon="help" data-size="68"></div>
-                <h2 data-i18n="home.cardHelpTitle">Necesito ayuda</h2>
-                <p data-i18n="home.cardHelpDesc"></p>
-                <button id="btn-home-help" class="pill-btn silver lg" type="button" data-i18n="home.cardHelpBtn">Ver ayuda</button>
-              </article>
-            </div>
-
-            <div class="simple-section">
-              <h3 data-i18n="home.simpleTitle">Así de simple</h3>
-              <div class="simple-strip">
-                <div class="simple-step"><span class="num-orb green">1</span><span data-i18n="home.simple1"></span></div>
-                <div class="simple-step"><span class="num-orb green">2</span><span data-i18n="home.simple2"></span></div>
-                <div class="simple-step"><span class="num-orb green">3</span><span data-i18n="home.simple3"></span></div>
-              </div>
-              <p class="muted-note" data-i18n="home.trustNote"></p>
-            </div>
+      <!-- ============ COLUMNA PRINCIPAL ============ -->
+      <main class="main" id="main-content">
+        <!-- FRANJA 2: HISTORIAL, UBICACIÓN Y BÚSQUEDA -->
+        <div class="main-toolbar" id="mainToolbar">
+          <div class="history">
+            <button class="circle-btn" id="suiso-back-btn" type="button" aria-label="Volver" title="Volver" disabled>‹</button>
+            <button class="circle-btn" id="suiso-forward-btn" type="button" aria-label="Avanzar" title="Avanzar" disabled>›</button>
+            <button class="circle-btn" id="suiso-up-btn" type="button" aria-label="Subir una carpeta" title="Subir una carpeta" disabled>↑</button>
           </div>
-
-          <footer class="aero-footer">
-            <span class="footer-left" data-i18n="home.footerTip"></span>
-            <span class="footer-right-meta">
-              <span id="home-engine-badge" class="engine-mini clickable" role="button" tabindex="0" title="Ver o controlar el demonio local en Mis sitios">Conectando...</span>
-              <span class="sep">·</span>
-              <span data-i18n="common.onlyLocalhost">Solo escucha en 127.0.0.1</span>
-            </span>
-          </footer>
-        </section>
-
-        <!-- ============ VISTA: ASISTENTE EN 4 PASOS (Págs. 1–3 y 6–9 del PDF) ============ -->
-        <section id="view-wizard" class="screen hidden">
-          <!-- Stepper horizontal superior -->
-          <div class="aero-stepper-wrap">
-            <span id="stepper-counter" class="stepper-counter">Paso 1 de 4</span>
-            <ol class="aero-stepper" aria-label="Pasos para publicar">
-              <li class="stepper-node active" data-step="1">
-                <button type="button" class="stepper-btn" data-step="1">
-                  <span class="step-orb">1</span>
-                  <span class="step-label" data-i18n="steps.folder">Carpeta</span>
-                </button>
-              </li>
-              <li class="stepper-line" aria-hidden="true"></li>
-              <li class="stepper-node" data-step="2">
-                <button type="button" class="stepper-btn" data-step="2">
-                  <span class="step-orb">2</span>
-                  <span class="step-label" data-i18n="steps.style">Estilo</span>
-                </button>
-              </li>
-              <li class="stepper-line" aria-hidden="true"></li>
-              <li class="stepper-node" data-step="3">
-                <button type="button" class="stepper-btn" data-step="3">
-                  <span class="step-orb">3</span>
-                  <span class="step-label" data-i18n="steps.review">Revisar</span>
-                </button>
-              </li>
-              <li class="stepper-line" aria-hidden="true"></li>
-              <li class="stepper-node" data-step="4">
-                <button type="button" class="stepper-btn" data-step="4">
-                  <span class="step-orb">4</span>
-                  <span class="step-label" data-i18n="steps.done">¡Listo!</span>
-                </button>
-              </li>
-            </ol>
+          <div class="crumbs" id="ex-breadcrumbs" aria-label="Ubicación">
+            <span class="crumb current">Esta PC</span>
           </div>
+          <label class="searchbox">
+            <span aria-hidden="true">⌕</span>
+            <input id="ex-search-input" type="search" placeholder="Buscar en Esta PC…" aria-label="Buscar archivos">
+          </label>
+        </div>
 
-          <!-- PASO 1: CARPETA -->
-          <div id="wizard-step-1" class="wizard-pane">
-            <div class="screen-content">
-              <div class="screen-head">
-                <h1 data-i18n="step1.title">Elegí la carpeta que querés compartir</h1>
-                <p class="lead" data-i18n="step1.subtitle"></p>
+        <!-- FRANJA 3: INSTRUMENTOS DE ARCHIVO -->
+        <div class="toolbar-actions" id="fileActions">
+          <button class="btn primary" id="ex-btn-pick" type="button">＋ Importar carpeta</button>
+          <button class="btn" id="ex-btn-mkdir" type="button">＋ Nueva carpeta</button>
+          <button class="btn subtle" id="suiso-tools-toggle" type="button" aria-expanded="false" title="Operaciones de archivo, ZIP, papelera y modos multimedia">⚙ Herramientas</button>
+          <span class="tool-spacer"></span>
+          <div class="view-switch" role="group" aria-label="Modo de vista">
+            <button id="suiso-view-list" class="active" type="button" data-view="list" aria-pressed="true">☷ Lista</button>
+            <button id="suiso-view-grid" type="button" data-view="grid" aria-pressed="false">▦ Iconos</button>
+          </div>
+          <button id="ex-btn-view-mode" type="button" class="hidden" aria-hidden="true">Vista grilla</button>
+        </div>
+
+        <!-- ÁREA DE TRABAJO -->
+        <div class="workspace" id="workspace" tabindex="-1">
+          <div id="global-alert" class="aero-callout-red hidden" role="alert"></div>
+
+          <!-- ============ VISTA PRINCIPAL: EXPLORADOR UNIVERSAL SUISŌ ============ -->
+          <section id="view-explorer" class="screen" aria-label="Explorador universal de archivos">
+            <div class="welcome-strip" id="suiso-welcome-strip">
+              <span class="welcome-icon">i</span>
+              <span><b>Bienvenido a Suisō.</b> Tus archivos son el centro. Abrí una carpeta o tocá su ícono para ver qué podés hacer.</span>
+            </div>
+
+            <div class="page-heading">
+              <div>
+                <h1 id="suiso-page-title">Esta PC</h1>
+                <p id="suiso-page-sub">Tus carpetas, organizadas en un solo lugar.</p>
               </div>
+              <span class="page-meta" id="suiso-page-meta">🔒 Privado · 0 elementos</span>
+            </div>
 
-              <div class="step1-grid">
-                <!-- Izquierda: recuadro punteado -->
-                <div id="dropzone" class="aero-dropzone" tabindex="0">
-                  <div class="dropzone-tile" data-icon="folder" data-size="62"></div>
-                  <div id="dropzone-folder-name" class="dropzone-name" data-i18n="step1.dropEmpty">Soltá tu carpeta acá</div>
-                  <button id="btn-pick-folder" class="pill-btn blue" type="button" data-i18n="step1.pickBtn">Buscar carpeta...</button>
-                  <div class="manual-path-row">
-                    <input id="folder-input" type="text" aria-label="Ruta de la carpeta" placeholder="O pegá la ruta acá...">
-                    <button id="btn-inspect-folder" class="pill-btn silver sm" type="button" data-i18n="step1.inspectBtn">Analizar</button>
+            <!-- Barra desplegable de herramientas avanzadas (todos los comandos reales del motor Go) -->
+            <div id="suiso-tools-strip" class="suiso-tools-strip hidden">
+              <div class="suiso-tools-row">
+                <input id="ex-root-input" class="suiso-path-input" type="text" placeholder="Pegá una ruta de carpeta local y tocá Abrir…">
+                <button id="ex-btn-open" class="btn small primary" type="button">Abrir ruta</button>
+                <input id="ex-ext-input" class="suiso-ext-input" type="text" placeholder="Ext (.pdf, .png)">
+                <button id="ex-btn-search" class="btn small" type="button">Buscar</button>
+                <button id="ex-btn-clear-search" class="btn small" type="button">Limpiar</button>
+                <button id="ex-btn-publish" class="btn small success" type="button" title="Publicar carpeta actual con los 20 diseños">▶ Publicar carpeta</button>
+              </div>
+              <div class="suiso-tools-row" aria-label="Operaciones de archivo">
+                <button id="ex-btn-copy" class="btn small" type="button">Copiar</button>
+                <button id="ex-btn-move" class="btn small" type="button">Mover</button>
+                <button id="ex-btn-rename" class="btn small" type="button">Renombrar</button>
+                <button id="ex-btn-zip" class="btn small" type="button">Crear ZIP</button>
+                <button id="ex-btn-diff" class="btn small" type="button">Comparar 2</button>
+                <button id="ex-btn-trash" class="btn small" type="button">Papelera</button>
+                <button id="ex-btn-open-trash" class="btn small" type="button">Ver papelera</button>
+              </div>
+              <div class="suiso-tools-row" role="tablist" aria-label="Modos del explorador">
+                <button class="ex-mode-btn active" type="button" data-ex-mode="files">📁 Archivos</button>
+                <button class="ex-mode-btn" type="button" data-ex-mode="share">🔗 Compartir / QR</button>
+                <button class="ex-mode-btn" type="button" data-ex-mode="music">🎵 Música</button>
+                <button class="ex-mode-btn" type="button" data-ex-mode="photos">🖼️ Fotos</button>
+                <button class="ex-mode-btn" type="button" data-ex-mode="reader">📚 Lectura</button>
+                <button class="ex-mode-btn" type="button" data-ex-mode="video">🎬 Video</button>
+                <button class="ex-mode-btn" type="button" data-ex-mode="board">🎨 Pizarra</button>
+                <button class="ex-mode-btn" type="button" data-ex-mode="builder">🧩 Plantilla</button>
+              </div>
+            </div>
+
+            <!-- Panel de modos (Salas/QR, Música, Fotos, Lectura, Video, Pizarra) -->
+            <div id="ex-mode-panel" class="ex-mode-panel hidden"></div>
+
+            <!-- Layout Explorador: Lista principal + Panel derecho de detalles -->
+            <div class="explorer-layout" id="suiso-explorer-layout">
+              <section class="pane" aria-label="Contenido de la carpeta">
+                <div class="pane-head">
+                  <strong id="suiso-pane-title">Carpetas y ubicaciones</strong>
+                  <div class="pane-head-right">
+                    <span id="ex-list-meta" class="hidden"></span>
+                    <label>Ordenar
+                      <select id="ex-sort-select" aria-label="Ordenar por">
+                        <option value="name">Nombre</option>
+                        <option value="date">Fecha</option>
+                        <option value="size">Tamaño</option>
+                        <option value="type">Tipo</option>
+                      </select>
+                    </label>
+                    <button id="ex-sort-dir" class="pane-sort-dir" type="button" title="Invertir orden">↑</button>
                   </div>
                 </div>
-
-                <!-- Centro: Esto es lo que encontramos -->
-                <div class="aero-box" id="found-box">
-                  <h3 data-i18n="step1.foundTitle">Esto es lo que encontramos</h3>
-                  <div id="found-empty" class="muted-note" data-i18n="step1.foundEmpty"></div>
-                  <div id="inspect-summary" class="hidden">
-                    <div id="ins-path" class="path-sub"></div>
-                    <p id="ins-human-summary" class="found-text"></p>
-                    <div id="ins-meta-line" class="found-meta"></div>
-                    <div id="ins-rec-banner" class="aero-callout-yellow">
-                      <strong id="ins-rec-title"></strong>
-                      <div id="ins-reason" class="rec-reason"></div>
-                    </div>
-                  </div>
-                  <div id="folder-warnings" class="stack-sm"></div>
+                <div id="ex-file-list" class="file-list"></div>
+                <div style="padding:8px 12px" id="ex-load-more-wrap" class="hidden">
+                  <button id="ex-btn-load-more" class="btn small full" type="button">Cargar más archivos</button>
                 </div>
+              </section>
 
-                <!-- Derecha: ¿Es seguro? -->
-                <aside class="aero-callout-blue side-tip">
-                  <div class="title-with-tile"><span data-icon="review" data-size="28"></span><h3 data-i18n="step1.safeTitle">¿Es seguro?</h3></div>
-                  <p data-i18n="step1.safeBody"></p>
-                </aside>
-              </div>
-
-              <!-- Preparando tu compu -->
-              <div class="prep-section">
-                <h3 data-i18n="step1.prepTitle">Preparando tu compu</h3>
-                <div id="prep-list" class="stack-sm">
-                  <div class="prep-row">
-                    <span class="status-orb ok">✓</span>
-                    <span>Revisando requisitos...</span>
-                  </div>
-                </div>
-                <pre id="doctor-stream" class="code-log hidden"></pre>
-              </div>
+              <aside class="detail-pane" id="suiso-detail-pane" aria-label="Detalles de la selección"></aside>
             </div>
 
-            <footer class="aero-footer">
-              <span id="step1-footer-note" class="footer-left" data-i18n="step1.footerNote">Todavía no se publicó nada.</span>
-              <div class="footer-actions">
-                <button id="btn-step1-back" class="pill-btn silver" type="button" data-i18n="common.back">‹ Atrás</button>
-                <button id="btn-step1-next" class="pill-btn blue" type="button" disabled data-i18n="step1.nextBtn">Siguiente: elegir estilo ›</button>
-              </div>
-            </footer>
-          </div>
-
-          <!-- PASO 2: ESTILO (Págs. 2 y 7 del PDF) -->
-          <div id="wizard-step-2" class="wizard-pane hidden">
-            <div class="screen-content">
-              <div class="screen-head title-with-tile">
-                <span data-icon="style" data-size="38"></span>
+            <!-- Visor integrado de 21 formatos (se despliega al abrir archivo, papelera o diff) -->
+            <section id="ex-viewer-drawer" class="pane ex-viewer-drawer hidden" aria-label="Visor integrado">
+              <div class="pane-head">
                 <div>
-                  <h1 data-i18n="step2.title">Elegí cómo se va a ver tu sitio</h1>
-                  <p class="lead" data-i18n="step2.subtitle"></p>
+                  <strong id="ex-viewer-title">Visor integrado</strong>
+                  <div id="ex-viewer-sub" class="file-sub">Tocá cualquier archivo para abrirlo sin internet.</div>
                 </div>
+                <button id="ex-viewer-close" class="btn small" type="button">✕ Cerrar visor</button>
               </div>
+              <div id="ex-viewer-body" class="ex-viewer-body"></div>
+            </section>
 
-              <div id="existing-site-box" class="aero-callout-yellow hidden">
-                <div class="existing-row">
-                  <span data-i18n="step2.existingNotice"></span>
-                  <div class="row-actions">
-                    <button id="btn-update-diff" class="pill-btn blue sm" type="button" data-i18n="step2.updateBtn">Actualizar sin perder cambios</button>
-                    <button id="btn-replace-site" class="pill-btn silver sm" type="button" data-i18n="step2.replaceBtn">Reemplazar (guarda respaldo)</button>
-                  </div>
-                </div>
-                <div id="update-diff-box" class="diff-box hidden"></div>
+            <!-- Información del espacio desplegable en móvil -->
+            <details class="mobile-space-info" id="suiso-mobile-space-info">
+              <summary>
+                <span>ⓘ Información del espacio</span>
+                <small id="suiso-mobile-space-summary">0 carpetas · privado</small>
+              </summary>
+              <div class="mobile-space-info-body">
+                <div><b id="suiso-m-folders">0</b><span>Carpetas principales</span></div>
+                <div><b id="suiso-m-files">0</b><span>Archivos</span></div>
+                <div><b>Privado</b><span>Nada se comparte sin confirmación</span></div>
               </div>
+            </details>
+          </section>
 
-              <div class="step2-grid">
-                <div class="step2-left">
-                  <div id="template-categories" class="tpl-categories" role="tablist" aria-label="Categorías de estilos"></div>
-                  <div id="template-grid" class="style-grid" role="radiogroup" aria-label="Estilos disponibles"></div>
+          <!-- ============ VISTA: 20 DISEÑOS VISUALES ============ -->
+          <section id="view-designs" class="screen hidden" aria-label="20 diseños visuales"></section>
 
-                  <div class="show-more-row">
-                    <button id="btn-toggle-all-templates" class="link-btn" type="button" data-i18n="step2.showAllBtn">Ver todos los estilos (20)</button>
-                    <span id="scaffold-status" class="muted-note" aria-live="polite"></span>
-                  </div>
+          <!-- ============ VISTA: CONSTRUCTOR MODULAR ============ -->
+          <section id="view-builder" class="screen hidden" aria-label="Constructor modular"></section>
 
-                  <div class="title-field-wrap">
-                    <label class="aero-field">
-                      <span data-i18n="step2.titleLabel">Título que verá la gente</span>
-                      <input id="site-title-input" type="text" placeholder="Ej. Mis fotos de viaje">
-                    </label>
-                  </div>
+          <!-- ============ VISTA: ACTIVIDAD ============ -->
+          <section id="view-activity" class="screen hidden" aria-label="Actividad de la sesión"></section>
 
-                  <details class="tweaks-details">
-                    <summary data-i18n="step2.tweaksSummary">Retoques opcionales (descripción y tema del sitio)</summary>
-                    <div class="tweaks-body">
-                      <label class="aero-field">
-                        <span data-i18n="step2.descLabel">Descripción corta</span>
-                        <input id="site-desc-input" type="text" placeholder="Breve texto para mostrar arriba">
-                      </label>
-                      <div class="aero-field">
-                        <span data-i18n="step2.themeLabel">Tema del sitio</span>
-                        <div class="radio-inline">
-                          <label><input type="radio" name="site-theme" value="auto" checked> Automático</label>
-                          <label><input type="radio" name="site-theme" value="light"> Claro</label>
-                          <label><input type="radio" name="site-theme" value="dark"> Oscuro</label>
-                        </div>
-                      </div>
-                      <p class="muted-note">Solo se escribe dentro de <code>site/</code>. Tus archivos originales no se modifican.</p>
-                    </div>
-                  </details>
-                </div>
-
-                <!-- Derecha: Así se va a ver + Ver en grande -->
-                <aside class="step2-preview-col">
-                  <h3 data-i18n="step2.previewTitle">Así se va a ver</h3>
-                  <div class="mini-preview-card" id="mini-preview-card">
-                    <div class="mini-preview-bar"></div>
-                    <div class="mini-preview-inner" id="mini-preview-inner">
-                      <div id="mini-preview-thumb" class="mini-preview-thumb" aria-hidden="true"></div>
-                      <div id="mini-preview-title" class="mini-title">Mi sitio</div>
-                      <div id="mini-preview-badge" class="mini-badge">
-                        <span class="status-orb ok sm">▶</span>
-                        <span id="mini-preview-sample">Listo para ver</span>
-                      </div>
-                    </div>
-                    <iframe id="mini-preview-iframe" class="mini-iframe hidden" title="Vista previa en vivo"></iframe>
-                  </div>
-                  <button id="btn-preview-large" class="pill-btn silver full" type="button" data-i18n="step2.previewLargeBtn">Ver en grande</button>
-                  <button id="btn-step2-customize" class="pill-btn blue full" type="button">Personalizar página</button>
-                </aside>
+          <!-- ============ VISTA: AJUSTES Y CONEXIONES ============ -->
+          <section id="view-settings" class="screen hidden" aria-label="Ajustes de Suisō">
+            <div class="section-intro">
+              <div>
+                <h1>Ajustes</h1>
+                <p>Preferencias simples, apariencia, demonio local y conexiones de publicación.</p>
               </div>
             </div>
+            <div class="settings-grid">
+              <section class="setting-card">
+                <h3>Explorador</h3>
+                <div class="setting-row">
+                  <span>Mostrar extensiones<small>Por ejemplo: foto.jpg</small></span>
+                  <button class="toggle" type="button" role="switch" aria-checked="true" data-setting="extensions" aria-label="Mostrar extensiones"></button>
+                </div>
+                <div class="setting-row">
+                  <span>Mostrar archivos ocultos<small>Los dotfiles siguen excluidos al publicar.</small></span>
+                  <button class="toggle" type="button" role="switch" aria-checked="false" data-setting="showHidden" aria-label="Mostrar archivos ocultos"></button>
+                </div>
+                <div class="setting-row">
+                  <span>Vista previa al abrir archivos<small>Abre imágenes, PDF, Office, audio, video y 21 formatos.</small></span>
+                  <button class="toggle" type="button" role="switch" aria-checked="true" data-setting="autoPreview" aria-label="Vista previa automática"></button>
+                </div>
+                <div class="setting-row">
+                  <span>Preguntar antes de compartir<small>Muestra siempre revisión de privacidad y secretos.</small></span>
+                  <button class="toggle" type="button" role="switch" aria-checked="true" data-setting="confirm" aria-label="Preguntar antes de compartir"></button>
+                </div>
+              </section>
 
-            <footer class="aero-footer">
-              <span id="step2-footer-note" class="footer-left">Elegiste: —</span>
-              <div class="footer-actions">
-                <button id="btn-step2-back" class="pill-btn silver" type="button" data-i18n="common.back">‹ Atrás</button>
-                <button id="btn-step2-next" class="pill-btn blue" type="button" data-i18n="step2.nextBtn">Siguiente: revisar ›</button>
-              </div>
-            </footer>
-          </div>
+              <section class="setting-card">
+                <h3>Aspecto (Aero 2007)</h3>
+                <div class="setting-row">
+                  <span>Animaciones suaves<small>Brillos y transiciones discretas.</small></span>
+                  <button class="toggle" type="button" role="switch" aria-checked="true" data-setting="animations" aria-label="Animaciones suaves"></button>
+                </div>
+                <div class="setting-row">
+                  <span>Tema de apariencia<small>Conserva la estética cristal Suisō.</small></span>
+                  <select id="ex-theme-select" class="aero-select sm" title="Tema de apariencia">
+                    <option value="aero">Aero 2007</option>
+                    <option value="mint">Menta</option>
+                    <option value="graphite">Grafito</option>
+                    <option value="night">Noche</option>
+                  </select>
+                </div>
+                <div class="setting-row">
+                  <span>Densidad de lista<small>Cómoda o compacta.</small></span>
+                  <select id="ex-density-select" class="aero-select sm" title="Densidad de lista">
+                    <option value="normal">Cómoda</option>
+                    <option value="compact">Compacta</option>
+                  </select>
+                </div>
+                <div class="setting-row">
+                  <span>Archivos originales<small>Solo lectura al explorar y publicar.</small></span>
+                  <span class="status-pill ok">Solo lectura</span>
+                </div>
+              </section>
 
-          <!-- PASO 3: REVISAR (Págs. 3 y 8 del PDF) -->
-          <div id="wizard-step-3" class="wizard-pane hidden">
+              <section class="setting-card">
+                <h3>Motor local y arranque</h3>
+                <div class="setting-row">
+                  <span><strong id="daemon-status-heading">Demonio local: comprobando…</strong><small id="daemon-status-desc">Mantiene tus sitios activos en 127.0.0.1 aunque cierres la ventana.</small></span>
+                  <button id="daemon-toggle-btn" class="btn small" type="button">Detener</button>
+                </div>
+                <div class="setting-row">
+                  <span><strong id="autostart-status-heading">Arranque automático: apagado</strong><small data-i18n="sites.autostartDesc">Encender el motor al iniciar sesión.</small></span>
+                  <label class="aero-check compact"><input id="autostart-toggle" type="checkbox"><span>Activar</span></label>
+                </div>
+                <div class="setting-row">
+                  <span>Alias de terminal compatible<small>Comandos <code>fischglas</code> y <code>Click2Site</code> en 127.0.0.1.</small></span>
+                  <span class="status-pill ok">127.0.0.1</span>
+                </div>
+              </section>
+
+              <section class="setting-card">
+                <h3>Conexiones, VPS y actualizaciones</h3>
+                <p class="panel-sub" style="margin-bottom:10px">Configuración de hosting estático, túneles Cloudflare, llaves SSH/VPS, DNS y chequeo manual de versiones.</p>
+                <div class="more-links">
+                  <button type="button" class="btn small" data-tool="connections">🔒 Conexiones y hosting</button>
+                  <button type="button" class="btn small" data-tool="fallback">🔗 Respaldo SSH</button>
+                  <button type="button" class="btn small" data-tool="vps">🖥 Servidores (VPS)</button>
+                  <button type="button" class="btn small" data-tool="dns">🌐 Dominio y DNS</button>
+                  <button type="button" class="btn small" data-tool="updates">↻ Actualizaciones</button>
+                </div>
+              </section>
+            </div>
+          </section>
+
+          <!-- ============ VISTA: INICIO RÁPIDO (compatibilidad) ============ -->
+          <section id="view-home" class="screen hidden">
             <div class="screen-content">
               <div class="screen-head">
-                <h1 data-i18n="step3.title">Revisemos todo antes de publicar</h1>
-                <p id="step3-subtitle" class="lead" data-i18n="step3.subtitle"></p>
+                <h1 data-i18n="home.title">¡Hola! ¿Qué querés hacer hoy?</h1>
+                <p class="lead" data-i18n="home.subtitle"></p>
               </div>
+              <div class="home-cards">
+                <article class="home-card">
+                  <div class="home-tile" data-icon="folder" data-size="68"></div>
+                  <h2>Explorar una carpeta</h2>
+                  <p>Abrí cualquier carpeta con 21 visores integrados, búsqueda, edición, ZIP, Office y salas con QR.</p>
+                  <button id="btn-home-explore" class="btn primary lg" type="button">Abrir explorador</button>
+                </article>
+                <article class="home-card">
+                  <div class="home-tile" data-icon="folder" data-size="68"></div>
+                  <h2 data-i18n="home.cardPublishTitle">Publicar una carpeta</h2>
+                  <p data-i18n="home.cardPublishDesc"></p>
+                  <button id="btn-home-publish" class="btn success lg" type="button" data-i18n="home.cardPublishBtn">Empezar</button>
+                </article>
+                <article class="home-card">
+                  <div class="home-tile" data-icon="online" data-size="68"></div>
+                  <h2 data-i18n="home.cardSitesTitle">Ver mis sitios</h2>
+                  <p data-i18n="home.cardSitesDesc"></p>
+                  <button id="btn-home-sites" class="btn primary lg" type="button" data-i18n="home.cardSitesBtn">Abrir</button>
+                </article>
+                <article class="home-card">
+                  <div class="home-tile" data-icon="help" data-size="68"></div>
+                  <h2 data-i18n="home.cardHelpTitle">Necesito ayuda</h2>
+                  <p data-i18n="home.cardHelpDesc"></p>
+                  <button id="btn-home-help" class="btn lg" type="button" data-i18n="home.cardHelpBtn">Ver ayuda</button>
+                </article>
+              </div>
+              <div class="simple-section">
+                <h3 data-i18n="home.simpleTitle">Así de simple</h3>
+                <div class="simple-strip">
+                  <div class="simple-step"><span class="num-orb green">1</span><span data-i18n="home.simple1"></span></div>
+                  <div class="simple-step"><span class="num-orb green">2</span><span data-i18n="home.simple2"></span></div>
+                  <div class="simple-step"><span class="num-orb green">3</span><span data-i18n="home.simple3"></span></div>
+                </div>
+                <p class="muted-note" data-i18n="home.trustNote"></p>
+              </div>
+            </div>
+          </section>
 
-              <div class="step3-grid">
-                <div class="step3-left">
-                  <div id="review-rows" class="stack-sm">
-                    <div class="prep-row">
-                      <span class="status-orb blue">…</span>
-                      <span>Revisando archivos de tu carpeta...</span>
+          <!-- ============ VISTA: ASISTENTE DE PUBLICACIÓN EN 4 PASOS ============ -->
+          <section id="view-wizard" class="screen hidden">
+            <div class="aero-stepper-wrap">
+              <span id="stepper-counter" class="stepper-counter">Paso 1 de 4</span>
+              <ol class="aero-stepper" aria-label="Pasos para publicar">
+                <li class="stepper-node active" data-step="1"><button type="button" class="stepper-btn" data-step="1"><span class="step-orb">1</span><span class="step-label" data-i18n="steps.folder">Carpeta</span></button></li>
+                <li class="stepper-line" aria-hidden="true"></li>
+                <li class="stepper-node" data-step="2"><button type="button" class="stepper-btn" data-step="2"><span class="step-orb">2</span><span class="step-label" data-i18n="steps.style">Estilo</span></button></li>
+                <li class="stepper-line" aria-hidden="true"></li>
+                <li class="stepper-node" data-step="3"><button type="button" class="stepper-btn" data-step="3"><span class="step-orb">3</span><span class="step-label" data-i18n="steps.review">Revisar</span></button></li>
+                <li class="stepper-line" aria-hidden="true"></li>
+                <li class="stepper-node" data-step="4"><button type="button" class="stepper-btn" data-step="4"><span class="step-orb">4</span><span class="step-label" data-i18n="steps.done">¡Listo!</span></button></li>
+              </ol>
+            </div>
+
+            <!-- PASO 1: CARPETA -->
+            <div id="wizard-step-1" class="wizard-pane">
+              <div class="screen-content">
+                <div class="screen-head">
+                  <h1 data-i18n="step1.title">Elegí la carpeta que querés compartir</h1>
+                  <p class="lead" data-i18n="step1.subtitle"></p>
+                </div>
+                <div class="step1-grid">
+                  <div id="dropzone" class="aero-dropzone" tabindex="0">
+                    <div class="dropzone-tile" data-icon="folder" data-size="62"></div>
+                    <div id="dropzone-folder-name" class="dropzone-name" data-i18n="step1.dropEmpty">Soltá tu carpeta acá</div>
+                    <button id="btn-pick-folder" class="pill-btn blue" type="button" data-i18n="step1.pickBtn">Buscar carpeta...</button>
+                    <div class="manual-path-row">
+                      <input id="folder-input" type="text" aria-label="Ruta de la carpeta" placeholder="O pegá la ruta acá...">
+                      <button id="btn-inspect-folder" class="pill-btn silver sm" type="button" data-i18n="step1.inspectBtn">Analizar</button>
                     </div>
                   </div>
-
-                  <!-- Confirmación extra para bases SQLite (PL-15) -->
-                  <div id="sqlite-alert" class="aero-callout-yellow hidden">
-                    <strong>Base de datos SQLite incluida</strong>
-                    <p>El archivo SQLite se descarga completo al navegador de quien visite el sitio.</p>
-                    <label class="aero-check">
-                      <input id="sqlite-confirm-check" type="checkbox">
-                      <span data-i18n="step3.sqliteCheck"></span>
-                    </label>
+                  <div class="aero-box" id="found-box">
+                    <h3 data-i18n="step1.foundTitle">Esto es lo que encontramos</h3>
+                    <div id="found-empty" class="muted-note" data-i18n="step1.foundEmpty"></div>
+                    <div id="inspect-summary" class="hidden">
+                      <div id="ins-path" class="path-sub"></div>
+                      <p id="ins-human-summary" class="found-text"></p>
+                      <div id="ins-meta-line" class="found-meta"></div>
+                      <div id="ins-rec-banner" class="aero-callout-yellow">
+                        <strong id="ins-rec-title"></strong>
+                        <div id="ins-reason" class="rec-reason"></div>
+                      </div>
+                    </div>
+                    <div id="folder-warnings" class="stack-sm"></div>
                   </div>
+                  <aside class="aero-callout-blue side-tip">
+                    <div class="title-with-tile"><span data-icon="review" data-size="28"></span><h3 data-i18n="step1.safeTitle">¿Es seguro?</h3></div>
+                    <p data-i18n="step1.safeBody"></p>
+                  </aside>
+                </div>
+                <div class="prep-section">
+                  <h3 data-i18n="step1.prepTitle">Preparando tu compu</h3>
+                  <div id="prep-list" class="stack-sm">
+                    <div class="prep-row"><span class="status-orb ok">✓</span><span>Revisando requisitos...</span></div>
+                  </div>
+                  <pre id="doctor-stream" class="code-log hidden"></pre>
+                </div>
+              </div>
+              <footer class="aero-footer">
+                <span id="step1-footer-note" class="footer-left" data-i18n="step1.footerNote">Todavía no se publicó nada.</span>
+                <div class="footer-actions">
+                  <button id="btn-step1-back" class="pill-btn silver" type="button" data-i18n="common.back">‹ Atrás</button>
+                  <button id="btn-step1-next" class="pill-btn blue" type="button" disabled data-i18n="step1.nextBtn">Siguiente: elegir estilo ›</button>
+                </div>
+              </footer>
+            </div>
 
-                  <!-- Tipo de enlace y hosting estático (Hito 9 · HE-2..HE-5) -->
-                  <div class="link-type-block">
-                    <h3 data-i18n="step3.linkTypeTitle">¿Dónde querés publicar tu sitio?</h3>
-                    <div class="mode-grid mode-grid-expanded" role="radiogroup" aria-label="Tipo de enlace o hosting">
-                      <button type="button" class="mode-box selected" data-mode="quick" role="radio" aria-checked="true">
-                        <div class="title-with-tile"><span data-icon="link" data-size="24"></span><strong data-i18n="step3.quickTitle">Enlace temporal</strong></div>
-                        <span data-i18n="step3.quickDesc"></span>
-                      </button>
-                      <button type="button" class="mode-box" data-mode="named" role="radio" aria-checked="false">
-                        <div class="title-with-tile"><span data-icon="web" data-size="24"></span><strong data-i18n="step3.namedTitle">Enlace propio</strong></div>
-                        <span data-i18n="step3.namedDesc"></span>
-                      </button>
-                      <button type="button" class="mode-box" data-mode="netlify" role="radio" aria-checked="false">
-                        <div class="title-with-tile"><span data-icon="online" data-size="24"></span><strong>Netlify</strong></div>
-                        <span>Hosting estático en servidores de Netlify con URL estable.</span>
-                      </button>
-                      <button type="button" class="mode-box" data-mode="vercel" role="radio" aria-checked="false">
-                        <div class="title-with-tile"><span data-icon="online" data-size="24"></span><strong>Vercel</strong></div>
-                        <span>Hosting estático en Vercel (plan Hobby solo uso personal).</span>
-                      </button>
-                      <button type="button" class="mode-box" data-mode="cloudflare-workers" role="radio" aria-checked="false">
-                        <div class="title-with-tile"><span data-icon="online" data-size="24"></span><strong>Cloudflare Workers</strong></div>
-                        <span>Static Assets en Cloudflare con API Token acotado.</span>
-                      </button>
+            <!-- PASO 2: ESTILO -->
+            <div id="wizard-step-2" class="wizard-pane hidden">
+              <div class="screen-content">
+                <div class="screen-head title-with-tile">
+                  <span data-icon="style" data-size="38"></span>
+                  <div>
+                    <h1 data-i18n="step2.title">Elegí cómo se va a ver tu sitio</h1>
+                    <p class="lead" data-i18n="step2.subtitle"></p>
+                  </div>
+                </div>
+                <div id="existing-site-box" class="aero-callout-yellow hidden">
+                  <div class="existing-row">
+                    <span data-i18n="step2.existingNotice"></span>
+                    <div class="row-actions">
+                      <button id="btn-update-diff" class="pill-btn blue sm" type="button" data-i18n="step2.updateBtn">Actualizar sin perder cambios</button>
+                      <button id="btn-replace-site" class="pill-btn silver sm" type="button" data-i18n="step2.replaceBtn">Reemplazar (guarda respaldo)</button>
                     </div>
                   </div>
-
-                  <!-- Aviso obligatorio R11 + conexión del proveedor externo -->
-                  <div id="provider-panel" class="aero-box hidden">
-                    <div id="provider-r11-notice" class="aero-callout-blue" style="margin:0 0 8px 0"></div>
-                    <div id="provider-terms-notice" class="muted-note" style="margin-bottom:8px"></div>
-                    <div class="row-between" style="gap:8px;flex-wrap:wrap">
-                      <span id="provider-conn-status" class="muted-note">Comprobando conexión...</span>
-                      <button id="btn-step3-connect-provider" class="pill-btn blue sm" type="button">Conectar proveedor...</button>
+                  <div id="update-diff-box" class="diff-box hidden"></div>
+                </div>
+                <div class="step2-grid">
+                  <div class="step2-left">
+                    <div id="template-categories" class="tpl-categories" role="tablist" aria-label="Categorías de estilos"></div>
+                    <div id="template-grid" class="style-grid" role="radiogroup" aria-label="Estilos disponibles"></div>
+                    <div class="show-more-row">
+                      <button id="btn-toggle-all-templates" class="link-btn" type="button" data-i18n="step2.showAllBtn">Ver todos los estilos (20)</button>
+                      <span id="scaffold-status" class="muted-note" aria-live="polite"></span>
                     </div>
-                    <div id="vercel-team-wrap" class="hidden" style="margin-top:8px">
+                    <div class="title-field-wrap">
                       <label class="aero-field">
-                        <span>Team ID de Vercel (opcional, si tu token está acotado a un equipo)</span>
-                        <input id="vercel-team-input" type="text" placeholder="team_...">
+                        <span data-i18n="step2.titleLabel">Título que verá la gente</span>
+                        <input id="site-title-input" type="text" placeholder="Ej. Mis fotos de viaje">
                       </label>
                     </div>
-                    <div id="provider-switch-box" class="aero-callout-yellow hidden" style="margin-top:8px">
-                      <div id="provider-switch-msg"></div>
-                      <label class="aero-check" style="margin-top:6px">
-                        <input id="provider-switch-check" type="checkbox">
-                        <span>Confirmo cambiar de proveedor sabiendo que la URL cambia y el contenido anterior sigue publicado hasta retirarlo</span>
-                      </label>
-                    </div>
-                  </div>
-
-                  <!-- Protección básica con contraseña (Hito 10 · PV-1 y PV-3 / R13) -->
-                  <div id="password-panel" class="aero-box">
-                    <div class="row-between" style="gap:8px;flex-wrap:wrap">
-                      <strong>Protección básica con contraseña</strong>
-                      <span id="pw-cap-badge" class="style-rec-tag">Disponible</span>
-                    </div>
-                    <p id="pw-cap-note" class="muted-note" style="margin:4px 0 8px">
-                      Esta función ofrece <strong>protección básica</strong> (no seguridad fuerte). Quien tenga la contraseña puede reenviarla.
-                    </p>
-                    <label id="pw-enable-label" class="aero-check">
-                      <input id="pw-enable-check" type="checkbox">
-                      <span>Pedir contraseña antes de mostrar el sitio</span>
-                    </label>
-                    <div id="pw-input-wrap" class="hidden" style="margin-top:8px">
-                      <label class="aero-field">
-                        <span>Contraseña del sitio (mínimo 8 caracteres; solo se guarda un hash)</span>
-                        <input id="publish-password-input" type="password" autocomplete="new-password" placeholder="Escribí una contraseña compartida">
-                      </label>
-                    </div>
-                    <div id="pw-blocked-notice" class="aero-callout-yellow hidden" style="margin-top:8px"></div>
-                    <details class="tweaks-details" style="margin-top:8px">
-                      <summary>¿Dónde funciona la protección básica con contraseña? (tabla por modo)</summary>
-                      <div id="capabilities-table-wrap" class="tweaks-body">
-                        <p class="muted-note">Cargando tabla de modos...</p>
+                    <details class="tweaks-details">
+                      <summary data-i18n="step2.tweaksSummary">Retoques opcionales (descripción y tema del sitio)</summary>
+                      <div class="tweaks-body">
+                        <label class="aero-field">
+                          <span data-i18n="step2.descLabel">Descripción corta</span>
+                          <input id="site-desc-input" type="text" placeholder="Breve texto para mostrar arriba">
+                        </label>
+                        <div class="aero-field">
+                          <span data-i18n="step2.themeLabel">Tema del sitio</span>
+                          <div class="radio-inline">
+                            <label><input type="radio" name="site-theme" value="auto" checked> Automático</label>
+                            <label><input type="radio" name="site-theme" value="light"> Claro</label>
+                            <label><input type="radio" name="site-theme" value="dark"> Oscuro</label>
+                          </div>
+                        </div>
+                        <p class="muted-note">Solo se escribe dentro de <code>site/</code>. Tus archivos originales no se modifican.</p>
                       </div>
                     </details>
                   </div>
-
-                  <!-- Opciones avanzadas de Enlace Propio -->
-                  <div id="named-fields" class="aero-box hidden">
-                    <div class="two-col">
-                      <label class="aero-field">
-                        <span>Tu dirección web (URL)</span>
-                        <input id="named-url-input" type="url" placeholder="https://sitio.tudominio.com">
-                      </label>
-                      <label class="aero-field">
-                        <span>Puerto local fijo</span>
-                        <input id="named-port-input" type="number" min="1024" max="65535" value="8080">
-                      </label>
+                  <aside class="step2-preview-col">
+                    <h3 data-i18n="step2.previewTitle">Así se va a ver</h3>
+                    <div class="mini-preview-card" id="mini-preview-card">
+                      <div class="mini-preview-bar"></div>
+                      <div class="mini-preview-inner" id="mini-preview-inner">
+                        <div id="mini-preview-thumb" class="mini-preview-thumb" aria-hidden="true"></div>
+                        <div id="mini-preview-title" class="mini-title">Mi sitio</div>
+                        <div id="mini-preview-badge" class="mini-badge">
+                          <span class="status-orb ok sm">▶</span>
+                          <span id="mini-preview-sample">Listo para ver</span>
+                        </div>
+                      </div>
+                      <iframe id="mini-preview-iframe" class="mini-iframe hidden" title="Vista previa en vivo"></iframe>
                     </div>
-                    <label class="aero-field">
-                      <span>Token del túnel de Cloudflare (se guarda en el llavero seguro; vacío si ya está guardado)</span>
-                      <input id="named-token-input" type="password" autocomplete="off" placeholder="Pegá el token del túnel (opcional si ya lo guardaste)">
+                    <button id="btn-preview-large" class="pill-btn silver full" type="button" data-i18n="step2.previewLargeBtn">Ver en grande</button>
+                    <button id="btn-step2-customize" class="pill-btn blue full" type="button">Personalizar página</button>
+                  </aside>
+                </div>
+              </div>
+              <footer class="aero-footer">
+                <span id="step2-footer-note" class="footer-left">Elegiste: —</span>
+                <div class="footer-actions">
+                  <button id="btn-step2-back" class="pill-btn silver" type="button" data-i18n="common.back">‹ Atrás</button>
+                  <button id="btn-step2-next" class="pill-btn blue" type="button" data-i18n="step2.nextBtn">Siguiente: revisar ›</button>
+                </div>
+              </footer>
+            </div>
+
+            <!-- PASO 3: REVISAR -->
+            <div id="wizard-step-3" class="wizard-pane hidden">
+              <div class="screen-content">
+                <div class="screen-head">
+                  <h1 data-i18n="step3.title">Revisemos todo antes de publicar</h1>
+                  <p id="step3-subtitle" class="lead" data-i18n="step3.subtitle"></p>
+                </div>
+                <div class="step3-grid">
+                  <div class="step3-left">
+                    <div id="review-rows" class="stack-sm">
+                      <div class="prep-row"><span class="status-orb blue">…</span><span>Revisando archivos de tu carpeta...</span></div>
+                    </div>
+                    <div id="sqlite-alert" class="aero-callout-yellow hidden">
+                      <strong>Base de datos SQLite incluida</strong>
+                      <p>El archivo SQLite se descarga completo al navegador de quien visite el sitio.</p>
+                      <label class="aero-check"><input id="sqlite-confirm-check" type="checkbox"><span data-i18n="step3.sqliteCheck"></span></label>
+                    </div>
+                    <div class="link-type-block">
+                      <h3 data-i18n="step3.linkTypeTitle">¿Dónde querés publicar tu sitio?</h3>
+                      <div class="mode-grid mode-grid-expanded" role="radiogroup" aria-label="Tipo de enlace o hosting">
+                        <button type="button" class="mode-box selected" data-mode="quick" role="radio" aria-checked="true">
+                          <div class="title-with-tile"><span data-icon="link" data-size="24"></span><strong data-i18n="step3.quickTitle">Enlace temporal</strong></div>
+                          <span data-i18n="step3.quickDesc"></span>
+                        </button>
+                        <button type="button" class="mode-box" data-mode="named" role="radio" aria-checked="false">
+                          <div class="title-with-tile"><span data-icon="web" data-size="24"></span><strong data-i18n="step3.namedTitle">Enlace propio</strong></div>
+                          <span data-i18n="step3.namedDesc"></span>
+                        </button>
+                        <button type="button" class="mode-box" data-mode="netlify" role="radio" aria-checked="false">
+                          <div class="title-with-tile"><span data-icon="online" data-size="24"></span><strong>Netlify</strong></div>
+                          <span>Hosting estático en servidores de Netlify con URL estable.</span>
+                        </button>
+                        <button type="button" class="mode-box" data-mode="vercel" role="radio" aria-checked="false">
+                          <div class="title-with-tile"><span data-icon="online" data-size="24"></span><strong>Vercel</strong></div>
+                          <span>Hosting estático en Vercel (plan Hobby solo uso personal).</span>
+                        </button>
+                        <button type="button" class="mode-box" data-mode="cloudflare-workers" role="radio" aria-checked="false">
+                          <div class="title-with-tile"><span data-icon="online" data-size="24"></span><strong>Cloudflare Workers</strong></div>
+                          <span>Static Assets en Cloudflare con API Token acotado.</span>
+                        </button>
+                      </div>
+                    </div>
+                    <div id="provider-panel" class="aero-box hidden">
+                      <div id="provider-r11-notice" class="aero-callout-blue" style="margin:0 0 8px 0"></div>
+                      <div id="provider-terms-notice" class="muted-note" style="margin-bottom:8px"></div>
+                      <div class="row-between" style="gap:8px;flex-wrap:wrap">
+                        <span id="provider-conn-status" class="muted-note">Comprobando conexión...</span>
+                        <button id="btn-step3-connect-provider" class="pill-btn blue sm" type="button">Conectar proveedor...</button>
+                      </div>
+                      <div id="vercel-team-wrap" class="hidden" style="margin-top:8px">
+                        <label class="aero-field"><span>Team ID de Vercel (opcional)</span><input id="vercel-team-input" type="text" placeholder="team_..."></label>
+                      </div>
+                      <div id="provider-switch-box" class="aero-callout-yellow hidden" style="margin-top:8px">
+                        <div id="provider-switch-msg"></div>
+                        <label class="aero-check" style="margin-top:6px"><input id="provider-switch-check" type="checkbox"><span>Confirmo cambiar de proveedor sabiendo que la URL cambia y el contenido anterior sigue publicado hasta retirarlo</span></label>
+                      </div>
+                    </div>
+                    <div id="password-panel" class="aero-box">
+                      <div class="row-between" style="gap:8px;flex-wrap:wrap">
+                        <strong>Protección básica con contraseña</strong>
+                        <span id="pw-cap-badge" class="style-rec-tag">Disponible</span>
+                      </div>
+                      <p id="pw-cap-note" class="muted-note" style="margin:4px 0 8px">Esta función ofrece <strong>protección básica</strong> (no seguridad fuerte). Quien tenga la contraseña puede reenviarla.</p>
+                      <label id="pw-enable-label" class="aero-check"><input id="pw-enable-check" type="checkbox"><span>Pedir contraseña antes de mostrar el sitio</span></label>
+                      <div id="pw-input-wrap" class="hidden" style="margin-top:8px">
+                        <label class="aero-field"><span>Contraseña del sitio (mínimo 8 caracteres; solo se guarda un hash)</span><input id="publish-password-input" type="password" autocomplete="new-password" placeholder="Escribí una contraseña compartida"></label>
+                      </div>
+                      <div id="pw-blocked-notice" class="aero-callout-yellow hidden" style="margin-top:8px"></div>
+                      <details class="tweaks-details" style="margin-top:8px">
+                        <summary>¿Dónde funciona la protección básica con contraseña? (tabla por modo)</summary>
+                        <div id="capabilities-table-wrap" class="tweaks-body"><p class="muted-note">Cargando tabla de modos...</p></div>
+                      </details>
+                    </div>
+                    <div id="named-fields" class="aero-box hidden">
+                      <div class="two-col">
+                        <label class="aero-field"><span>Tu dirección web (URL)</span><input id="named-url-input" type="url" placeholder="https://sitio.tudominio.com"></label>
+                        <label class="aero-field"><span>Puerto local fijo</span><input id="named-port-input" type="number" min="1024" max="65535" value="8080"></label>
+                      </div>
+                      <label class="aero-field"><span>Token del túnel de Cloudflare (se guarda en el llavero seguro)</span><input id="named-token-input" type="password" autocomplete="off" placeholder="Pegá el token del túnel (opcional si ya lo guardaste)"></label>
+                    </div>
+                    <details class="tweaks-details">
+                      <summary>Opciones de publicación (nombre del sitio y respaldo)</summary>
+                      <div class="tweaks-body">
+                        <label class="aero-field"><span>Nombre del sitio</span><input id="publish-name-input" type="text" placeholder="mi-sitio"></label>
+                        <label class="aero-check"><input id="ssh-fallback-check" type="checkbox" checked><span>Usar respaldo SSH (localhost.run) si Cloudflare no conecta</span></label>
+                      </div>
+                    </details>
+                    <label id="confirm-check-wrap" class="aero-check confirm-main">
+                      <input id="confirm-publish-check" type="checkbox">
+                      <span data-i18n="step3.confirmCheck">Entiendo qué se publica y quiero seguir</span>
                     </label>
+                    <div id="publish-progress-box" class="pub-progress-box hidden" aria-live="polite">
+                      <div class="pub-prog-head"><span id="pub-prog-title">Subiendo tu página...</span><span id="pub-pct" class="pub-prog-pct">12 %</span></div>
+                      <div class="pbar-wrap" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="12" id="pub-pbar-role"><div id="pub-pbar" class="pbar-green"></div></div>
+                      <div id="pub-steps" class="prog-steps"></div>
+                      <div id="pub-done-notice" class="aero-callout-green hidden">✓ ¡Listo! Tu página ya se subió y está en línea.</div>
+                    </div>
                   </div>
-
-                  <!-- Nombre corto + respaldo -->
-                  <details class="tweaks-details">
-                    <summary>Opciones de publicación (nombre del sitio y respaldo)</summary>
-                    <div class="tweaks-body">
-                      <label class="aero-field">
-                        <span>Nombre del sitio</span>
-                        <input id="publish-name-input" type="text" placeholder="mi-sitio">
-                      </label>
-                      <label class="aero-check">
-                        <input id="ssh-fallback-check" type="checkbox" checked>
-                        <span>Usar respaldo SSH (localhost.run) si Cloudflare no conecta</span>
-                      </label>
-                    </div>
-                  </details>
-
-                  <label id="confirm-check-wrap" class="aero-check confirm-main">
-                    <input id="confirm-publish-check" type="checkbox">
-                    <span data-i18n="step3.confirmCheck">Entiendo qué se publica y quiero seguir</span>
-                  </label>
-
-                  <!-- Barra de progreso verde rayada estilo instalador al subir la página -->
-                  <div id="publish-progress-box" class="pub-progress-box hidden" aria-live="polite">
-                    <div class="pub-prog-head">
-                      <span id="pub-prog-title">Subiendo tu página...</span>
-                      <span id="pub-pct" class="pub-prog-pct">12 %</span>
-                    </div>
-                    <div class="pbar-wrap" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="12" id="pub-pbar-role">
-                      <div id="pub-pbar" class="pbar-green"></div>
-                    </div>
-                    <div id="pub-steps" class="prog-steps"></div>
-                    <div id="pub-done-notice" class="aero-callout-green hidden">✓ ¡Listo! Tu página ya se subió y está en línea.</div>
-                  </div>
+                  <aside class="aero-callout-blue side-tip">
+                    <div class="title-with-tile"><span data-icon="review" data-size="28"></span><h3 data-i18n="step3.whyTitle">¿Por qué revisamos?</h3></div>
+                    <p data-i18n="step3.whyBody"></p>
+                  </aside>
                 </div>
-
-                <!-- Derecha: ¿Por qué revisamos? -->
-                <aside class="aero-callout-blue side-tip">
-                  <div class="title-with-tile"><span data-icon="review" data-size="28"></span><h3 data-i18n="step3.whyTitle">¿Por qué revisamos?</h3></div>
-                  <p data-i18n="step3.whyBody"></p>
-                </aside>
               </div>
+              <footer class="aero-footer">
+                <span id="step3-footer-note" class="footer-left">Revisando tu carpeta...</span>
+                <div class="footer-actions">
+                  <button id="btn-step3-back" class="pill-btn silver" type="button" data-i18n="common.back">‹ Atrás</button>
+                  <button id="btn-recheck" class="pill-btn silver" type="button" data-i18n="step3.recheckBtn">Revisar de nuevo</button>
+                  <button id="btn-confirm-publish" class="pill-btn green" type="button" disabled data-i18n="step3.publishBtn">Publicar</button>
+                </div>
+              </footer>
             </div>
 
-            <footer class="aero-footer">
-              <span id="step3-footer-note" class="footer-left">Revisando tu carpeta...</span>
-              <div class="footer-actions">
-                <button id="btn-step3-back" class="pill-btn silver" type="button" data-i18n="common.back">‹ Atrás</button>
-                <button id="btn-recheck" class="pill-btn silver" type="button" data-i18n="step3.recheckBtn">Revisar de nuevo</button>
-                <button id="btn-confirm-publish" class="pill-btn green" type="button" disabled data-i18n="step3.publishBtn">Publicar</button>
-              </div>
-            </footer>
-          </div>
-
-          <!-- PASO 4: ¡LISTO! (Pág. 9 del PDF) -->
-          <div id="wizard-step-4" class="wizard-pane hidden">
-            <div class="screen-content">
-              <div class="screen-head">
-                <h1 data-i18n="step4.title">¡Listo! Tu sitio ya está en línea</h1>
-                <p class="lead" data-i18n="step4.subtitle"></p>
-              </div>
-
-              <div class="step4-grid">
-                <div class="step4-left">
-                  <div class="published-link-box">
-                    <span data-icon="online" data-size="40"></span>
-                    <span id="published-url-text" class="published-url">https://...</span>
-                    <div class="row-actions">
-                      <button id="btn-copy-published" class="pill-btn silver" type="button"><span data-icon="copy" data-size="18"></span><span data-i18n="step4.copyBtn">Copiar enlace</span></button>
-                      <button id="btn-open-published" class="pill-btn green" type="button"><span data-icon="open" data-size="18"></span><span data-i18n="step4.openBtn">Abrir</span></button>
+            <!-- PASO 4: ¡LISTO! -->
+            <div id="wizard-step-4" class="wizard-pane hidden">
+              <div class="screen-content">
+                <div class="screen-head">
+                  <h1 data-i18n="step4.title">¡Listo! Tu sitio ya está en línea</h1>
+                  <p class="lead" data-i18n="step4.subtitle"></p>
+                </div>
+                <div class="step4-grid">
+                  <div class="step4-left">
+                    <div class="published-link-box">
+                      <span data-icon="online" data-size="40"></span>
+                      <span id="published-url-text" class="published-url">https://...</span>
+                      <div class="row-actions">
+                        <button id="btn-copy-published" class="pill-btn silver" type="button"><span data-icon="copy" data-size="18"></span><span data-i18n="step4.copyBtn">Copiar enlace</span></button>
+                        <button id="btn-open-published" class="pill-btn green" type="button"><span data-icon="open" data-size="18"></span><span data-i18n="step4.openBtn">Abrir</span></button>
+                      </div>
+                    </div>
+                    <div class="share-row">
+                      <strong data-i18n="step4.shareLabel">Compartir por:</strong>
+                      <button id="btn-share-whatsapp" class="pill-btn silver sm" type="button">WhatsApp</button>
+                      <button id="btn-share-email" class="pill-btn silver sm" type="button">Correo</button>
+                    </div>
+                    <div id="step4-qr-box" class="step4-qr-box hidden">
+                      <img id="step4-qr-img" class="ex-qr-img" alt="Código QR del sitio publicado">
+                      <div>
+                        <strong>Código QR de tu sitio</strong>
+                        <p class="muted-note">Escanealo desde el celular para abrir el enlace al instante.</p>
+                        <a id="step4-qr-download" class="pill-btn silver sm" download="sitio-qr.png">Descargar QR PNG</a>
+                      </div>
+                    </div>
+                    <div id="step4-temp-warn" class="aero-callout-yellow">
+                      <span data-i18n="step4.tempNotice"></span>
+                      <button id="btn-howto-named" class="link-btn inline-link" type="button" data-i18n="step4.howToLink">Cómo se hace</button>
                     </div>
                   </div>
-
-                  <div class="share-row">
-                    <strong data-i18n="step4.shareLabel">Compartir por:</strong>
-                    <button id="btn-share-whatsapp" class="pill-btn silver sm" type="button">WhatsApp</button>
-                    <button id="btn-share-email" class="pill-btn silver sm" type="button">Correo</button>
-                  </div>
-
-                  <div id="step4-qr-box" class="step4-qr-box hidden">
-                    <img id="step4-qr-img" class="ex-qr-img" alt="Código QR del sitio publicado">
-                    <div>
-                      <strong>Código QR de tu sitio</strong>
-                      <p class="muted-note">Escanealo desde el celular para abrir el enlace al instante.</p>
-                      <a id="step4-qr-download" class="pill-btn silver sm" download="sitio-qr.png">Descargar QR PNG</a>
-                    </div>
-                  </div>
-
-                  <div id="step4-temp-warn" class="aero-callout-yellow">
-                    <span data-i18n="step4.tempNotice"></span>
-                    <button id="btn-howto-named" class="link-btn inline-link" type="button" data-i18n="step4.howToLink">Cómo se hace</button>
-                  </div>
+                  <aside class="aero-callout-blue side-tip">
+                    <h3 data-i18n="step4.tryTitle">Probalo ahora</h3>
+                    <p data-i18n="step4.tryBody"></p>
+                  </aside>
                 </div>
-
-                <aside class="aero-callout-blue side-tip">
-                  <h3 data-i18n="step4.tryTitle">Probalo ahora</h3>
-                  <p data-i18n="step4.tryBody"></p>
-                </aside>
               </div>
-            </div>
-
-            <footer class="aero-footer">
-              <span class="footer-left" data-i18n="step4.footerNote"></span>
-              <div class="footer-actions">
-                <button id="btn-goto-sites" class="pill-btn silver" type="button" data-i18n="step4.goSitesBtn">Ir a Mis sitios</button>
-                <button id="btn-publish-another" class="pill-btn blue" type="button" data-i18n="step4.publishAnotherBtn">Publicar otra carpeta</button>
-              </div>
-            </footer>
-          </div>
-        </section>
-
-        <!-- ============ VISTA: EXPLORADOR UNIVERSAL (H1–H10) ============ -->
-        <section id="view-explorer" class="screen hidden" aria-label="Explorador universal de archivos">
-          <div class="ex-shell">
-            <div class="ex-topbar">
-              <button id="ex-btn-pick" class="pill-btn blue sm" type="button">Elegir carpeta</button>
-              <input id="ex-root-input" class="aero-input sm ex-root-inp" type="text" placeholder="Pegá o elegí una carpeta de tu PC...">
-              <button id="ex-btn-open" class="pill-btn green sm" type="button">Abrir</button>
-              <button id="ex-btn-publish" class="pill-btn silver sm" type="button" title="Publicar esta carpeta con las plantillas actuales (H8-01)">Publicar carpeta</button>
-              <select id="ex-theme-select" class="aero-select sm" title="Tema de apariencia (H10-03)">
-                <option value="aero">Tema: Aero</option>
-                <option value="mint">Tema: Menta</option>
-                <option value="graphite">Tema: Grafito</option>
-                <option value="night">Tema: Noche</option>
-              </select>
-              <select id="ex-density-select" class="aero-select sm" title="Densidad de lista">
-                <option value="normal">Cómoda</option>
-                <option value="compact">Compacta</option>
-              </select>
-            </div>
-
-            <div class="ex-modes-bar" role="tablist" aria-label="Modos del explorador">
-              <button class="ex-mode-btn active" type="button" data-ex-mode="files">📁 Archivos</button>
-              <button class="ex-mode-btn" type="button" data-ex-mode="share">🔗 Compartir / QR</button>
-              <button class="ex-mode-btn" type="button" data-ex-mode="music">🎵 Música</button>
-              <button class="ex-mode-btn" type="button" data-ex-mode="photos">🖼️ Fotos</button>
-              <button class="ex-mode-btn" type="button" data-ex-mode="reader">📚 Lectura</button>
-              <button class="ex-mode-btn" type="button" data-ex-mode="video">🎬 Video</button>
-              <button class="ex-mode-btn" type="button" data-ex-mode="board">🎨 Pizarra</button>
-              <button class="ex-mode-btn" type="button" data-ex-mode="builder">🧩 Plantilla</button>
-            </div>
-
-            <div class="ex-controls-bar">
-              <input id="ex-search-input" class="aero-input sm" type="search" placeholder="Buscar en subcarpetas por nombre...">
-              <input id="ex-ext-input" class="aero-input sm ex-ext-inp" type="text" placeholder="Ext (.pdf, .png)">
-              <button id="ex-btn-search" class="pill-btn blue sm" type="button">Buscar</button>
-              <button id="ex-btn-clear-search" class="pill-btn silver sm" type="button">Limpiar</button>
-              <select id="ex-sort-select" class="aero-select sm" aria-label="Ordenar por">
-                <option value="name">Nombre</option>
-                <option value="date">Fecha</option>
-                <option value="size">Tamaño</option>
-                <option value="type">Tipo</option>
-              </select>
-              <button id="ex-sort-dir" class="pill-btn silver sm" type="button" title="Invertir orden">↑</button>
-              <button id="ex-btn-view-mode" class="pill-btn silver sm" type="button">Vista grilla</button>
-            </div>
-
-            <div class="ex-actions-bar">
-              <div id="ex-breadcrumbs" class="ex-breadcrumbs"></div>
-              <div class="ex-actions-btns">
-                <button id="ex-btn-mkdir" class="pill-btn silver sm" type="button">+ Carpeta</button>
-                <button id="ex-btn-copy" class="pill-btn silver sm" type="button">Copiar</button>
-                <button id="ex-btn-move" class="pill-btn silver sm" type="button">Mover</button>
-                <button id="ex-btn-rename" class="pill-btn silver sm" type="button">Renombrar</button>
-                <button id="ex-btn-zip" class="pill-btn silver sm" type="button">Crear ZIP</button>
-                <button id="ex-btn-diff" class="pill-btn silver sm" type="button">Comparar 2</button>
-                <button id="ex-btn-trash" class="pill-btn silver sm" type="button">Papelera</button>
-                <button id="ex-btn-open-trash" class="pill-btn silver sm" type="button">Ver papelera</button>
-              </div>
-            </div>
-
-            <div id="ex-mode-panel" class="ex-mode-panel hidden"></div>
-
-            <div class="ex-split">
-              <div class="ex-pane ex-pane-list">
-                <div id="ex-list-meta" class="muted-note ex-list-meta">Elegí una carpeta para empezar.</div>
-                <div id="ex-file-list" class="ex-list"></div>
-                <button id="ex-btn-load-more" class="pill-btn silver sm hidden" type="button" style="margin-top:8px;width:100%">Cargar más archivos</button>
-              </div>
-
-              <div class="ex-pane ex-pane-viewer">
-                <div class="ex-viewer-head">
-                  <strong id="ex-viewer-title">Visor integrado</strong>
-                  <div id="ex-viewer-sub" class="muted-note">Tocá cualquier archivo para abrirlo sin internet.</div>
+              <footer class="aero-footer">
+                <span class="footer-left" data-i18n="step4.footerNote"></span>
+                <div class="footer-actions">
+                  <button id="btn-goto-sites" class="pill-btn silver" type="button" data-i18n="step4.goSitesBtn">Ir a Mis sitios</button>
+                  <button id="btn-publish-another" class="pill-btn blue" type="button" data-i18n="step4.publishAnotherBtn">Publicar otra carpeta</button>
                 </div>
-                <div id="ex-viewer-body" class="ex-viewer-body"></div>
-              </div>
+              </footer>
             </div>
-          </div>
-        </section>
+          </section>
 
-        <!-- ============ VISTA: MIS SITIOS (Págs. 4, 10 y 11 del PDF) ============ -->
-        <section id="view-sites" class="screen hidden">
-          <div class="screen-content">
-            <div class="screen-head row-between">
+          <!-- ============ VISTA: MIS SITIOS ============ -->
+          <section id="view-sites" class="screen hidden">
+            <div class="section-intro">
               <div>
                 <h1 data-i18n="sites.title">Mis sitios</h1>
-                <p class="lead" data-i18n="sites.subtitle"></p>
+                <p data-i18n="sites.subtitle">Tus páginas preparadas y su estado. Acá podés revisar, actualizar o pausar cada una.</p>
               </div>
-              <button id="btn-sites-refresh" class="pill-btn silver sm" type="button">Actualizar lista</button>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button id="btn-sites-refresh" class="btn small" type="button">↻ Actualizar lista</button>
+                <button id="btn-sites-add" class="btn success small" type="button" data-i18n="sites.addBtn">＋ Publicar carpeta</button>
+              </div>
             </div>
-
             <div id="sites-url-change-banner" class="aero-callout-yellow hidden"></div>
-
             <div id="sites-list" class="stack-sm"></div>
+            <p id="sites-legend" class="muted-note" style="margin-top:10px" data-i18n="sites.greenLegend"></p>
+            <footer class="aero-footer" style="margin-top:14px">
+              <span id="sites-footer-note" class="footer-left">0 sitios · cerrar la ventana no los apaga.</span>
+            </footer>
+          </section>
 
-            <p id="sites-legend" class="muted-note" data-i18n="sites.greenLegend"></p>
-
-            <!-- Tarjetas inferiores: Demonio local, Arranque automático y Más cosas -->
-            <div class="sites-bottom-cards">
-              <div class="aero-box">
-                <div class="row-between">
-                  <strong id="daemon-status-heading">Demonio local: comprobando...</strong>
-                  <button id="daemon-toggle-btn" class="pill-btn silver sm" type="button">Detener</button>
-                </div>
-                <p id="daemon-status-desc" class="muted-note">Mantiene tus páginas activas en segundo plano aunque cierres esta ventana.</p>
+          <!-- ============ VISTA: AYUDA SUISŌ ============ -->
+          <section id="view-help" class="screen hidden">
+            <div class="section-intro">
+              <div>
+                <h1 data-i18n="help.title">Ayuda</h1>
+                <p>Explicaciones cortas y directas. No hace falta saber de computadoras.</p>
               </div>
-
-              <div class="aero-box">
-                <div class="row-between">
-                  <strong id="autostart-status-heading">Arranque automático: apagado</strong>
-                  <label class="aero-check compact">
-                    <input id="autostart-toggle" type="checkbox">
-                    <span>Activar</span>
-                  </label>
-                </div>
-                <p class="muted-note" data-i18n="sites.autostartDesc"></p>
-              </div>
-
-              <div class="aero-box">
-                <strong data-i18n="sites.moreTitle">Más cosas</strong>
-                <div class="more-links">
-                  <button type="button" class="tool-chip" data-tool="connections"><span data-icon="lock" data-size="20"></span>Conexiones y hosting</button>
-                  <button type="button" class="tool-chip" data-tool="fallback"><span data-icon="link" data-size="20"></span>Respaldo</button>
-                  <button type="button" class="tool-chip" data-tool="vps"><span data-icon="server" data-size="20"></span>Servidores (VPS)</button>
-                  <button type="button" class="tool-chip" data-tool="dns"><span data-icon="web" data-size="20"></span>Dominio y DNS</button>
-                  <button type="button" class="tool-chip" data-tool="updates"><span data-icon="online" data-size="20"></span>Actualizaciones</button>
-                </div>
-                <p class="muted-note">Configuración avanzada de dominios propios, llaves SSH y versión del programa.</p>
-              </div>
+              <button id="btn-help-home" class="btn primary small" type="button">← Volver a Archivos</button>
             </div>
-          </div>
-
-          <footer class="aero-footer">
-            <span id="sites-footer-note" class="footer-left">0 sitios · cerrar la ventana no los apaga.</span>
-            <div class="footer-actions">
-              <button id="btn-sites-add" class="pill-btn green" type="button" data-i18n="sites.addBtn">+ Publicar otra carpeta</button>
+            <div class="help-list" id="suiso-help-list">
+              <article class="help-card open">
+                <button class="help-question" type="button" aria-expanded="true"><span>¿Suisō cambia mis archivos originales?</span><span>⌄</span></button>
+                <div class="help-answer">No. El explorador abre tus carpetas en modo seguro sin crear archivos ocultos dentro. Al publicar, todo se genera en <code>site/</code> y tus archivos originales quedan intactos.</div>
+              </article>
+              <article class="help-card">
+                <button class="help-question" type="button" aria-expanded="false"><span>¿Cómo convierto una carpeta en una página web?</span><span>⌄</span></button>
+                <div class="help-answer">Tocá el ícono <b>•••</b> de cualquier carpeta y elegí <b>Preparar para publicar</b>. Suisō inspecciona secretos localmente, te recomienda uno de los 20 diseños visuales y te deja revisar todo antes de compartir.</div>
+              </article>
+              <article class="help-card">
+                <button class="help-question" type="button" aria-expanded="false"><span>¿Qué diferencia hay entre 20 diseños y Constructor modular?</span><span>⌄</span></button>
+                <div class="help-answer"><b>20 diseños</b> son plantillas completas del motor (galerías, muro Polaroid, reproductor de audio, documentación, datos, visor 3D, etc.). El <b>Constructor modular</b> combina bloques sueltos (archivos, galería, PDF, audio, video, notas, datos, pizarra) en una receta <code>.fg-template.json</code> y un único HTML sin CDN.</div>
+              </article>
+              <article class="help-card">
+                <button class="help-question" type="button" aria-expanded="false"><span>¿Qué es un enlace temporal, un enlace propio o un VPS?</span><span>⌄</span></button>
+                <div class="help-answer" data-i18n="help.a1">Un enlace temporal crea una dirección rápida mientras tu computadora está prendida. Un enlace propio usa tu dominio con Cloudflare Tunnel. También podés publicar en Netlify, Vercel, Cloudflare Workers o tu propio servidor VPS con Caddy.</div>
+              </article>
+              <article class="help-card">
+                <button class="help-question" type="button" aria-expanded="false"><span>¿Por qué me avisan de las contraseñas y secretos?</span><span>⌄</span></button>
+                <div class="help-answer" data-i18n="help.a4">Suisō escanea archivos localmente antes de compartir o abrir una sala para evitar que publiques claves <code>.env</code>, tokens o credenciales por accidente.</div>
+              </article>
+              <article class="help-card">
+                <button class="help-question" type="button" aria-expanded="false"><span>Si tu compu muestra SmartScreen o Gatekeeper al abrir el instalador</span><span>⌄</span></button>
+                <div class="help-answer">Las compilaciones abiertas no tienen firma digital paga. Verificá siempre el hash <b>SHA-256</b> publicado junto a la descarga antes de abrir. Suisō mantiene el alias compatible <b>Click2Site</b> y <code>fischglas</code>.</div>
+              </article>
             </div>
-          </footer>
-        </section>
-
-        <!-- ============ VISTA: AYUDA (Pág. 12 del PDF) ============ -->
-        <section id="view-help" class="screen hidden">
-          <div class="screen-content">
-            <div class="screen-head">
-              <h1 data-i18n="help.title">Ayuda</h1>
-              <p class="lead" data-i18n="help.subtitle"></p>
+            <div class="surface" style="max-width:900px;padding:12px 14px;margin-top:12px">
+              <span id="help-version-meta" class="muted-note">Suisō (alias Click2Site) · Solo escucha en 127.0.0.1</span>
             </div>
-
-            <div class="help-grid">
-              <div class="stack-sm">
-                <article class="faq-card">
-                  <h3 data-i18n="help.q1">¿Qué es un enlace temporal?</h3>
-                  <p data-i18n="help.a1"></p>
-                </article>
-                <article class="faq-card">
-                  <h3 data-i18n="help.q2">¿Qué es un enlace propio?</h3>
-                  <p data-i18n="help.a2"></p>
-                </article>
-                <article class="faq-card">
-                  <h3 data-i18n="help.q3">¿Qué es un servidor?</h3>
-                  <p data-i18n="help.a3"></p>
-                </article>
-                <article class="faq-card">
-                  <h3 data-i18n="help.q4">¿Por qué me avisan de las contraseñas?</h3>
-                  <p data-i18n="help.a4"></p>
-                </article>
-                <article class="faq-card">
-                  <h3>Si tu compu muestra una advertencia al abrir el instalador</h3>
-                  <p>Es normal mientras el programa no tenga firma digital de pago. En <strong>Windows</strong> tocá <em>Más información</em> → <em>Ejecutar de todas formas</em>. En <strong>Mac</strong> hacé clic derecho sobre el ícono → <em>Abrir</em> (solo la primera vez).</p>
-                </article>
-              </div>
-
-              <aside class="aero-callout-blue side-tip">
-                <div class="title-with-tile"><span data-icon="help" data-size="28"></span><h3 data-i18n="help.stuckTitle">¿Te trabaste?</h3></div>
-                <p data-i18n="help.stuckBody"></p>
-              </aside>
-            </div>
-          </div>
-
-          <footer class="aero-footer">
-            <span id="help-version-meta" class="footer-left">Solo escucha en 127.0.0.1</span>
-            <div class="footer-actions">
-              <button id="btn-help-home" class="pill-btn blue" type="button" data-i18n="help.backHomeBtn">Volver al inicio</button>
-            </div>
-          </footer>
-        </section>
-      </main>
-
-      <!-- ============ VISTA: EDITOR VISUAL DE PÁGINAS (NIVEL 1, PÁGS. 1–7) ============ -->
-      <section id="view-editor" class="editor-shell hidden" aria-label="Editor visual de página">
-        <header class="editor-topbar">
-          <div class="editor-brand-group">
-            <button id="ed-btn-back" class="ed-back-btn" type="button" title="Volver sin cerrar la app">‹ Volver</button>
-            <div class="editor-brand" id="ed-brand-btn" role="button" tabindex="0" title="Volver">
-              <span class="ed-brand-name">click<span class="brand-two">2</span><span class="brand-site">site</span></span>
-            </div>
-            <div class="editor-editing-meta">
-              <span class="ed-meta-lbl">Editando:</span>
-              <strong id="ed-editing-title">Mi página</strong>
-            </div>
-          </div>
-
-          <div class="editor-history-btns">
-            <button id="ed-btn-undo" class="ed-pill-stack silver" type="button" disabled title="Deshacer (Ctrl+Z)">
-              <span class="ed-stack-ico" aria-hidden="true">↶</span>
-              <span>Deshacer</span>
-            </button>
-            <button id="ed-btn-redo" class="ed-pill-stack silver" type="button" disabled title="Rehacer (Ctrl+Y)">
-              <span class="ed-stack-ico" aria-hidden="true">↷</span>
-              <span>Rehacer</span>
-            </button>
-          </div>
-
-          <div class="editor-viewport-seg" role="group" aria-label="Tamaño de vista previa">
-            <button type="button" class="ed-vp-btn active" data-vp="desktop" aria-pressed="true">Compu</button>
-            <button type="button" class="ed-vp-btn" data-vp="tablet" aria-pressed="false">Tablet</button>
-            <button type="button" class="ed-vp-btn" data-vp="mobile" aria-pressed="false">Celular</button>
-          </div>
-
-          <div class="editor-right-actions">
-            <button id="ed-btn-large" class="ed-pill-action silver" type="button">Ver en grande</button>
-            <button id="ed-btn-save" class="ed-pill-action green" type="button">Guardar cambios</button>
-          </div>
-        </header>
-
-        <div class="editor-workspace">
-          <!-- Izquierda: Lienzo diagonal Aero + vista previa viva -->
-          <div class="editor-canvas">
-            <div class="editor-stage">
-              <div id="editor-frame-shell" class="editor-frame-shell vp-desktop">
-                <iframe id="editor-preview-iframe" class="editor-iframe" title="Vista previa editable de tu página"></iframe>
-              </div>
-            </div>
-          </div>
-
-          <!-- Derecha: Panel de personalización (Home / 5 pestañas / Revisión rápida) -->
-          <aside class="editor-sidebar" aria-label="Controles de personalización">
-            <div id="ed-panel-home-label" class="ed-home-tab-lbl">Personalizar</div>
-            <div id="ed-panel-tabs" class="ed-tabs hidden" role="tablist" aria-label="Categorías del editor">
-              <button type="button" class="ed-tab active" role="tab" aria-selected="true" data-ed-tab="textos">Textos</button>
-              <button type="button" class="ed-tab" role="tab" aria-selected="false" data-ed-tab="estilo">Estilo</button>
-              <button type="button" class="ed-tab" role="tab" aria-selected="false" data-ed-tab="imagenes">Imágenes</button>
-              <button type="button" class="ed-tab" role="tab" aria-selected="false" data-ed-tab="secciones">Secciones</button>
-              <button type="button" class="ed-tab" role="tab" aria-selected="false" data-ed-tab="mas">Más</button>
-            </div>
-            <div id="ed-panel-body" class="ed-panel-card"></div>
-          </aside>
+          </section>
         </div>
 
-        <footer class="editor-statusbar">
-          <span id="ed-status-text">Los cambios todavía no se guardaron.</span>
-          <span class="muted-note" style="font-size:.8rem">Solo se modifica <code>site/</code> · Tus archivos originales no se tocan</span>
+        <!-- BARRA DE ESTADO INFERIOR (ESCRITORIO) -->
+        <footer class="statusbar">
+          <span id="statusLeft">Carpetas y ubicaciones · privado por defecto</span>
+          <span id="statusRight">Tocá el ícono de una carpeta para ver opciones</span>
         </footer>
-      </section>
+      </main>
     </div>
+
+    <!-- ============ BARRA INFERIOR MÓVIL (<= 650px) ============ -->
+    <nav class="mobile-nav" aria-label="Navegación inferior">
+      <button class="active" type="button" data-mobile="files"><span class="mi">▣</span>Archivos</button>
+      <button type="button" data-mobile="recent"><span class="mi">◷</span>Recientes</button>
+      <button type="button" data-mobile="sites"><span class="mi">◉</span>Sitios</button>
+      <button type="button" data-mobile="designs"><span class="mi">✧</span>Diseños</button>
+      <button type="button" data-mobile="more"><span class="mi">•••</span>Más</button>
+    </nav>
+
+    <!-- ============ EDITOR VISUAL DE PÁGINAS (NIVEL 1, ADAPTADO A MÓVIL Y ESCRITORIO) ============ -->
+    <section id="view-editor" class="editor-shell hidden" aria-label="Editor visual de página">
+      <header class="editor-topbar">
+        <div class="editor-brand-group">
+          <button id="ed-btn-back" class="ed-back-btn" type="button" title="Volver sin cerrar la app">‹ Volver</button>
+          <div class="editor-brand" id="ed-brand-btn" role="button" tabindex="0" title="Volver">
+            <span class="ed-brand-name">Suisō</span>
+          </div>
+          <div class="editor-editing-meta">
+            <span class="ed-meta-lbl">Editando:</span>
+            <strong id="ed-editing-title">Mi página</strong>
+          </div>
+        </div>
+        <div class="editor-history-btns">
+          <button id="ed-btn-undo" class="ed-pill-stack silver" type="button" disabled title="Deshacer (Ctrl+Z)"><span class="ed-stack-ico" aria-hidden="true">↶</span><span>Deshacer</span></button>
+          <button id="ed-btn-redo" class="ed-pill-stack silver" type="button" disabled title="Rehacer (Ctrl+Y)"><span class="ed-stack-ico" aria-hidden="true">↷</span><span>Rehacer</span></button>
+        </div>
+        <div class="editor-viewport-seg" role="group" aria-label="Tamaño de vista previa">
+          <button type="button" class="ed-vp-btn active" data-vp="desktop" aria-pressed="true">Compu</button>
+          <button type="button" class="ed-vp-btn" data-vp="tablet" aria-pressed="false">Tablet</button>
+          <button type="button" class="ed-vp-btn" data-vp="mobile" aria-pressed="false">Celular</button>
+        </div>
+        <div class="editor-right-actions">
+          <button id="ed-btn-large" class="ed-pill-action silver" type="button">Ver en grande</button>
+          <button id="ed-btn-save" class="ed-pill-action green" type="button">Guardar cambios</button>
+        </div>
+      </header>
+      <div class="editor-workspace">
+        <div class="editor-canvas">
+          <div class="editor-stage">
+            <div id="editor-frame-shell" class="editor-frame-shell vp-desktop">
+              <iframe id="editor-preview-iframe" class="editor-iframe" title="Vista previa editable de tu página"></iframe>
+            </div>
+          </div>
+        </div>
+        <aside class="editor-sidebar" aria-label="Controles de personalización">
+          <div id="ed-panel-home-label" class="ed-home-tab-lbl">Personalizar</div>
+          <div id="ed-panel-tabs" class="ed-tabs hidden" role="tablist" aria-label="Categorías del editor">
+            <button type="button" class="ed-tab active" role="tab" aria-selected="true" data-ed-tab="textos">Textos</button>
+            <button type="button" class="ed-tab" role="tab" aria-selected="false" data-ed-tab="estilo">Estilo</button>
+            <button type="button" class="ed-tab" role="tab" aria-selected="false" data-ed-tab="imagenes">Imágenes</button>
+            <button type="button" class="ed-tab" role="tab" aria-selected="false" data-ed-tab="secciones">Secciones</button>
+            <button type="button" class="ed-tab" role="tab" aria-selected="false" data-ed-tab="mas">Más</button>
+          </div>
+          <div id="ed-panel-body" class="ed-panel-card"></div>
+        </aside>
+      </div>
+      <footer class="editor-statusbar">
+        <span id="ed-status-text">Los cambios todavía no se guardaron.</span>
+        <span class="muted-note" style="font-size:.8rem">Solo se modifica <code>site/</code> · Tus archivos originales no se tocan</span>
+      </footer>
+    </section>
   </div>
 
-  <!-- Toast discreto -->
+  <!-- Toast Suisō -->
   <div id="toast" class="aero-toast hidden" role="status" aria-live="polite"></div>
 
-  <!-- Modal centrado fiel a Pág. 11 del PDF (también usado para herramientas avanzadas y vista en grande) -->
+  <!-- Diálogo contextual Suisō (Opciones de carpeta / Hoja inferior móvil / Más opciones) -->
+  <div class="dialog-backdrop" id="suiso-dialog-backdrop" role="presentation">
+    <section class="dialog" id="suiso-dialog" role="dialog" aria-modal="true" aria-labelledby="suiso-dialog-title">
+      <header class="dialog-head">
+        <h2 id="suiso-dialog-title">Opciones</h2>
+        <button class="dialog-close" id="suiso-dialog-close" type="button" aria-label="Cerrar">×</button>
+      </header>
+      <div class="dialog-body" id="suiso-dialog-body"></div>
+      <footer class="dialog-foot" id="suiso-dialog-foot"></footer>
+    </section>
+  </div>
+
+  <!-- Modal clásico de confirmaciones / herramientas avanzadas -->
   <div id="modal-backdrop" class="aero-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
     <div id="modal-dialog" class="aero-modal">
       <h2 id="modal-title">Confirmación</h2>
@@ -789,7 +829,7 @@
     </div>
   </div>
 
-  <!-- Barra persistente de Modo Música (sigue sonando al navegar — H9-01) -->
+  <!-- Barra persistente de Modo Música -->
   <div id="fg-music-bar" class="fg-music-bar hidden" role="region" aria-label="Reproductor de música">
     <img id="fg-music-cover" class="hidden" alt="" style="width:36px;height:36px;border-radius:6px;object-fit:cover;border:1px solid #9bc0dc">
     <strong id="fg-music-title" class="fg-music-title">Música</strong>
@@ -814,5 +854,6 @@
   <script src="/explorer-modes.js"></script>
   <script src="/editor.js"></script>
   <script src="/app.js"></script>
+  <script src="/suiso-shell.js"></script>
 </body>
 </html>

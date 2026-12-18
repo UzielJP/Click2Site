@@ -1,11 +1,11 @@
 {
-  "name": "Click2Site",
-  "short_name": "Click2Site",
-  "description": "Convertí cualquier carpeta de tu compu en una página web en pocos minutos.",
+  "name": "Suisō · Explorador",
+  "short_name": "Suisō",
+  "description": "Explorá, organizá y compartí tus carpetas con estética Frutiger Aero 2007.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#64b5f6",
-  "theme_color": "#4aa3ec",
+  "background_color": "#1685d3",
+  "theme_color": "#1688d8",
   "icons": [
     {
       "src": "/icon-256.png",

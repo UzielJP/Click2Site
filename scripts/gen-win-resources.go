@@ -69,6 +69,28 @@ func fatal(err error) {
 }
 
 func renderVariant(kind string, sizes []int) ([][]byte, []byte) {
+	// Si existe el kit oficial de íconos Suisō en assets/suiso/, usarlo directamente
+	// (pez de vidrio azul S para app, caja verde+flecha+cursor para setup, tacho rojo para uninstall).
+	var pngPattern, icoPath string
+	switch kind {
+	case "setup":
+		pngPattern = filepath.Join("assets", "suiso", "windows", "suiso-installer-%d.png")
+		icoPath = filepath.Join("assets", "suiso", "windows", "suiso-setup.ico")
+	case "uninstall":
+		pngPattern = filepath.Join("assets", "suiso", "windows", "suiso-uninstaller-%d.png")
+		icoPath = filepath.Join("assets", "suiso", "windows", "suiso-uninstall.ico")
+	default:
+		pngPattern = filepath.Join("assets", "suiso", "app", "suiso-app-%d.png")
+		icoPath = filepath.Join("assets", "suiso", "windows", "suiso.ico")
+	}
+	if loaded, ok := loadBrandFrames(pngPattern, sizes); ok {
+		icoBytes, err := os.ReadFile(icoPath)
+		if err != nil || len(icoBytes) == 0 {
+			icoBytes = buildICO(sizes, loaded)
+		}
+		return loaded, icoBytes
+	}
+
 	frames := make([][]byte, len(sizes))
 	for i, sz := range sizes {
 		var img *image.NRGBA
@@ -87,6 +109,18 @@ func renderVariant(kind string, sizes []int) ([][]byte, []byte) {
 		frames[i] = buf.Bytes()
 	}
 	return frames, buildICO(sizes, frames)
+}
+
+func loadBrandFrames(pattern string, sizes []int) ([][]byte, bool) {
+	frames := make([][]byte, len(sizes))
+	for i, sz := range sizes {
+		raw, err := os.ReadFile(fmt.Sprintf(pattern, sz))
+		if err != nil || len(raw) == 0 {
+			return nil, false
+		}
+		frames[i] = raw
+	}
+	return frames, true
 }
 
 // paintGlassTile pinta una baldosa de vidrio Frutiger Aero con reflejo superior y bisel.

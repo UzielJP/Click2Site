@@ -71,9 +71,9 @@ func main() {
 		if win, werr := app.OpenDesktopWindow(app.DesktopWindowOptions{
 			URL:        url,
 			ProfileDir: profDir,
-			Width:      560,
-			Height:     430,
-			AppClass:   "Click2Site-uninstall",
+			Width:      820,
+			Height:     560,
+			AppClass:   "Suiso-uninstall",
 		}); werr == nil && win.Dedicated {
 			go func() {
 				_ = win.Wait()

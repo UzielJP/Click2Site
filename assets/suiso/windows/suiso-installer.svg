@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+ <linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#eaffec"/><stop offset=".24" stop-color="#91e58c"/><stop offset=".52" stop-color="#39bd43"/><stop offset="1" stop-color="#178b2c"/></linearGradient>
+ <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".92"/><stop offset="1" stop-color="#fff" stop-opacity=".05"/></linearGradient>
+ <linearGradient id="badge" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#c9f1ff"/><stop offset=".48" stop-color="#51b7f4"/><stop offset="1" stop-color="#1473c5"/></linearGradient>
+ <filter id="shadow" x="-30%" y="-30%" width="160%" height="170%"><feGaussianBlur in="SourceAlpha" stdDeviation="22"/><feOffset dy="19"/><feComponentTransfer><feFuncA type="linear" slope=".34"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+ <filter id="soft"><feGaussianBlur stdDeviation="8"/></filter>
+</defs>
+<g filter="url(#shadow)"><rect x="122" y="100" width="780" height="780" rx="178" fill="#123f63" opacity=".35"/><rect x="118" y="84" width="780" height="780" rx="178" fill="url(#g)" stroke="#1d7d34" stroke-width="22"/><rect x="137" y="103" width="742" height="742" rx="158" fill="none" stroke="#f5fff5" stroke-opacity=".84" stroke-width="12"/><path d="M145 270 Q190 120 350 120 H665 Q848 120 870 286 Q690 375 492 345 Q300 332 145 270Z" fill="url(#shine)" opacity=".82"/><path d="M135 705 Q350 790 870 660 V760 Q870 845 780 845 H230 Q145 845 135 760Z" fill="#0a6e2c" opacity=".17"/></g>
+<g stroke="#fff" stroke-width="54" stroke-linecap="round" stroke-linejoin="round" fill="none" filter="url(#soft)" opacity=".28"><path d="M510 286 V590 M385 472 L510 600 L635 472 M295 674 V728 Q295 755 325 755 H695 Q725 755 725 728 V674"/></g>
+<g stroke="#fff" stroke-width="48" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M510 274 V586 M383 455 L510 588 L637 455 M288 663 V724 Q288 752 316 752 H704 Q732 752 732 724 V663"/></g>
+<g filter="url(#shadow)"><circle cx="735" cy="740" r="154" fill="#fff"/><circle cx="735" cy="740" r="136" fill="url(#badge)" stroke="#1768a7" stroke-width="11"/><path d="M702 664 L702 803 L741 766 L777 830 L808 810 L771 748 L821 741Z" fill="#0b4b84" opacity=".35" transform="translate(6 8)"/><path d="M691 650 L691 790 L730 753 L766 817 L797 797 L760 735 L810 727Z" fill="#fff" stroke="#e5f8ff" stroke-width="9" stroke-linejoin="round"/><path d="M632 674 Q670 604 771 614" stroke="#fff" stroke-width="15" opacity=".45" fill="none" stroke-linecap="round"/></g>
+</svg>

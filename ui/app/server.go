@@ -192,6 +192,7 @@ func (s *Server) Handler() http.Handler {
 
 	apiMux := http.NewServeMux()
 	apiMux.HandleFunc("/api/bootstrap", s.handleBootstrap)
+	apiMux.HandleFunc("/api/locations", s.handleLocations)
 	apiMux.HandleFunc("/api/daemon/status", s.handleDaemonStatus)
 	apiMux.HandleFunc("/api/daemon/start", s.handleDaemonStart)
 	apiMux.HandleFunc("/api/daemon/stop", s.handleDaemonStop)

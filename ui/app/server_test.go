@@ -255,4 +255,25 @@ func TestDaemonStatusHumanBytesAndPublishProgress(t *testing.T) {
 	if recSiteUpd.Code != http.StatusConflict {
 		t.Fatalf("esperaba 409 en /api/sites/update sin segunda confirmación, obtuve %d", recSiteUpd.Code)
 	}
+
+	// 7. /api/locations exige token y devuelve ubicaciones del dispositivo + assets Suisō 2007.
+	recLocNoAuth := httptest.NewRecorder()
+	handler.ServeHTTP(recLocNoAuth, httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/locations", nil))
+	if recLocNoAuth.Code != http.StatusUnauthorized {
+		t.Fatalf("esperaba 401 en /api/locations sin token, obtuve %d", recLocNoAuth.Code)
+	}
+	reqLoc := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/locations", nil)
+	reqLoc.Header.Set("X-UI-Token", srv.Token())
+	recLoc := httptest.NewRecorder()
+	handler.ServeHTTP(recLoc, reqLoc)
+	if recLoc.Code != http.StatusOK || !strings.Contains(recLoc.Body.String(), `"locations"`) {
+		t.Fatalf("GET /api/locations inesperado: code=%d body=%s", recLoc.Code, recLoc.Body.String())
+	}
+	for _, asset := range []string{"/suiso.css", "/suiso-shell.js", "/icon-256.png", "/icon.ico"} {
+		recA := httptest.NewRecorder()
+		handler.ServeHTTP(recA, httptest.NewRequest(http.MethodGet, "http://127.0.0.1"+asset, nil))
+		if recA.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d", asset, recA.Code)
+		}
+	}
 }
