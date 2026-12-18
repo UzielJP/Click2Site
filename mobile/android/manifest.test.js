@@ -73,11 +73,18 @@ test('Paso 7: mobile-adapter.js (SAF) fue eliminado y mobile/www/index.html usa 
   assert.ok(html.includes('__FG_ON_BACK__'), 'index.html móvil debe manejar botón atrás');
 });
 
-test('Paso 7: mobile/android-app AndroidManifest.xml y network_security_config.xml cumplen seguridad y 21 visores', () => {
+test('Paso 7: mobile/android-app AndroidManifest.xml, build.gradle.kts y network_security_config.xml cumplen seguridad y 21 visores', () => {
   const manifestPath = path.join(__dirname, '../android-app/app/src/main/AndroidManifest.xml');
   const xml = fs.readFileSync(manifestPath, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+  const gradleKts = fs.readFileSync(path.join(__dirname, '../android-app/app/build.gradle.kts'), 'utf8');
 
-  assert.match(xml, /android:extractNativeLibs="true"/);
+  // AGP 8.7 exige useLegacyPackaging = true en Gradle en vez de android:extractNativeLibs en el manifest fuente.
+  assert.ok(!xml.includes('android:extractNativeLibs'), 'usar useLegacyPackaging = true en build.gradle.kts en vez de android:extractNativeLibs en AndroidManifest.xml');
+  assert.match(gradleKts, /useLegacyPackaging\s*=\s*true/);
+  assert.match(gradleKts, /compilerOptions\s*\{/);
+  assert.ok(!gradleKts.includes('kotlinOptions'), 'no usar kotlinOptions obsoleto; usar compilerOptions');
+
+  assert.match(xml, /android:theme="@style\/Theme\.AppCompat\./);
   assert.match(xml, /android:name="\.FischglasEngineService"[\s\S]*?android:exported="false"/);
   assert.match(xml, /android:networkSecurityConfig="@xml\/network_security_config"/);
   assert.match(xml, /android:configChanges="[^"]*orientation[^"]*screenSize/);
@@ -94,4 +101,51 @@ test('Paso 7: mobile/android-app AndroidManifest.xml y network_security_config.x
   const netSec = fs.readFileSync(path.join(__dirname, '../android-app/app/src/main/res/xml/network_security_config.xml'), 'utf8');
   assert.match(netSec, /<base-config\s+cleartextTrafficPermitted="false"\s*\/>/);
   assert.match(netSec, /<domain\s+includeSubdomains="false">127\.0\.0\.1<\/domain>/);
+});
+
+test('Regresión Kotlin: comentarios de bloque anidados (/* ... */) y llaves balanceadas en mobile/android-app', () => {
+  const ktDir = path.join(__dirname, '../android-app/app/src/main/java/app/fischglas/android');
+  const files = fs.readdirSync(ktDir).filter((f) => f.endsWith('.kt'));
+  assert.ok(files.length >= 5, 'se esperaban los archivos Kotlin en ' + ktDir);
+
+  for (const file of files) {
+    const src = fs.readFileSync(path.join(ktDir, file), 'utf8');
+    let commentDepth = 0;
+    let braceDepth = 0;
+    let inLineComment = false;
+    let inString = false;
+    let inTripleString = false;
+
+    for (let i = 0; i < src.length; i++) {
+      const ch = src[i];
+      const next = src[i + 1] || '';
+      if (inLineComment) {
+        if (ch === '\n') inLineComment = false;
+        continue;
+      }
+      if (commentDepth > 0) {
+        if (ch === '/' && next === '*') { commentDepth++; i++; }
+        else if (ch === '*' && next === '/') { commentDepth--; i++; }
+        continue;
+      }
+      if (inTripleString) {
+        if (src.slice(i, i + 3) === '"""') { inTripleString = false; i += 2; }
+        continue;
+      }
+      if (inString) {
+        if (ch === '\\') { i++; continue; }
+        if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '/' && next === '/') { inLineComment = true; i++; continue; }
+      if (ch === '/' && next === '*') { commentDepth++; i++; continue; }
+      if (src.slice(i, i + 3) === '"""') { inTripleString = true; i += 2; continue; }
+      if (ch === '"') { inString = true; continue; }
+      if (ch === '{') braceDepth++;
+      else if (ch === '}') braceDepth--;
+      assert.ok(braceDepth >= 0, `${file}: llave '}' sin apertura cerca del índice ${i}`);
+    }
+    assert.equal(commentDepth, 0, `${file}: comentario de bloque /* sin cerrar (profundidad final ${commentDepth}, revisá /* dentro de KDoc)`);
+    assert.equal(braceDepth, 0, `${file}: llaves { } desbalanceadas (profundidad final ${braceDepth})`);
+  }
 });

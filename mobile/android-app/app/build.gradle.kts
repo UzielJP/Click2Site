@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -28,9 +30,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
 
     sourceSets {
         getByName("main") {
@@ -41,9 +40,18 @@ android {
 
     packaging {
         jniLibs {
-            // Necesario en Android 10+ para ejecutar libfischglas.so directamente desde nativeLibraryDir.
+            // Necesario en Android 10+ para ejecutar libfischglas.so directamente desde nativeLibraryDir
+            // (AGP inyecta automáticamente android:extractNativeLibs="true" en el manifest final).
             useLegacyPackaging = true
+            // libfischglas.so ya llega sin símbolos desde Go (-ldflags="-s -w").
+            keepDebugSymbols += "**/libfischglas.so"
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 

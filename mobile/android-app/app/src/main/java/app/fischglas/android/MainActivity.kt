@@ -170,19 +170,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Inyecta el token del demonio en peticiones <img>/<audio>/<video> hacia 127.0.0.1
-     * y sirve los assets estáticos locales (shared/*.js, mobile.css) desde APK assets/.
+     * Inyecta el token del demonio en peticiones de medios hacia 127.0.0.1
+     * y sirve los assets estáticos locales (carpeta shared y mobile.css) desde APK assets.
      */
     private inner class LoopbackAuthWebViewClient : WebViewClient() {
         override fun shouldInterceptRequest(
             view: WebView?,
             request: WebResourceRequest?
         ): WebResourceResponse? {
-            val uri = request?.url ?: return null
+            val req = request ?: return null
+            val uri = req.url ?: return null
             if (uri.host != "127.0.0.1" && uri.host != "localhost") return null
             val path = uri.path ?: return null
 
-            // Servir assets web locales empaquetados (mobile/www/*) sin red.
+            // Servir assets web locales empaquetados (carpeta mobile/www) sin red.
             if (path == "/mobile.css" || path.startsWith("/shared/")) {
                 val assetRel = path.trimStart('/')
                 return try {
@@ -198,7 +199,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             // Reenviar lecturas multimedia GET hacia el motor Go adjuntando cabecera de token privada.
-            if (request.method == "GET" && (path == "/explorer/file" || path == "/explorer/ebook/cbz/page" || path == "/qr")) {
+            if (req.method == "GET" && (path == "/explorer/file" || path == "/explorer/ebook/cbz/page" || path == "/qr")) {
                 val ep = engineService?.getEndpoint() ?: return null
                 return try {
                     val conn = URL(uri.toString()).openConnection() as HttpURLConnection
