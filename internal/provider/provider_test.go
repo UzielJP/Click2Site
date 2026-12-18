@@ -377,6 +377,189 @@ func TestVercelSimulatedAPIAndFrameworkDisabled(t *testing.T) {
 	}
 }
 
+func TestVercelAutoTeamPollingRealAliasAnd402(t *testing.T) {
+	validToken := "vcp_team_scoped_1234567890abcdef"
+	var mu sync.Mutex
+	pollCalls := 0
+	failDeploy := false
+	return402 := false
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Header.Get("Authorization") != "Bearer "+validToken {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v2/teams":
+			_ = json.NewEncoder(w).Encode(map[string]any{"teams": []map[string]any{{"id": "team_hobby_1"}}})
+		case r.Method == http.MethodGet && r.URL.Path == "/v9/projects/mi-sitio":
+			if r.URL.Query().Get("teamId") != "team_hobby_1" {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"error":{"message":"not_authorized"}}`))
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+		case r.Method == http.MethodPost && r.URL.Path == "/v10/projects":
+			if r.URL.Query().Get("teamId") != "team_hobby_1" {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"error":{"message":"not_authorized"}}`))
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "prj_t1", "name": "mi-sitio"})
+		case r.Method == http.MethodPost && r.URL.Path == "/v2/files":
+			if r.URL.Query().Get("teamId") != "team_hobby_1" {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/v13/deployments":
+			if r.URL.Query().Get("teamId") != "team_hobby_1" {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			if return402 {
+				return402 = false
+				w.WriteHeader(http.StatusPaymentRequired)
+				_, _ = w.Write([]byte(`{"error":{"message":"api-deployments-free-per-day"}}`))
+				return
+			}
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			ps, _ := body["projectSettings"].(map[string]any)
+			if ps == nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			for _, k := range []string{"framework", "buildCommand", "outputDirectory", "installCommand"} {
+				if _, ok := ps[k]; !ok {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+			}
+			// Inicialmente QUEUED y sin alias (comportamiento real de Vercel).
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":         "dpl_async_1",
+				"url":        "mi-sitio-preview123.vercel.app",
+				"readyState": "QUEUED",
+				"alias":      []string{},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/v13/deployments/dpl_async_1":
+			pollCalls++
+			if failDeploy {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"id":           "dpl_async_1",
+					"readyState":   "ERROR",
+					"errorMessage": "build failed in test",
+				})
+				return
+			}
+			if pollCalls < 2 {
+				_ = json.NewEncoder(w).Encode(map[string]any{"id": "dpl_async_1", "readyState": "BUILDING"})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":         "dpl_async_1",
+				"url":        "mi-sitio-preview123.vercel.app",
+				"readyState": "READY",
+				"alias":      []string{"mi-sitio-real-team.vercel.app"},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	vc := NewVercel(srv.URL)
+	vc.PollInterval = 5 * time.Millisecond
+	ctx := context.Background()
+
+	store, src := makeTestReleaseStore(t, map[string]string{"index.html": "<h1>ok</h1>", "a.css": "body{}"})
+	sum, err := PrepareForProvider(vc, store, src, "mi-sitio", "", release.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, site, err := DeployPrepared(ctx, vc, store, validToken, sum.Release.ReleaseID, SiteRequest{Name: "mi-sitio"})
+	if err != nil {
+		t.Fatalf("DeployPrepared con Team autodetectado falló: %v", err)
+	}
+	if site.TeamID != "team_hobby_1" {
+		t.Fatalf("esperaba teamId autodetectado team_hobby_1, obtuve %q", site.TeamID)
+	}
+	if res.URL != "https://mi-sitio-real-team.vercel.app" {
+		t.Fatalf("debió devolver el alias real tras polling READY, obtuve %q", res.URL)
+	}
+
+	// Si Vercel termina en ERROR, Deploy debe devolver error y no reportar éxito.
+	mu.Lock()
+	pollCalls = 0
+	failDeploy = true
+	mu.Unlock()
+	store2, src2 := makeTestReleaseStore(t, map[string]string{"index.html": "<h1>bad</h1>"})
+	sum2, err := PrepareForProvider(vc, store2, src2, "mi-sitio", "", release.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := DeployPrepared(ctx, vc, store2, validToken, sum2.Release.ReleaseID, SiteRequest{Name: "mi-sitio", TeamID: site.TeamID}); err == nil || !strings.Contains(err.Error(), "build failed") {
+		t.Fatalf("esperaba error explícito cuando Vercel devuelve ERROR, obtuve: %v", err)
+	}
+
+	// HTTP 402 (tope diario Hobby) debe mapearse a ErrCodeRateLimited.
+	mu.Lock()
+	failDeploy = false
+	return402 = true
+	mu.Unlock()
+	if _, _, err := DeployPrepared(ctx, vc, store2, validToken, sum2.Release.ReleaseID, SiteRequest{Name: "mi-sitio", TeamID: site.TeamID}); ErrorCode(err) != ErrCodeRateLimited {
+		t.Fatalf("esperaba %s para HTTP 402, obtuve: %v", ErrCodeRateLimited, err)
+	}
+}
+
+func TestNetlifySiteNameConflict422AndDeployPolling(t *testing.T) {
+	validToken := "nfp_1234567890abcdefghijklmnop"
+	var polls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/sites":
+			_ = json.NewEncoder(w).Encode([]any{})
+		case r.Method == http.MethodPost && r.URL.Path == "/sites":
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = w.Write([]byte(`{"errors":{"subdomain":["must be unique"]}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/sites/s1/deploys":
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "d1", "state": "uploading", "required": []string{}, "ssl_url": "https://ok.netlify.app"})
+		case r.Method == http.MethodGet && r.URL.Path == "/deploys/d1":
+			polls++
+			st := "processing"
+			if polls >= 2 {
+				st = "ready"
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "d1", "state": st, "ssl_url": "https://ok.netlify.app"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	nl := NewNetlify(srv.URL)
+	nl.PollInterval = 5 * time.Millisecond
+	ctx := context.Background()
+
+	// Colisión de nombre 422 -> ErrCodeSiteConflict (no ErrCodeFileRejected).
+	if _, err := nl.EnsureSite(ctx, validToken, SiteRequest{Name: "portfolio"}); ErrorCode(err) != ErrCodeSiteConflict {
+		t.Fatalf("esperaba %s para colisión de nombre Netlify, obtuve: %v", ErrCodeSiteConflict, err)
+	}
+	// Deploy espera hasta state == ready.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<h1>ok</h1>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := nl.Deploy(ctx, validToken, SiteInfo{ID: "s1", Name: "ok", URL: "https://ok.netlify.app"}, dir, []release.FileEntry{{Path: "index.html"}})
+	if err != nil || polls < 2 || res.URL != "https://ok.netlify.app" {
+		t.Fatalf("esperaba polling hasta ready (polls=%d): res=%+v err=%v", polls, res, err)
+	}
+}
+
 func TestCloudflareWorkersSimulatedAPIAndGlobalKeyRejection(t *testing.T) {
 	cf := NewCloudflareWorkers("")
 

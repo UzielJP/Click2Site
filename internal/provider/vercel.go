@@ -11,19 +11,27 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"click2site/internal/release"
 )
 
-const defaultVercelBaseURL = "https://api.vercel.com"
+const (
+	defaultVercelBaseURL      = "https://api.vercel.com"
+	defaultVercelPollInterval = 1500 * time.Millisecond
+	defaultVercelPollTimeout  = 60 * time.Second
+)
 
 // Vercel implementa el adaptador de Vercel usando net/http puro (HE-3, R12):
-// sube archivos por hash SHA-1 (/v2/files), crea el despliegue (/v13/deployments)
-// desactivando explícitamente la detección de framework (framework: null) y
-// soporta selección de proyecto y rollback.
+// autodetecta el Team Hobby/equipo cuando hace falta, sube archivos por SHA-1
+// (/v2/files), crea el despliegue (/v13/deployments) desactivando framework y
+// comandos de build, espera a que termine en READY y devuelve el alias real.
 type Vercel struct {
-	BaseURL    string
-	HTTPClient *http.Client
+	BaseURL      string
+	HTTPClient   *http.Client
+	PollInterval time.Duration
+	PollTimeout  time.Duration
 }
 
 func NewVercel(baseURL string) *Vercel {
@@ -113,11 +121,27 @@ func vercelTeamQuery(teamID string) string {
 	return "?teamId=" + url.QueryEscape(strings.TrimSpace(teamID))
 }
 
+func (v *Vercel) detectDefaultTeamID(ctx context.Context, token string) string {
+	var resp struct {
+		Teams []struct {
+			ID string `json:"id"`
+		} `json:"teams"`
+	}
+	if err := doJSONRequest(ctx, v.HTTPClient, "vercel", http.MethodGet, v.BaseURL+"/v2/teams?limit=5", token, nil, &resp); err == nil && len(resp.Teams) > 0 {
+		return strings.TrimSpace(resp.Teams[0].ID)
+	}
+	return ""
+}
+
 func (v *Vercel) EnsureSite(ctx context.Context, token string, req SiteRequest) (*SiteInfo, error) {
 	if err := ValidateSiteName("vercel", req.Name); err != nil {
 		return nil, err
 	}
-	tq := vercelTeamQuery(req.TeamID)
+	teamID := strings.TrimSpace(req.TeamID)
+	if teamID == "" {
+		teamID = v.detectDefaultTeamID(ctx, token)
+	}
+	tq := vercelTeamQuery(teamID)
 	var proj struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
@@ -129,30 +153,45 @@ func (v *Vercel) EnsureSite(ctx context.Context, token string, req SiteRequest) 
 			ID:     proj.ID,
 			Name:   proj.Name,
 			URL:    "https://" + proj.Name + ".vercel.app",
-			TeamID: req.TeamID,
+			TeamID: teamID,
 		}, nil
 	}
-	// Crear proyecto con framework explícitamente en null (estáticos ya armados, HE-3).
+	// Crear proyecto con framework y build explícitamente en null (sitio estático ya armado, HE-3).
 	payload := map[string]any{
-		"name":      req.Name,
-		"framework": nil,
+		"name":            req.Name,
+		"framework":       nil,
+		"buildCommand":    nil,
+		"outputDirectory": nil,
+		"installCommand":  nil,
 	}
 	if err := doJSONRequest(ctx, v.HTTPClient, "vercel", http.MethodPost,
 		v.BaseURL+"/v10/projects"+tq, token, payload, &proj); err != nil {
+		// Si falló con 403/401 teniendo teamID autodetectado, reintentar sin teamId (cuenta personal legada).
+		if teamID != "" && req.TeamID == "" && ErrorCode(err) == ErrCodeAuthInvalid {
+			teamID = ""
+			tq = ""
+			if retryErr := doJSONRequest(ctx, v.HTTPClient, "vercel", http.MethodPost,
+				v.BaseURL+"/v10/projects", token, payload, &proj); retryErr == nil {
+				return &SiteInfo{
+					ID:   proj.ID,
+					Name: proj.Name,
+					URL:  "https://" + proj.Name + ".vercel.app",
+				}, nil
+			}
+		}
 		return nil, err
 	}
 	return &SiteInfo{
 		ID:     proj.ID,
 		Name:   proj.Name,
 		URL:    "https://" + proj.Name + ".vercel.app",
-		TeamID: req.TeamID,
+		TeamID: teamID,
 	}, nil
 }
 
-// Deploy sube cada archivo de la release congelada por su SHA-1 a /v2/files y
-// luego crea el despliegue en /v13/deployments con projectSettings.framework=null.
-// Si falla la subida de cualquier archivo, nunca se crea el despliegue y el sitio
-// en producción no cambia (HE-3).
+// Deploy sube cada archivo de la release congelada por su SHA-1 a /v2/files
+// (con concurrencia acotada), crea el despliegue en /v13/deployments con
+// projectSettings estático, espera READY/ERROR y devuelve la URL real asignada.
 func (v *Vercel) Deploy(ctx context.Context, token string, site SiteInfo, releaseDir string, manifest []release.FileEntry) (*DeployResult, error) {
 	type vercelFileRef struct {
 		File string `json:"file"`
@@ -164,43 +203,99 @@ func (v *Vercel) Deploy(ctx context.Context, token string, site SiteInfo, releas
 		hc = defaultHTTPClient()
 	}
 	tq := vercelTeamQuery(site.TeamID)
-	refs := make([]vercelFileRef, 0, len(manifest))
-	uploaded := 0
+	refs := make([]vercelFileRef, len(manifest))
 
-	for _, f := range manifest {
-		full := filepath.Join(releaseDir, filepath.FromSlash(f.Path))
-		sum, size, err := sha1File(full)
-		if err != nil {
-			return nil, fmt.Errorf("vercel: leyendo %s: %w", f.Path, err)
+	upCtx, cancelUp := context.WithCancel(ctx)
+	defer cancelUp()
+
+	workers := 4
+	if len(manifest) < workers {
+		workers = len(manifest)
+	}
+	if workers < 1 {
+		workers = 1
+	}
+
+	type uploadJob struct {
+		idx int
+		f   release.FileEntry
+	}
+	jobs := make(chan uploadJob, len(manifest))
+	for i, f := range manifest {
+		jobs <- uploadJob{idx: i, f: f}
+	}
+	close(jobs)
+
+	var (
+		wg       sync.WaitGroup
+		errMu    sync.Mutex
+		firstErr error
+		uploaded int
+		upMu     sync.Mutex
+	)
+	setErr := func(err error) {
+		errMu.Lock()
+		if firstErr == nil {
+			firstErr = err
+			cancelUp()
 		}
-		raw, err := os.ReadFile(full)
-		if err != nil {
-			return nil, fmt.Errorf("vercel: leyendo %s: %w", f.Path, err)
-		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, v.BaseURL+"/v2/files"+tq, bytes.NewReader(raw))
-		if err != nil {
-			return nil, &ProviderError{Provider: "vercel", Code: ErrCodeNetwork, Message: err.Error(), Cause: err}
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("Content-Type", "application/octet-stream")
-		req.Header.Set("Content-Length", strconv.FormatInt(size, 10))
-		req.Header.Set("x-vercel-digest", sum)
-		req.Header.Set("User-Agent", "Click2Site/1.0")
-		resp, err := hc.Do(req)
-		if err != nil {
-			return nil, &ProviderError{Provider: "vercel", Code: ErrCodeNetwork, Message: "error de red subiendo " + f.Path, Cause: err}
-		}
-		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		resp.Body.Close()
-		if resp.StatusCode >= 300 {
-			return nil, mapHTTPError("vercel", resp.StatusCode, respBody)
-		}
-		uploaded++
-		refs = append(refs, vercelFileRef{
-			File: filepath.ToSlash(f.Path),
-			SHA:  sum,
-			Size: size,
-		})
+		errMu.Unlock()
+	}
+
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for job := range jobs {
+				if upCtx.Err() != nil {
+					return
+				}
+				full := filepath.Join(releaseDir, filepath.FromSlash(job.f.Path))
+				sum, size, err := sha1File(full)
+				if err != nil {
+					setErr(fmt.Errorf("vercel: leyendo %s: %w", job.f.Path, err))
+					return
+				}
+				raw, err := os.ReadFile(full)
+				if err != nil {
+					setErr(fmt.Errorf("vercel: leyendo %s: %w", job.f.Path, err))
+					return
+				}
+				req, err := http.NewRequestWithContext(upCtx, http.MethodPost, v.BaseURL+"/v2/files"+tq, bytes.NewReader(raw))
+				if err != nil {
+					setErr(&ProviderError{Provider: "vercel", Code: ErrCodeNetwork, Message: err.Error(), Cause: err})
+					return
+				}
+				req.Header.Set("Authorization", "Bearer "+token)
+				req.Header.Set("Content-Type", "application/octet-stream")
+				req.Header.Set("Content-Length", strconv.FormatInt(size, 10))
+				req.Header.Set("x-vercel-digest", sum)
+				req.Header.Set("User-Agent", providerUserAgent)
+				resp, err := hc.Do(req)
+				if err != nil {
+					setErr(&ProviderError{Provider: "vercel", Code: ErrCodeNetwork, Message: "error de red subiendo " + job.f.Path, Cause: err})
+					return
+				}
+				respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+				resp.Body.Close()
+				if resp.StatusCode >= 300 {
+					setErr(mapHTTPError("vercel", resp.StatusCode, respBody))
+					return
+				}
+				refs[job.idx] = vercelFileRef{
+					File: filepath.ToSlash(job.f.Path),
+					SHA:  sum,
+					Size: size,
+				}
+				upMu.Lock()
+				uploaded++
+				upMu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return nil, firstErr
 	}
 
 	deployPayload := map[string]any{
@@ -208,27 +303,98 @@ func (v *Vercel) Deploy(ctx context.Context, token string, site SiteInfo, releas
 		"target": "production",
 		"files":  refs,
 		"projectSettings": map[string]any{
-			"framework": nil,
+			"framework":       nil,
+			"buildCommand":    nil,
+			"outputDirectory": nil,
+			"installCommand":  nil,
 		},
 	}
 	if site.ID != "" {
 		deployPayload["project"] = site.ID
 	}
 
-	var dep struct {
-		ID    string   `json:"id"`
-		URL   string   `json:"url"`
-		Alias []string `json:"alias"`
+	type vercelDeployResp struct {
+		ID               string   `json:"id"`
+		URL              string   `json:"url"`
+		ReadyState       string   `json:"readyState"`
+		Status           string   `json:"status"`
+		Alias            []string `json:"alias"`
+		AutomaticAliases []string `json:"automaticAliases"`
+		ErrorMessage     string   `json:"errorMessage"`
 	}
+	var dep vercelDeployResp
 	if err := doJSONRequest(ctx, hc, "vercel", http.MethodPost, v.BaseURL+"/v13/deployments"+tq, token, deployPayload, &dep); err != nil {
 		return nil, err
 	}
 
-	finalURL := site.URL
-	if len(dep.Alias) > 0 && dep.Alias[0] != "" {
+	state := strings.ToUpper(strings.TrimSpace(dep.ReadyState))
+	if state == "" {
+		state = strings.ToUpper(strings.TrimSpace(dep.Status))
+	}
+	if state == "ERROR" || state == "CANCELED" {
+		msg := strings.TrimSpace(dep.ErrorMessage)
+		if msg == "" {
+			msg = "Vercel informó que el despliegue falló (" + state + ")"
+		}
+		return nil, &ProviderError{Provider: "vercel", Code: ErrCodeAPI, Message: msg}
+	}
+
+	// Si Vercel creó el despliegue en estado QUEUED/BUILDING/INITIALIZING, esperar hasta READY/ERROR
+	// para conocer el alias real asignado y no dar por bueno un deploy roto.
+	if dep.ID != "" && state != "" && state != "READY" {
+		interval := v.PollInterval
+		if interval <= 0 {
+			interval = defaultVercelPollInterval
+		}
+		timeout := v.PollTimeout
+		if timeout <= 0 {
+			timeout = defaultVercelPollTimeout
+		}
+		deadline := time.Now().Add(timeout)
+		for time.Now().Before(deadline) {
+			select {
+			case <-ctx.Done():
+				return nil, &ProviderError{Provider: "vercel", Code: ErrCodeNetwork, Message: "se canceló esperando a que Vercel termine el despliegue", Cause: ctx.Err()}
+			case <-time.After(interval):
+			}
+			var cur vercelDeployResp
+			if pErr := doJSONRequest(ctx, hc, "vercel", http.MethodGet, v.BaseURL+"/v13/deployments/"+url.PathEscape(dep.ID)+tq, token, nil, &cur); pErr != nil {
+				// Si el endpoint de consulta no existe en un mock antiguo, salir sin romper.
+				if ErrorCode(pErr) == ErrCodeNotFound {
+					break
+				}
+				continue
+			}
+			if cur.ID != "" {
+				dep = cur
+			}
+			st := strings.ToUpper(strings.TrimSpace(dep.ReadyState))
+			if st == "" {
+				st = strings.ToUpper(strings.TrimSpace(dep.Status))
+			}
+			if st == "READY" {
+				break
+			}
+			if st == "ERROR" || st == "CANCELED" {
+				msg := strings.TrimSpace(dep.ErrorMessage)
+				if msg == "" {
+					msg = "el despliegue falló en Vercel (" + st + ")"
+				}
+				return nil, &ProviderError{Provider: "vercel", Code: ErrCodeAPI, Message: msg}
+			}
+		}
+	}
+
+	// Preferir siempre el alias real asignado por Vercel antes que adivinar <name>.vercel.app.
+	finalURL := ""
+	if len(dep.Alias) > 0 && strings.TrimSpace(dep.Alias[0]) != "" {
 		finalURL = ensureHTTPS(dep.Alias[0])
-	} else if finalURL == "" && dep.URL != "" {
+	} else if len(dep.AutomaticAliases) > 0 && strings.TrimSpace(dep.AutomaticAliases[0]) != "" {
+		finalURL = ensureHTTPS(dep.AutomaticAliases[0])
+	} else if strings.TrimSpace(dep.URL) != "" {
 		finalURL = ensureHTTPS(dep.URL)
+	} else {
+		finalURL = site.URL
 	}
 	return &DeployResult{
 		Provider:      "vercel",

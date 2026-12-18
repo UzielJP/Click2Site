@@ -3,6 +3,7 @@ package provider
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,17 +11,24 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"click2site/internal/release"
 )
 
-const defaultNetlifyBaseURL = "https://api.netlify.com/api/v1"
+const (
+	defaultNetlifyBaseURL      = "https://api.netlify.com/api/v1"
+	defaultNetlifyPollInterval = 1200 * time.Millisecond
+	defaultNetlifyPollTimeout  = 45 * time.Second
+)
 
 // Netlify implementa el adaptador de Netlify usando exclusivamente net/http y la
 // API de file-digest deploy + restore (Hito 9 · HE-1 y HE-2, R12).
 type Netlify struct {
-	BaseURL    string
-	HTTPClient *http.Client
+	BaseURL      string
+	HTTPClient   *http.Client
+	PollInterval time.Duration
+	PollTimeout  time.Duration
 }
 
 func NewNetlify(baseURL string) *Netlify {
@@ -145,6 +153,16 @@ func (n *Netlify) EnsureSite(ctx context.Context, token string, req SiteRequest)
 		URL    string `json:"url"`
 	}
 	if err := doJSONRequest(ctx, n.HTTPClient, "netlify", http.MethodPost, n.BaseURL+"/sites", token, map[string]any{"name": req.Name}, &created); err != nil {
+		var pe *ProviderError
+		if errors.As(err, &pe) && pe.StatusCode == http.StatusUnprocessableEntity {
+			return nil, &ProviderError{
+				Provider:   "netlify",
+				Code:       ErrCodeSiteConflict,
+				StatusCode: pe.StatusCode,
+				Message:    fmt.Sprintf("el nombre %q ya está tomado en netlify.app por otra cuenta; probá con un nombre distinto", req.Name),
+				Cause:      err,
+			}
+		}
 		return nil, err
 	}
 	u := created.SSLURL
@@ -208,7 +226,7 @@ func (n *Netlify) Deploy(ctx context.Context, token string, site SiteInfo, relea
 			}
 			req.Header.Set("Authorization", "Bearer "+token)
 			req.Header.Set("Content-Type", "application/octet-stream")
-			req.Header.Set("User-Agent", "Click2Site/1.0")
+			req.Header.Set("User-Agent", providerUserAgent)
 			resp, err := hc.Do(req)
 			if err != nil {
 				return nil, &ProviderError{Provider: "netlify", Code: ErrCodeNetwork, Message: "error de red subiendo " + relPath, Cause: err}
@@ -219,6 +237,56 @@ func (n *Netlify) Deploy(ctx context.Context, token string, site SiteInfo, relea
 				return nil, mapHTTPError("netlify", resp.StatusCode, respBody)
 			}
 			uploaded++
+		}
+	}
+
+	// Confirmar brevemente que el deploy pase a ready (si el endpoint existe y no estaba ready ya).
+	if dep.ID != "" && !strings.EqualFold(dep.State, "ready") {
+		interval := n.PollInterval
+		if interval <= 0 {
+			interval = defaultNetlifyPollInterval
+		}
+		timeout := n.PollTimeout
+		if timeout <= 0 {
+			timeout = defaultNetlifyPollTimeout
+		}
+		deadline := time.Now().Add(timeout)
+		for time.Now().Before(deadline) {
+			var cur struct {
+				State        string `json:"state"`
+				SSLURL       string `json:"ssl_url"`
+				URL          string `json:"url"`
+				ErrorMessage string `json:"error_message"`
+			}
+			pErr := doJSONRequest(ctx, hc, "netlify", http.MethodGet, n.BaseURL+"/deploys/"+url.PathEscape(dep.ID), token, nil, &cur)
+			if pErr != nil {
+				if ErrorCode(pErr) == ErrCodeNotFound {
+					break
+				}
+			} else {
+				if cur.SSLURL != "" {
+					dep.SSLURL = cur.SSLURL
+				}
+				if cur.URL != "" {
+					dep.URL = cur.URL
+				}
+				st := strings.ToLower(strings.TrimSpace(cur.State))
+				if st == "ready" {
+					break
+				}
+				if st == "error" {
+					msg := strings.TrimSpace(cur.ErrorMessage)
+					if msg == "" {
+						msg = "Netlify informó un error al finalizar el despliegue"
+					}
+					return nil, &ProviderError{Provider: "netlify", Code: ErrCodeAPI, Message: msg}
+				}
+			}
+			select {
+			case <-ctx.Done():
+				return nil, &ProviderError{Provider: "netlify", Code: ErrCodeNetwork, Message: "se canceló esperando la confirmación de Netlify", Cause: ctx.Err()}
+			case <-time.After(interval):
+			}
 		}
 	}
 
