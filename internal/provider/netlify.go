@@ -53,8 +53,8 @@ func (n *Netlify) Guide() ConnectionGuide {
 		Steps: []string{
 			"Abrí Netlify en tu navegador e iniciá sesión (podés entrar con Google, GitHub o correo).",
 			"En User settings -> Applications -> Personal access tokens, tocá «New access token».",
-			"Poné una descripción (ej. Click2Site) y generá el token.",
-			"Pegalo en Click2Site: se guarda en el llavero seguro del sistema y nunca se muestra completo.",
+			"Poné una descripción (ej. Suiso) y generá el token.",
+			"Pegalo en Suiso: se guarda en el llavero seguro del sistema y nunca se muestra completo.",
 		},
 		ScopeWarning:          "Importante: un Personal Access Token de Netlify otorga acceso amplio a toda tu cuenta. Podés revocarlo en cualquier momento desde User settings -> Applications -> Personal access tokens (cambiar la contraseña de Netlify también invalida todos los tokens).",
 		CanScopeToTeam:        false,

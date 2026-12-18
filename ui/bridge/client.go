@@ -47,7 +47,7 @@ func (c *Client) RunCLIWithStdin(ctx context.Context, stdin string, args ...stri
 	cmd := exec.CommandContext(ctx, bin, fullArgs...)
 	hideWindow(cmd)
 	if c.StateDir != "" {
-		cmd.Env = append(os.Environ(), "FISCHGLAS_DIR="+c.StateDir, "CLICK2SITE_DIR="+c.StateDir, "PROMPT2SITE_DIR="+c.StateDir)
+		cmd.Env = append(os.Environ(), "SUISO_DIR="+c.StateDir, "FISCHGLAS_DIR="+c.StateDir, "CLICK2SITE_DIR="+c.StateDir, "PROMPT2SITE_DIR="+c.StateDir)
 	}
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
@@ -81,7 +81,7 @@ func (c *Client) RunCLIStreamWithStdin(ctx context.Context, stdin string, onEven
 	cmd := exec.CommandContext(ctx, bin, args...)
 	hideWindow(cmd)
 	if c.StateDir != "" {
-		cmd.Env = append(os.Environ(), "FISCHGLAS_DIR="+c.StateDir, "CLICK2SITE_DIR="+c.StateDir, "PROMPT2SITE_DIR="+c.StateDir)
+		cmd.Env = append(os.Environ(), "SUISO_DIR="+c.StateDir, "FISCHGLAS_DIR="+c.StateDir, "CLICK2SITE_DIR="+c.StateDir, "PROMPT2SITE_DIR="+c.StateDir)
 	}
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
@@ -521,6 +521,9 @@ func readDaemonInfoFile(path string) (*DaemonInfo, error) {
 }
 
 func candidateStateDirs() ([]string, error) {
+	if d := os.Getenv("SUISO_DIR"); d != "" {
+		return []string{d}, nil
+	}
 	if d := os.Getenv("FISCHGLAS_DIR"); d != "" {
 		return []string{d}, nil
 	}
@@ -536,6 +539,7 @@ func candidateStateDirs() ([]string, error) {
 			return nil, err
 		}
 		return []string{
+			filepath.Join(base, "suiso"),
 			filepath.Join(base, "fischglas"),
 			filepath.Join(base, "click2site"),
 			filepath.Join(base, "prompt2site"),
@@ -546,6 +550,7 @@ func candidateStateDirs() ([]string, error) {
 		return nil, err
 	}
 	return []string{
+		filepath.Join(home, ".suiso"),
 		filepath.Join(home, ".fischglas"),
 		filepath.Join(home, ".click2site"),
 		filepath.Join(home, ".prompt2site"),

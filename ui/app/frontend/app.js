@@ -527,7 +527,7 @@
     const autoOn = Boolean(data && data.autostart);
     document.getElementById('autostart-toggle').checked = autoOn;
     document.getElementById('autostart-status-heading').textContent = 'Arranque automático: ' + (autoOn ? 'prendido' : 'apagado');
-    document.getElementById('help-version-meta').textContent = 'Suisō v' + appVersion + ' (alias Click2Site / fischglas) · Solo escucha en 127.0.0.1';
+    document.getElementById('help-version-meta').textContent = 'Suiso v' + appVersion + ' · Solo escucha en 127.0.0.1';
   }
 
   async function loadDoctor() {
@@ -1072,7 +1072,7 @@
     wrap.innerHTML =
       '<table class="cap-table"><thead><tr><th>Modo / Proveedor</th><th>Contraseña</th><th>Detalle</th></tr></thead><tbody>' +
       rows + '</tbody></table>' +
-      '<p class="muted-note" style="margin-top:6px">Click2Site nunca simula protección en proveedores que no la ofrecen en el plan gratuito; si intentás publicar con contraseña ahí, la publicación se bloquea.</p>';
+      '<p class="muted-note" style="margin-top:6px">Suiso nunca simula protección en proveedores que no la ofrecen en el plan gratuito; si intentás publicar con contraseña ahí, la publicación se bloquea.</p>';
   }
 
   function syncStep3ModePanels() {
@@ -1130,7 +1130,7 @@
       pwBlocked.classList.toggle('hidden', pwSupported);
       if (!pwSupported) {
         pwBlocked.textContent = (cap && cap.passwordProtectionNote) ||
-          'Este proveedor no ofrece protección con contraseña en su plan gratuito. Click2Site no la simula; si necesitás contraseña, elegí Enlace temporal, Enlace propio o VPS.';
+          'Este proveedor no ofrece protección con contraseña en su plan gratuito. Suiso no la simula; si necesitás contraseña, elegí Enlace temporal, Enlace propio o VPS.';
       }
     }
     updatePublishButtonState();
@@ -1161,7 +1161,7 @@
     const builtInOAuthHtml = (guide.oauthSupported && guide.oauthClientConfigured)
       ? '<div class="aero-callout-blue" style="margin:8px 0">' +
           '<div class="row-between" style="gap:8px;flex-wrap:wrap">' +
-            '<div><strong>Conexión automática por navegador (1 clic)</strong><div class="muted-note">Entrá con Google o tu cuenta en ' + esc(guide.displayName) + '; Click2Site recibe solo el token en <code>127.0.0.1</code> y nunca ve tu contraseña.</div></div>' +
+            '<div><strong>Conexión automática por navegador (1 clic)</strong><div class="muted-note">Entrá con Google o tu cuenta en ' + esc(guide.displayName) + '; Suiso recibe solo el token en <code>127.0.0.1</code> y nunca ve tu contraseña.</div></div>' +
             '<button id="m-oauth-direct" class="pill-btn green sm" type="button">Iniciar sesión con ' + esc(guide.displayName) + '</button>' +
           '</div>' +
         '</div>'
@@ -1170,14 +1170,14 @@
     const oauthHtml = (guide.oauthSupported && !guide.oauthClientConfigured)
       ? '<details class="tweaks-details" style="margin-top:8px"><summary>Opción avanzada: conectar por navegador (OAuth 2.0 + PKCE)</summary>' +
           '<div class="tweaks-body">' +
-            '<p class="muted-note">' + esc(guide.oauthNote || '') + ' Podés entrar en ' + esc(guide.displayName) + ' con Google u otro método; Click2Site escucha en <code>http://127.0.0.1:48731/callback</code> y se apaga al terminar.</p>' +
+            '<p class="muted-note">' + esc(guide.oauthNote || '') + ' Podés entrar en ' + esc(guide.displayName) + ' con Google u otro método; Suiso escucha en <code>http://127.0.0.1:48731/callback</code> y se apaga al terminar.</p>' +
             '<label class="aero-field"><span>Client ID registrado en ' + esc(guide.displayName) + '</span><input id="m-oauth-cid" type="text" placeholder="Client ID público (PKCE sin secreto)"></label>' +
             '<button id="m-oauth-go" class="pill-btn silver sm" type="button">Autorizar en el navegador (OAuth)</button>' +
           '</div></details>'
       : '';
 
     const html =
-      '<p class="muted-note">Podés iniciar sesión en <strong>' + esc(guide.displayName) + '</strong> con Google, GitHub o correo. Click2Site guarda únicamente el token en el llavero seguro del sistema y nunca lo muestra completo.</p>' +
+      '<p class="muted-note">Podés iniciar sesión en <strong>' + esc(guide.displayName) + '</strong> con Google, GitHub o correo. Suiso guarda únicamente el token en el llavero seguro del sistema y nunca lo muestra completo.</p>' +
       builtInOAuthHtml +
       (guide.tokenUrl ? '<div style="margin:8px 0"><button id="m-prov-open-url" class="pill-btn blue sm" type="button">' + esc(openBtnLabel) + '</button></div>' : '') +
       '<div class="stack-sm">' + stepsHtml + '</div>' +
@@ -2075,7 +2075,7 @@
       if (provs.length) providersCache = provs;
       if (pRes.data && pRes.data.capabilities) capabilitiesCache = pRes.data.capabilities;
 
-      let html = '<h3>Hosting estático (Netlify, Vercel, Cloudflare Workers)</h3>' +
+      let html = '<h3>Hosting estático (Cloudflare Workers, Netlify, Vercel, GitHub Pages)</h3>' +
         '<p class="muted-note">Publicá sin servidor propio ni terminal. Los tokens se guardan solo en el llavero seguro y nunca se muestran completos.</p>' +
         '<div class="stack-sm">' +
         provs.map((p) => {
@@ -2479,7 +2479,7 @@
       b.onclick = () => showScreen(b.getAttribute('data-tab'));
     });
 
-    // Pantalla Inicio y puente Suisō
+    // Pantalla Inicio y puente Suiso
     const btnHomeExplore = document.getElementById('btn-home-explore');
     if (btnHomeExplore) btnHomeExplore.onclick = () => showScreen('explorer');
     document.getElementById('btn-home-publish').onclick = () => { showScreen('wizard'); goToStep(1); loadDoctor(); };

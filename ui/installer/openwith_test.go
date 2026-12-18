@@ -51,7 +51,7 @@ func TestWindowsOpenWithHKCUPlanApplyRevertAndNeverTouchesUserChoice(t *testing.
 		if strings.HasSuffix(op.Key, `\shell\open\command`) && op.Data == `"`+exe+`" "%1"` {
 			foundCmd = true
 		}
-		if op.Key == `HKCU\Software\RegisteredApplications` && op.ValueName == "Fischglas" {
+		if op.Key == `HKCU\Software\RegisteredApplications` && op.ValueName == "Suiso" {
 			foundRegApps = true
 		}
 	}

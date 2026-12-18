@@ -82,7 +82,7 @@ try {
     $env:GOARCH = "arm64"
     $env:CGO_ENABLED = "1"
     $env:CC = $CcBin
-    go build -trimpath "-ldflags=-s -w -extldflags=-Wl,-z,max-page-size=16384" -o $SoPath ./cmd/fischglas
+    go build -trimpath "-ldflags=-s -w -extldflags=-Wl,-z,max-page-size=16384" -o $SoPath ./cmd/suiso
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } finally {
     $env:GOOS = $prevGOOS; $env:GOARCH = $prevGOARCH; $env:CGO_ENABLED = $prevCGO; $env:CC = $prevCC
@@ -111,10 +111,10 @@ if (-not (Test-Path $BuiltApk)) {
 }
 $DistDir = Join-Path $RepoRoot "dist"
 New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
-$OutApk = Join-Path $DistDir "Fischglas-android-arm64-debug.apk"
+$OutApk = Join-Path $DistDir "Suiso-android-arm64-debug.apk"
 Copy-Item -Force $BuiltApk $OutApk
 
-# Verificar que el APK real incluya el binario nativo Go y los assets web Suisō.
+# Verificar que el APK real incluya el binario nativo Go y los assets web Suiso.
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [System.IO.Compression.ZipFile]::OpenRead($OutApk)
 try {
@@ -130,7 +130,7 @@ try {
 
 $hash = (Get-FileHash -Algorithm SHA256 $OutApk).Hash.ToLower()
 $checksumFile = Join-Path $DistDir "android-checksums.txt"
-Set-Content -Path $checksumFile -Value ("$hash  Fischglas-android-arm64-debug.apk") -Encoding ASCII
+Set-Content -Path $checksumFile -Value ("$hash  Suiso-android-arm64-debug.apk") -Encoding ASCII
 
 $apkInfo = Get-Item $OutApk
 Write-Host ("APK listo: {0} ({1:N2} MB)" -f $OutApk, ($apkInfo.Length / 1MB))

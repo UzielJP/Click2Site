@@ -66,7 +66,7 @@ func CloudflareWorkersTokenTemplateURL() string {
 	q.Set("permissionGroupKeys", string(perms))
 	q.Set("accountId", "*")
 	q.Set("zoneId", "all")
-	q.Set("name", "Click2Site-Workers")
+	q.Set("name", "Suiso-Workers")
 	return "https://dash.cloudflare.com/profile/api-tokens?" + q.Encode()
 }
 
@@ -79,8 +79,8 @@ func (c *CloudflareWorkers) Guide() ConnectionGuide {
 		RevokeURL:         "https://dash.cloudflare.com/profile/api-tokens",
 		Steps: []string{
 			"Tocá el botón para abrir el enlace prearmado de Cloudflare e iniciá sesión (podés entrar con Google, Apple, GitHub o correo).",
-			"El formulario ya viene prellenado con el nombre «Click2Site-Workers» y los permisos mínimos exactos (Workers Scripts: Edit + Account Settings: Read): solo tocá «Continue to summary» → «Create Token».",
-			"Copiá el API Token generado y pegalo acá (nunca pegues tu Global API Key de 37 caracteres: Click2Site la rechaza automáticamente).",
+			"El formulario ya viene prellenado con el nombre «Suiso-Workers» y los permisos mínimos exactos (Workers Scripts: Edit + Account Settings: Read): solo tocá «Continue to summary» → «Create Token».",
+			"Copiá el API Token generado y pegalo acá (nunca pegues tu Global API Key de 37 caracteres: Suiso la rechaza automáticamente).",
 		},
 		ScopeWarning:          "Este enlace prearmado solicita solo permisos mínimos (Workers Scripts:Edit y Account Settings:Read). Nunca uses tu Global API Key; podés revocar el token en dash.cloudflare.com/profile/api-tokens.",
 		CanScopeToTeam:        true,
@@ -107,7 +107,7 @@ func (c *CloudflareWorkers) ValidateTokenFormat(token string) error {
 		return &ProviderError{
 			Provider: "cloudflare-workers",
 			Code:     ErrCodeInvalidToken,
-			Message:  "parece ser una Global API Key de Cloudflare (37 caracteres hexadecimales). Click2Site nunca pide ni acepta Global API Key; creá un API Token acotado a Workers Scripts:Edit",
+			Message:  "parece ser una Global API Key de Cloudflare (37 caracteres hexadecimales). Suiso nunca pide ni acepta Global API Key; creá un API Token acotado a Workers Scripts:Edit",
 		}
 	}
 	if len(t) < 20 || strings.ContainsAny(t, " \t\r\n") {

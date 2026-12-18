@@ -56,8 +56,8 @@ func (v *Vercel) Guide() ConnectionGuide {
 		Steps: []string{
 			"Abrí Vercel en tu navegador e iniciá sesión (podés entrar con Google, GitHub o correo).",
 			"Entrá en Account Settings -> Tokens y tocá «Create Token».",
-			"En Scope, elegí un equipo específico (Team) en lugar de Full Account para limitar permisos.",
-			"Pegá el token en Click2Site: se guarda en el llavero seguro y nunca se muestra completo.",
+			"En Scope, elegí un equipo específico (Team) en lugar de Full Account para limitar permisos (Suiso detecta tu Team automáticamente).",
+			"Pegá el token en Suiso: se guarda en el llavero seguro y nunca se muestra completo.",
 		},
 		ScopeWarning:          "Vercel permite limitar el token a un solo equipo (Team) al crearlo. Si elegís «Full Account», tendrá acceso amplio a toda tu cuenta; podés revocarlo desde vercel.com/account/tokens.",
 		CanScopeToTeam:        true,

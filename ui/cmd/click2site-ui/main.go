@@ -33,7 +33,7 @@ func main() {
 		noOpen    bool
 		openGuide bool
 	)
-	flag.StringVar(&engineBin, "engine", "", "ruta al binario del motor Click2Site")
+	flag.StringVar(&engineBin, "engine", "", "ruta al binario del motor Suiso")
 	flag.BoolVar(&noOpen, "no-open", false, "no abrir automáticamente la ventana del navegador")
 	flag.BoolVar(&openGuide, "guide", false, "mostrar la guía rápida al abrir la aplicación")
 	flag.Parse()
@@ -55,7 +55,7 @@ func main() {
 					fmt.Fprintf(os.Stderr, "click2site-ui: no se pudieron reenviar los archivos: %v\n", err)
 				}
 			}
-			fmt.Fprintf(os.Stdout, "Click2Site ya está corriendo en %s\n", existing.URL)
+			fmt.Fprintf(os.Stdout, "Suiso ya está corriendo en %s\n", existing.URL)
 			if !noOpen {
 				_, _ = app.OpenDesktopWindow(app.DesktopWindowOptions{
 					URL:        existing.URL,
@@ -75,7 +75,7 @@ func main() {
 	// que el motor pueda reemplazar limpiamente al demonio viejo.
 	if engineBin == "" {
 		if exe, err := os.Executable(); err == nil {
-			candidates := []string{"fischglas", "click2site", "prompt2site"}
+			candidates := []string{"suiso", "fischglas", "click2site", "prompt2site"}
 			for _, base := range candidates {
 				name := base
 				if runtime.GOOS == "windows" {
@@ -115,7 +115,7 @@ func main() {
 		defer os.Remove(uiInfoPath)
 	}
 
-	fmt.Fprintf(os.Stdout, "Click2Site escuchando en %s\n", url)
+	fmt.Fprintf(os.Stdout, "Suiso escuchando en %s\n", url)
 	fmt.Fprintln(os.Stdout, "Cerrar esta ventana no detiene tus sitios publicados (siguen activos en el demonio local).")
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

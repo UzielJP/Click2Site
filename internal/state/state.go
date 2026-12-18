@@ -52,12 +52,15 @@ type File struct {
 	path string
 }
 
-// Dir devuelve el directorio de estado de Fischglas: ~/.fischglas en Unix y
-// %APPDATA%\fischglas en Windows. FISCHGLAS_DIR (o los alias heredados
-// CLICK2SITE_DIR / PROMPT2SITE_DIR) lo sobrescriben para entornos aislados y pruebas.
-// Si existe un estado heredado de click2site o prompt2site y aún no se migró, lo
-// migra automáticamente sin perder sitios, releases ni credenciales (Paso 8 / NOTAS.md).
+// Dir devuelve el directorio de estado de Suiso: ~/.suiso en Unix y
+// %APPDATA%\suiso en Windows. SUISO_DIR (o los alias heredados FISCHGLAS_DIR,
+// CLICK2SITE_DIR y PROMPT2SITE_DIR) lo sobrescriben para entornos aislados y pruebas.
+// Si existe un estado heredado (fischglas, click2site o prompt2site) y aún no
+// se migró, lo migra automáticamente sin perder sitios, releases ni credenciales.
 func Dir() (string, error) {
+	if d := os.Getenv("SUISO_DIR"); d != "" {
+		return d, nil
+	}
 	if d := os.Getenv("FISCHGLAS_DIR"); d != "" {
 		return d, nil
 	}
@@ -80,8 +83,8 @@ func Dir() (string, error) {
 	return target, nil
 }
 
-// DefaultDirs devuelve el directorio de estado canónico (fischglas) y el
-// heredado principal (click2site) para compatibilidad de firma.
+// DefaultDirs devuelve el directorio de estado canónico (suiso) y el
+// heredado principal (fischglas) para compatibilidad de firma.
 func DefaultDirs() (target, legacy string, err error) {
 	t, legs, err := DefaultDirsAll()
 	if err != nil {
@@ -93,15 +96,16 @@ func DefaultDirs() (target, legacy string, err error) {
 	return t, "", nil
 }
 
-// DefaultDirsAll devuelve el directorio canónico (fischglas) y la lista ordenada
-// de directorios heredados a migrar (click2site, luego prompt2site).
+// DefaultDirsAll devuelve el directorio canónico (suiso) y la lista ordenada
+// de directorios heredados a migrar (fischglas, click2site, prompt2site).
 func DefaultDirsAll() (target string, legacies []string, err error) {
 	if runtime.GOOS == "windows" {
 		base, err := os.UserConfigDir()
 		if err != nil {
 			return "", nil, err
 		}
-		return filepath.Join(base, "fischglas"), []string{
+		return filepath.Join(base, "suiso"), []string{
+			filepath.Join(base, "fischglas"),
 			filepath.Join(base, "click2site"),
 			filepath.Join(base, "prompt2site"),
 		}, nil
@@ -110,7 +114,8 @@ func DefaultDirsAll() (target string, legacies []string, err error) {
 	if err != nil {
 		return "", nil, err
 	}
-	return filepath.Join(home, ".fischglas"), []string{
+	return filepath.Join(home, ".suiso"), []string{
+		filepath.Join(home, ".fischglas"),
 		filepath.Join(home, ".click2site"),
 		filepath.Join(home, ".prompt2site"),
 	}, nil

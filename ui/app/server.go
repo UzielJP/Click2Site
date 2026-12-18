@@ -2195,7 +2195,7 @@ func (s *Server) handleUpdatesCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpReq.Header.Set("Accept", "application/vnd.github+json")
-	httpReq.Header.Set("User-Agent", "Click2Site-ui")
+	httpReq.Header.Set("User-Agent", "Suiso-ui")
 	hc := s.HTTPClient
 	if hc == nil {
 		hc = &http.Client{Timeout: 10 * time.Second}

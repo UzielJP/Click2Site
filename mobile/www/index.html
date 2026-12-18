@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#1688d8">
-  <title>Suisō Móvil · Explorador</title>
+  <title>Suiso Móvil · Explorador</title>
   <link rel="stylesheet" href="./mobile.css">
 </head>
 <body>
   <div class="m-shell">
-    <!-- Franja 1: Marca Suisō + AERO 2007 -->
+    <!-- Franja 1: Marca Suiso + AERO 2007 -->
     <header class="m-titlebar">
       <div class="m-brand">
         <img class="m-brand-logo" src="./icon-256.png" width="30" height="30" alt="">
-        <span class="m-brand-name">Suisō</span>
+        <span class="m-brand-name">Suiso</span>
         <span class="m-beta">AERO 2007</span>
       </div>
       <span class="m-priv-pill">🔒 Privado</span>
@@ -49,8 +49,8 @@
       <!-- Pantalla previa explicando el permiso de almacenamiento antes de pedirlo (Paso 7.3) -->
       <section id="m-perm-explainer" class="m-card" hidden>
         <h3>Acceso a carpetas del teléfono</h3>
-        <p>Suisō necesita permiso de almacenamiento solo para listar, buscar y abrir tus carpetas locales en el explorador, sin subir nada ni usar internet.</p>
-        <p>Si preferís no conceder acceso global, podés usar el <strong>modo reducido</strong> (solo carpetas elegidas) o abrir archivos individuales con «Abrir con Suisō».</p>
+        <p>Suiso necesita permiso de almacenamiento solo para listar, buscar y abrir tus carpetas locales en el explorador, sin subir nada ni usar internet.</p>
+        <p>Si preferís no conceder acceso global, podés usar el <strong>modo reducido</strong> (solo carpetas elegidas) o abrir archivos individuales con «Abrir con Suiso».</p>
         <div class="m-card-actions">
           <button id="m-perm-grant" class="m-btn primary" type="button">Conceder acceso al explorador</button>
           <button id="m-perm-reduced" class="m-btn" type="button">Usar modo reducido</button>
@@ -132,7 +132,7 @@
       </section>
     </main>
 
-    <!-- Navegación inferior Suisō (5 accesos) -->
+    <!-- Navegación inferior Suiso (5 accesos) -->
     <nav class="m-bottom-nav" aria-label="Navegación principal móvil">
       <button class="active" type="button" data-mtab="files"><span class="mi">▣</span>Archivos</button>
       <button type="button" data-mtab="recent"><span class="mi">◷</span>Recientes</button>
@@ -334,7 +334,7 @@
         try {
           navigator.mediaSession.metadata = new MediaMetadata({
             title: title || 'Audio local',
-            artist: artist || 'Suisō'
+            artist: artist || 'Suiso'
           });
         } catch {}
       }
@@ -579,13 +579,13 @@
       $('m-viewer-view').hidden = false;
       $('m-back').disabled = false;
       $('m-crumbs').textContent = e.name;
-      $('m-viewer-head').textContent = (isStandalone ? 'Solo lectura (Abrir con Suisō) · ' : '') +
+      $('m-viewer-head').textContent = (isStandalone ? 'Solo lectura (Abrir con Suiso) · ' : '') +
         e.relPath + ' · ' + (core ? core.fmtSize(e.size || 0) : ((e.size || 0) + ' B'));
 
       const body = $('m-viewer-body');
       body.textContent = '';
       const mod = window.FischglasViewers.findForEntry(e);
-      if (e.category === 'audio') updateMediaSession(e.name, 'Suisō');
+      if (e.category === 'audio') updateMediaSession(e.name, 'Suiso');
       const rootToUse = e._standaloneRoot || state.root;
       state.activeHandle = await mod.abrir(
         body,
@@ -596,7 +596,7 @@
           puedeGuardar: !isStandalone && !!e.editable,
           notificar: toast,
           onRefresh: () => renderList(false),
-          onPlayAudio: (a) => updateMediaSession(a && a.name, 'Suisō')
+          onPlayAudio: (a) => updateMediaSession(a && a.name, 'Suiso')
         }
       );
     }
@@ -605,7 +605,7 @@
     window.__FG_OPEN_STANDALONE__ = function (cacheDir, fileName, sizeBytes) {
       const ext = fileName.includes('.') ? fileName.slice(fileName.lastIndexOf('.')).toLowerCase() : '';
       const viewerId = core ? core.classifyViewerExtension(fileName) : 'unsupported';
-      showBanner('Archivo abierto con Suisō en modo solo lectura (sin acceso al resto del teléfono).');
+      showBanner('Archivo abierto con Suiso en modo solo lectura (sin acceso al resto del teléfono).');
       openEntry({
         name: fileName,
         relPath: fileName,
@@ -761,10 +761,10 @@
       btn.onclick = () => {
         const t = btn.getAttribute('data-mtab');
         if (t === 'more') {
-          openSheet('Más opciones · Suisō',
+          openSheet('Más opciones · Suiso',
             '<button class="m-choice" type="button" data-mm-perm><span class="m-choice-ico">🔐</span><span><b>Permisos de almacenamiento</b><small>Cambiar entre acceso completo y modo reducido.</small></span><span>›</span></button>' +
             '<button class="m-choice green" type="button" data-mm-guest><span class="m-choice-ico">🔗</span><span><b>Unirse a sala de PC (Invitado)</b><small>Las salas se crean desde PC; acá te unís con enlace.</small></span><span>›</span></button>' +
-            '<div class="m-privacy-box"><span>✓</span><div><b>Suisō Móvil · Motor Go en 127.0.0.1</b><small>Cero telemetría, cero CDN. Verificá siempre el SHA-256 al instalar actualizaciones del APK.</small></div></div>'
+            '<div class="m-privacy-box"><span>✓</span><div><b>Suiso Móvil · Motor Go en 127.0.0.1</b><small>Cero telemetría, cero CDN. Verificá siempre el SHA-256 al instalar actualizaciones del APK.</small></div></div>'
           );
           $('m-sheet-body').querySelector('[data-mm-perm]').onclick = () => { closeSheet(); $('m-perm-explainer').hidden = false; };
           $('m-sheet-body').querySelector('[data-mm-guest]').onclick = () => { closeSheet(); state.tab = 'guest'; renderList(false); };

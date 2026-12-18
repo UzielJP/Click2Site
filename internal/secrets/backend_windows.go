@@ -15,7 +15,8 @@ const (
 	credPersistLocalMac       = 2
 	winErrNotFound            = 1168
 	winErrNoLogonSession      = 1312
-	windowsTargetPrefix       = "fischglas:"
+	windowsTargetPrefix       = "suiso:"
+	legacyFischglasWinPrefix  = "fischglas:"
 	legacyClick2SiteWinPrefix = "click2site:"
 	legacyWindowsTargetPrefix = "prompt2site:"
 )
@@ -89,7 +90,7 @@ func (windowsBackend) Set(name, value string) error {
 }
 
 func (windowsBackend) Get(name string) (string, error) {
-	for _, prefix := range []string{windowsTargetPrefix, legacyClick2SiteWinPrefix, legacyWindowsTargetPrefix} {
+	for _, prefix := range []string{windowsTargetPrefix, legacyFischglasWinPrefix, legacyClick2SiteWinPrefix, legacyWindowsTargetPrefix} {
 		val, err := readWindowsCred(prefix + name)
 		if err == nil {
 			return val, nil
@@ -129,7 +130,7 @@ func readWindowsCred(fullTarget string) (string, error) {
 func (windowsBackend) Delete(name string) error {
 	var firstErr error
 	deletedAny := false
-	for _, prefix := range []string{windowsTargetPrefix, legacyClick2SiteWinPrefix, legacyWindowsTargetPrefix} {
+	for _, prefix := range []string{windowsTargetPrefix, legacyFischglasWinPrefix, legacyClick2SiteWinPrefix, legacyWindowsTargetPrefix} {
 		err := deleteWindowsCred(prefix + name)
 		if err == nil {
 			deletedAny = true
@@ -166,7 +167,7 @@ func deleteWindowsCred(fullTarget string) error {
 func (windowsBackend) List() ([]string, error) {
 	seen := make(map[string]bool)
 	var out []string
-	for _, prefix := range []string{windowsTargetPrefix, legacyClick2SiteWinPrefix, legacyWindowsTargetPrefix} {
+	for _, prefix := range []string{windowsTargetPrefix, legacyFischglasWinPrefix, legacyClick2SiteWinPrefix, legacyWindowsTargetPrefix} {
 		items, err := listWindowsCredPrefix(prefix)
 		if err != nil {
 			return nil, err

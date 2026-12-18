@@ -1,4 +1,4 @@
-/* Suisō 2007 Shell Controller — conecta la estética Frutiger Aero 2007 (escritorio + móvil)
+/* Suiso 2007 Shell Controller — conecta la estética Frutiger Aero 2007 (escritorio + móvil)
  * con todas las funciones reales del motor Go (ubicaciones, 20 diseños, constructor modular,
  * editor visual, salas QR, actividad, ajustes y opciones contextuales de carpeta).
  */
@@ -44,7 +44,7 @@
     designFilter: 'all',
     designQuery: '',
     builder: {
-      name: 'Mi página Suisō',
+      name: 'Mi página Suiso',
       description: 'Una página creada con módulos locales sin CDN.',
       selected: ['files', 'gallery', 'pdf', 'markdown'],
       theme: 'aero',
@@ -406,7 +406,7 @@
     const cats = ['all', 'web', 'files', 'docs', 'data', 'interactive'];
     host.innerHTML =
       '<div class="section-intro"><div><h1>20 diseños visuales</h1><p>Experiencias estáticas completas (cero CDN, cero IA) para transformar una carpeta en una página web.</p></div></div>' +
-      '<div class="welcome-strip"><span class="welcome-icon">✧</span><span><b>Elegí un diseño o dejá que Suisō sugiera uno:</b> al preparar una carpeta, inspeccionamos tus archivos localmente y te recomendamos la plantilla ideal.</span></div>' +
+      '<div class="welcome-strip"><span class="welcome-icon">✧</span><span><b>Elegí un diseño o dejá que Suiso sugiera uno:</b> al preparar una carpeta, inspeccionamos tus archivos localmente y te recomendamos la plantilla ideal.</span></div>' +
       '<div style="max-width:400px;margin-bottom:10px"><input id="suiso-design-search" class="suiso-path-input" style="width:100%;height:35px" type="search" placeholder="Buscar entre los 20 diseños…" value="' + esc(state.designQuery) + '" aria-label="Buscar diseños"></div>' +
       '<div class="filter-chips">' + cats.map((c) => '<button type="button" class="filter-chip ' + (state.designFilter === c ? 'active' : '') + '" data-dcat="' + c + '">' + esc(CAT_LABELS[c]) + '</button>').join('') + '</div>' +
       '<div class="design-grid">' + shown.map((id) => {
@@ -452,7 +452,7 @@
       '<div class="template-art" style="height:130px;border-radius:10px;border:1px solid #c4ddeb">' + svg + '</div>' +
       '<div style="margin:12px 0 6px"><span class="tag">' + esc(CAT_LABELS[f.cat] || f.cat) + '</span> <span class="tag">' + esc(id) + '</span></div>' +
       '<p style="margin:6px 0"><b>' + esc(f.sub) + '</b> — ' + esc(f.sample) + '.</p>' +
-      '<div class="info-note"><span>ℹ️</span><span>Al preparar una carpeta con este diseño, Suisō genera <code>site/</code> sin tocar tus archivos originales y revisa secretos antes de publicar.</span></div>',
+      '<div class="info-note"><span>ℹ️</span><span>Al preparar una carpeta con este diseño, Suiso genera <code>site/</code> sin tocar tus archivos originales y revisa secretos antes de publicar.</span></div>',
       '<button class="btn" type="button" data-suiso-close>Volver</button>' +
       '<button class="btn primary" type="button" id="suiso-use-design">' + (currentRoot ? 'Preparar carpeta actual con este diseño' : 'Elegir carpeta y usar diseño') + '</button>',
       false
@@ -568,7 +568,7 @@
 
     $('sb-export-html').onclick = async () => {
       if (!b.selected.length) { toast('Elegí al menos un módulo'); return; }
-      const tpl = { name: b.name || 'Mi página Suisō', description: b.description, theme: b.theme, layout: b.layout, modules: b.selected };
+      const tpl = { name: b.name || 'Mi página Suiso', description: b.description, theme: b.theme, layout: b.layout, modules: b.selected };
       if (currentRoot && global.FischglasAdapter && global.FischglasAdapter.builderExportHTML) {
         try {
           const out = await global.FischglasAdapter.builderExportHTML(currentRoot, tpl, 'pagina-modular.html');
@@ -625,7 +625,7 @@
       home: 'Inicio'
     };
     if (!explorerMode && $('titleCaption')) {
-      $('titleCaption').textContent = '— ' + (names[name] || 'Suisō');
+      $('titleCaption').textContent = '— ' + (names[name] || 'Suiso');
     }
     $$('[data-nav]').forEach((b) => {
       const k = b.getAttribute('data-nav');
@@ -721,7 +721,7 @@
       };
     });
 
-    // Barra lateral: secciones Suisō
+    // Barra lateral: secciones Suiso
     $$('[data-nav]').forEach((btn) => {
       btn.onclick = () => {
         const target = btn.getAttribute('data-nav');
@@ -771,7 +771,7 @@
             '<button class="choice" type="button" data-more="share"><b>🔗 Salas y QR</b><small>Compartir carpetas con Ver / Editar.</small></button>' +
             '<button class="choice" type="button" data-more="activity"><b>◴ Actividad</b><small>Ver cambios de esta sesión.</small></button>' +
             '<button class="choice" type="button" data-more="settings"><b>⚙ Ajustes</b><small>Preferencias, demonio y VPS.</small></button>' +
-            '<button class="choice" type="button" data-more="help"><b>❔ Ayuda</b><small>Cómo se usa Suisō.</small></button>' +
+            '<button class="choice" type="button" data-more="help"><b>❔ Ayuda</b><small>Cómo se usa Suiso.</small></button>' +
           '</div>',
           '<button class="btn" type="button" data-suiso-close>Cerrar</button>',
           true
@@ -832,7 +832,7 @@
       };
     });
 
-    // Diálogo contextual Suisō
+    // Diálogo contextual Suiso
     if ($('suiso-dialog-close')) $('suiso-dialog-close').onclick = closeDialog;
     if ($('suiso-dialog-backdrop')) {
       $('suiso-dialog-backdrop').onclick = (ev) => {
@@ -859,7 +859,7 @@
       };
     }
 
-    // Atajos de teclado Suisō (Esc, Ctrl+F, Ctrl+K)
+    // Atajos de teclado Suiso (Esc, Ctrl+F, Ctrl+K)
     document.addEventListener('keydown', (ev) => {
       if (ev.key === 'Escape') { closePopoverMenu(); closeDialog(); }
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'f' && state.currentScreen === 'explorer') {

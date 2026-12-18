@@ -150,13 +150,16 @@ func (d *Daemon) auth(next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "X-Fischglas-Token, X-Click2Site-Token, X-Prompt2site-Token, Authorization, Content-Type")
+			w.Header().Set("Access-Control-Allow-Headers", "X-Suiso-Token, X-Fischglas-Token, X-Click2Site-Token, X-Prompt2site-Token, Authorization, Content-Type")
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)
 				return
 			}
 		}
-		tok := r.Header.Get("X-Fischglas-Token")
+		tok := r.Header.Get("X-Suiso-Token")
+		if tok == "" {
+			tok = r.Header.Get("X-Fischglas-Token")
+		}
 		if tok == "" {
 			tok = r.Header.Get("X-Click2Site-Token")
 		}

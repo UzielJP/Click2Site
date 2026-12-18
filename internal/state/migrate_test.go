@@ -9,10 +9,11 @@ import (
 )
 
 func TestCleanMachineLegacyStateMigration(t *testing.T) {
-	// Simular máquina limpia con estado heredado (primero desde prompt2site y luego
-	// en otro subtest desde click2site) verificando migración sin pérdida a fischglas.
-	for _, legacyName := range []string{"prompt2site", "click2site"} {
+	// Simular máquina limpia con estado heredado (prompt2site, click2site y
+	// fischglas) verificando migración sin pérdida al directorio canónico suiso.
+	for _, legacyName := range []string{"prompt2site", "click2site", "fischglas"} {
 		t.Run("from-"+legacyName, func(t *testing.T) {
+			t.Setenv("SUISO_DIR", "")
 			t.Setenv("FISCHGLAS_DIR", "")
 			t.Setenv("CLICK2SITE_DIR", "")
 			t.Setenv("PROMPT2SITE_DIR", "")
@@ -22,11 +23,11 @@ func TestCleanMachineLegacyStateMigration(t *testing.T) {
 			if runtime.GOOS == "windows" {
 				t.Setenv("APPDATA", fakeRoot)
 				legacyDir = filepath.Join(fakeRoot, legacyName)
-				expectedNewDir = filepath.Join(fakeRoot, "fischglas")
+				expectedNewDir = filepath.Join(fakeRoot, "suiso")
 			} else {
 				t.Setenv("HOME", fakeRoot)
 				legacyDir = filepath.Join(fakeRoot, "."+legacyName)
-				expectedNewDir = filepath.Join(fakeRoot, ".fischglas")
+				expectedNewDir = filepath.Join(fakeRoot, ".suiso")
 			}
 
 			// Poblar estado heredado: un sitio publicado con su release, secretos y un daemon.json volátil.

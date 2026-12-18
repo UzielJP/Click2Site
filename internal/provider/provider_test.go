@@ -877,7 +877,7 @@ func TestCloudflareTokenTemplateURLAndMultiProviderOAuth(t *testing.T) {
 		t.Fatalf("endpoint inesperado en Template URL: %s", g.TokenURL)
 	}
 	q := parsed.Query()
-	if q.Get("accountId") != "*" || q.Get("zoneId") != "all" || q.Get("name") != "Click2Site-Workers" {
+	if q.Get("accountId") != "*" || q.Get("zoneId") != "all" || q.Get("name") != "Suiso-Workers" {
 		t.Fatalf("parámetros de alcance/nombre inesperados: %v", q)
 	}
 	var perms []map[string]string

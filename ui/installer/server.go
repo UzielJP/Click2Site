@@ -393,7 +393,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// wizardHTML replica exactamente el Suisō Installer & Uninstaller Brand Kit (6 pasos con
+// wizardHTML replica exactamente el Suiso Installer & Uninstaller Brand Kit (6 pasos con
 // barra lateral azul + desinstalador rojo con conservación por defecto), conectado a las APIs reales en 127.0.0.1.
 const wizardHTML = `<!doctype html>
 <html lang="es">
@@ -401,7 +401,7 @@ const wizardHTML = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#178bd7">
-<title>Instalación de Suisō</title>
+<title>Instalación de Suiso</title>
 <link rel="icon" type="image/x-icon" href="/icon.ico">
 <link rel="icon" type="image/png" href="/icon-256.png">
 <style>
@@ -607,7 +607,7 @@ const wizardHTML = `<!doctype html>
   .modalbox h2{margin:0 0 8px;color:#174f7c;font-weight:500}
   .modalbox p{color:#58738a;font-size:13px;margin:0 0 16px}
 
-  /* Desinstalador Suisō */
+  /* Desinstalador Suiso */
   .un-main{padding:26px 32px;flex:1}
   .un-hero{display:flex;gap:20px;align-items:center}
   .un-hero img{width:112px;height:112px;border-radius:22px;filter:drop-shadow(0 6px 12px rgba(146,24,12,.25))}
@@ -656,7 +656,7 @@ const wizardHTML = `<!doctype html>
 <div id="win" class="window">
   <header class="titlebar">
     <img id="hdr-icon" src="/app-icon-256.png" alt="">
-    <strong id="hdr-title">Instalación de Suisō</strong>
+    <strong id="hdr-title">Instalación de Suiso</strong>
     <span id="hdr-sub">· Asistente de instalación</span>
     <div class="win-actions">
       <i aria-hidden="true"></i>
@@ -669,8 +669,8 @@ const wizardHTML = `<!doctype html>
   <div id="mode-install" class="body hidden">
     <aside class="rail">
       <div class="brand">
-        <img src="/app-icon-256.png" alt="Suisō">
-        <div class="brand-name">Suisō<small>EXPLORADOR DE ARCHIVOS</small></div>
+        <img src="/app-icon-256.png" alt="Suiso">
+        <div class="brand-name">Suiso<small>EXPLORADOR DE ARCHIVOS</small></div>
       </div>
       <nav class="steps" id="side-steps" aria-label="Pasos de instalación">
         <div class="step active" data-s="1"><b class="n">1</b><span>Bienvenida</span></div>
@@ -686,12 +686,12 @@ const wizardHTML = `<!doctype html>
     <main class="content">
       <!-- Paso 1: Bienvenida -->
       <section class="page active" id="st-1">
-        <h1>Bienvenido a Suisō</h1>
+        <h1>Bienvenido a Suiso</h1>
         <p class="lead">Tu espacio para explorar, ordenar y compartir tus archivos.</p>
         <div class="welcome">
-          <img class="hero-icon" src="/app-icon-256.png" alt="Icono de Suisō">
+          <img class="hero-icon" src="/app-icon-256.png" alt="Icono de Suiso">
           <div>
-            <p>Suisō reúne tus carpetas en un explorador claro con 21 visores integrados y te ayuda a compartir solo lo que elijas.</p>
+            <p>Suiso reúne tus carpetas en un explorador claro con 21 visores integrados y te ayuda a compartir solo lo que elijas.</p>
             <div class="callout"><strong>Antes de empezar:</strong> cerrá otros programas si querés. No hace falta reiniciar la computadora.</div>
             <div class="safe"><span class="check">✓</span><span><b>Tu privacidad importa.</b><br>La instalación no modifica tus carpetas ni publica archivos por sí sola. Vos decidís qué compartir.</span></div>
           </div>
@@ -705,13 +705,13 @@ const wizardHTML = `<!doctype html>
         <p class="lead">Leé estas reglas simples. Son pocas.</p>
         <div class="legal">
           <h3>Qué podés hacer</h3>
-          <p>Usar, copiar y mejorar Suisō según los términos de su licencia de código abierto (Apache-2.0).</p>
+          <p>Usar, copiar y mejorar Suiso según los términos de su licencia de código abierto (Apache-2.0).</p>
           <h3>Qué no se permite</h3>
           <p>Usar la aplicación para distribuir malware, engaños para robar datos o contenido ilegal.</p>
           <h3>Tu responsabilidad</h3>
           <p>Vos decidís qué carpetas compartís y con quién. Revisá los permisos y la privacidad antes de publicar.</p>
           <h3>Privacidad y seguridad</h3>
-          <p>Suisō funciona primero de forma local en 127.0.0.1 y sin telemetría. Las conexiones externas solo se usan cuando elegís una función que las necesita.</p>
+          <p>Suiso funciona primero de forma local en 127.0.0.1 y sin telemetría. Las conexiones externas solo se usan cuando elegís una función que las necesita.</p>
           <h3>Licencia</h3>
           <p>El proyecto se distribuye bajo Apache License 2.0, tal cual, sin garantía ni soporte.</p>
         </div>
@@ -732,11 +732,11 @@ const wizardHTML = `<!doctype html>
         <div class="options">
           <label class="option">
             <input id="opt-desktop" type="checkbox" checked>
-            <span><b>Crear acceso directo en el escritorio</b><small>Para abrir Suisō con un doble clic.</small></span>
+            <span><b>Crear acceso directo en el escritorio</b><small>Para abrir Suiso con un doble clic.</small></span>
           </label>
           <label class="option">
             <input id="opt-openwith-master" type="checkbox">
-            <span><b>Agregar “Abrir con Suisō” al menú contextual</b><small>Integración opcional para tu cuenta (HKCU). No cambia la aplicación predeterminada.</small></span>
+            <span><b>Agregar “Abrir con Suiso” al menú contextual</b><small>Integración opcional para tu cuenta (HKCU). No cambia la aplicación predeterminada.</small></span>
           </label>
           <div id="openwith-groups-wrap" class="extra-details hidden">
             <div style="font-size:11.5px;color:#546f85;margin-bottom:4px">Elegí los grupos de formatos (sin tocar <code>UserChoice</code>):</div>
@@ -744,7 +744,7 @@ const wizardHTML = `<!doctype html>
           </div>
           <label class="option">
             <input id="opt-autostart" type="checkbox">
-            <span><b>Abrir Suisō al iniciar sesión</b><small>Desactivado por defecto. Podés cambiarlo más adelante.</small></span>
+            <span><b>Abrir Suiso al iniciar sesión</b><small>Desactivado por defecto. Podés cambiarlo más adelante.</small></span>
           </label>
           <label class="option">
             <input id="opt-terminal" type="checkbox" checked>
@@ -760,7 +760,7 @@ const wizardHTML = `<!doctype html>
             </label>
             <label class="option">
               <input id="opt-ai" type="checkbox">
-              <span><b>Instalar skills locales de asistente</b><small>Desactivado por defecto. No hace falta para usar Suisō.</small></span>
+              <span><b>Instalar skills locales de asistente</b><small>Desactivado por defecto. No hace falta para usar Suiso.</small></span>
             </label>
           </div>
         </details>
@@ -772,24 +772,24 @@ const wizardHTML = `<!doctype html>
         <h1>Todo listo para instalar</h1>
         <p class="lead">Revisá el resumen. Si algo no te cierra, podés volver atrás.</p>
         <div class="summary" id="summary"></div>
-        <div class="callout">Al tocar <b>Instalar</b>, se copiará Suisō y se aplicarán únicamente las opciones que elegiste. No se publicará ninguna carpeta.</div>
+        <div class="callout">Al tocar <b>Instalar</b>, se copiará Suiso y se aplicarán únicamente las opciones que elegiste. No se publicará ninguna carpeta.</div>
       </section>
 
       <!-- Paso 5: Instalar -->
       <section class="page" id="st-5">
-        <h1>Instalando Suisō…</h1>
+        <h1>Instalando Suiso…</h1>
         <p class="lead">Estamos preparando todo. Podés seguir el avance aquí.</p>
         <div style="font-size:12px;color:#5d7d95" id="prog-pct">12 % completado</div>
         <div class="progress"><i id="pbar"></i></div>
         <div id="prog-list">
-          <div class="task active"><span class="dot">1</span>Preparando copia de archivos de Suisō…</div>
+          <div class="task active"><span class="dot">1</span>Preparando copia de archivos de Suiso…</div>
         </div>
         <div id="prog-err" class="callout-err hidden"></div>
       </section>
 
       <!-- Paso 6: Listo -->
       <section class="page" id="st-6">
-        <h1>¡Suisō está listo!</h1>
+        <h1>¡Suiso está listo!</h1>
         <p class="lead">La instalación terminó correctamente.</p>
         <div class="finish">
           <span class="bigcheck">✓</span>
@@ -798,7 +798,7 @@ const wizardHTML = `<!doctype html>
         <div class="options" style="margin-top:14px">
           <label class="option">
             <input type="checkbox" id="opt-launch" checked>
-            <span><b>Abrir Suisō ahora</b><small>Iniciar la aplicación al cerrar el asistente.</small></span>
+            <span><b>Abrir Suiso ahora</b><small>Iniciar la aplicación al cerrar el asistente.</small></span>
           </label>
           <label class="option">
             <input type="checkbox" id="opt-guide" checked>
@@ -808,7 +808,7 @@ const wizardHTML = `<!doctype html>
         <div id="default-apps-wrap" class="hidden" style="margin-top:10px">
           <button id="btn-default-apps" class="btn" type="button">Abrir Configuración › Aplicaciones predeterminadas</button>
         </div>
-        <div class="callout">Para desinstalarlo más adelante, usá “Desinstalar Suisō” desde Configuración o Aplicaciones instaladas.</div>
+        <div class="callout">Para desinstalarlo más adelante, usá “Desinstalar Suiso” desde Configuración o Aplicaciones instaladas.</div>
         <p class="smallnote"><b>¿Windows muestra una advertencia?</b> En compilaciones comunitarias sin firma paga puede aparecer SmartScreen. Antes de abrir, verificá siempre que el SHA-256 coincida con el publicado junto a la descarga.</p>
       </section>
 
@@ -827,13 +827,13 @@ const wizardHTML = `<!doctype html>
   <div id="mode-uninstall" class="hidden" style="display:flex;flex-direction:column;flex:1">
     <main id="un-1" class="un-main">
       <div class="un-hero">
-        <img src="/icon-256.png" alt="Desinstalar Suisō">
+        <img src="/icon-256.png" alt="Desinstalar Suiso">
         <div>
-          <h1>¿Querés desinstalar Suisō?</h1>
+          <h1>¿Querés desinstalar Suiso?</h1>
           <p>Podés volver a instalarlo cuando quieras.</p>
         </div>
       </div>
-      <div class="callout"><strong>Importante:</strong> desinstalar Suisō no debe borrar tus carpetas, webs publicadas ni archivos originales.</div>
+      <div class="callout"><strong>Importante:</strong> desinstalar Suiso no debe borrar tus carpetas, webs publicadas ni archivos originales.</div>
       <div class="options">
         <label class="option">
           <input type="checkbox" id="opt-keep-data" checked>
@@ -841,21 +841,21 @@ const wizardHTML = `<!doctype html>
         </label>
         <label class="option">
           <input type="checkbox" id="opt-remove-data">
-          <span><b>Eliminar también los datos locales de Suisō</b><small>Solo se aplica a los datos propios de la aplicación. No elimina tus carpetas personales.</small></span>
+          <span><b>Eliminar también los datos locales de Suiso</b><small>Solo se aplica a los datos propios de la aplicación. No elimina tus carpetas personales.</small></span>
         </label>
       </div>
-      <p class="smallnote">La integración “Abrir con Suisō” y los accesos directos creados por el instalador se quitarán al desinstalar.</p>
+      <p class="smallnote">La integración “Abrir con Suiso” y los accesos directos creados por el instalador se quitarán al desinstalar.</p>
       <div id="un-err" class="callout-err hidden"></div>
     </main>
     <main id="un-2" class="un-done hidden">
       <div class="finish" style="width:100%;max-width:480px;text-align:left">
         <span class="bigcheck">✓</span>
-        <div><b>Suisō fue desinstalado</b><br><span style="font-size:12px;color:#5c7d67">Ya podés cerrar esta ventana. Tus carpetas y archivos personales quedaron intactos.</span></div>
+        <div><b>Suiso fue desinstalado</b><br><span style="font-size:12px;color:#5c7d67">Ya podés cerrar esta ventana. Tus carpetas y archivos personales quedaron intactos.</span></div>
       </div>
     </main>
     <footer class="un-footer">
       <button id="btn-un-cancel" class="btn" type="button">Cancelar</button>
-      <button id="btn-un-confirm" class="btn red" type="button">Desinstalar Suisō</button>
+      <button id="btn-un-confirm" class="btn red" type="button">Desinstalar Suiso</button>
       <button id="btn-un-close" class="btn primary hidden" type="button">Cerrar</button>
     </footer>
   </div>
@@ -892,10 +892,10 @@ const wizardHTML = `<!doctype html>
   const closeWin = async () => { await api('/api/close', {}); window.close(); };
 
   if (cfg.mode === 'uninstall') {
-    document.title = 'Desinstalación de Suisō';
+    document.title = 'Desinstalación de Suiso';
     $('win').classList.add('compact');
     $('hdr-icon').src = '/icon-256.png';
-    $('hdr-title').textContent = 'Desinstalación de Suisō';
+    $('hdr-title').textContent = 'Desinstalación de Suiso';
     $('hdr-sub').textContent = '';
     $('mode-uninstall').classList.remove('hidden');
     $('btn-win-close').onclick = closeWin;
@@ -915,7 +915,7 @@ const wizardHTML = `<!doctype html>
         const er = $('un-err');
         er.textContent = r.data.error || 'No se pudo desinstalar.';
         er.classList.remove('hidden');
-        btn.disabled = false; btn.textContent = 'Desinstalar Suisō';
+        btn.disabled = false; btn.textContent = 'Desinstalar Suiso';
         return;
       }
       $('un-1').classList.add('hidden');
@@ -927,7 +927,7 @@ const wizardHTML = `<!doctype html>
     return;
   }
 
-  // Modo instalar (6 pasos Suisō Brand Kit)
+  // Modo instalar (6 pasos Suiso Brand Kit)
   $('mode-install').classList.remove('hidden');
   $('dir-input').value = cfg.defaultDir || '';
 
@@ -960,7 +960,7 @@ const wizardHTML = `<!doctype html>
       ['Acceso directo', $('opt-desktop').checked ? 'Sí' : 'No'],
       ['Menú “Abrir con”', owSel.length ? ('Sí (' + owSel.length + ' grupos)') : 'No'],
       ['Abrir al iniciar sesión', $('opt-autostart').checked ? 'Sí' : 'No'],
-      ['Comandos de terminal', $('opt-terminal').checked ? 'Sí (fischglas / click2site)' : 'No'],
+      ['Comandos de terminal', $('opt-terminal').checked ? 'Sí (suiso / click2site)' : 'No'],
       ['Herramienta de enlaces temporales', $('opt-tunnel').checked ? 'Sí (github.com)' : 'No']
     ];
     $('summary').innerHTML = rows.map(([a, b]) =>

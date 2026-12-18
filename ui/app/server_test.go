@@ -36,10 +36,10 @@ func TestLoopbackSecurityPersonalFoldersAndManualUpdates(t *testing.T) {
 		t.Fatalf("GET /healthz = %d", recHealth.Code)
 	}
 
-	// 1. La raíz inyecta el token de sesión y sirve HTML con la marca Click2Site sin dependencias de IA.
+	// 1. La raíz inyecta el token de sesión y sirve HTML con la marca Suiso sin dependencias de IA.
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1/", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), srv.Token()) || !strings.Contains(rec.Body.String(), "Click") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), srv.Token()) || !strings.Contains(rec.Body.String(), "Suiso") {
 		t.Fatalf("GET / inesperado: code=%d", rec.Code)
 	}
 

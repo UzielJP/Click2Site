@@ -8,9 +8,9 @@ import (
 
 const (
 	// WindowsProgID es el identificador de clase en HKCU para "Abrir con".
-	WindowsProgID = "Fischglas.File"
+	WindowsProgID = "Suiso.File"
 	// WindowsCapabilitiesKey registra capacidades en Configuración > Aplicaciones predeterminadas.
-	WindowsCapabilitiesKey = `HKCU\Software\Fischglas\Capabilities`
+	WindowsCapabilitiesKey = `HKCU\Software\Suiso\Capabilities`
 	// WindowsDefaultAppsURI abre Configuración > Aplicaciones predeterminadas en Windows 10/11.
 	WindowsDefaultAppsURI = "ms-settings:defaultapps"
 )
@@ -230,18 +230,18 @@ func BuildWindowsOpenWithPlan(exePath string, selectedGroupIDs []string) Windows
 	progKey := `HKCU\Software\Classes\` + WindowsProgID
 	cmdKey := progKey + `\shell\open\command`
 	cmdVal := fmt.Sprintf(`"%s" "%%1"`, exePath)
-	appKey := `HKCU\Software\Fischglas`
+	appKey := `HKCU\Software\Suiso`
 	assocKey := WindowsCapabilitiesKey + `\FileAssociations`
 	regAppsKey := `HKCU\Software\RegisteredApplications`
 
 	plan.SetOps = append(plan.SetOps,
-		RegOp{Key: progKey, ValueName: "", ValueType: "REG_SZ", Data: "Archivo abierto con Fischglas"},
+		RegOp{Key: progKey, ValueName: "", ValueType: "REG_SZ", Data: "Archivo abierto con Suiso"},
 		RegOp{Key: cmdKey, ValueName: "", ValueType: "REG_SZ", Data: cmdVal},
-		RegOp{Key: WindowsCapabilitiesKey, ValueName: "ApplicationName", ValueType: "REG_SZ", Data: "Fischglas"},
+		RegOp{Key: WindowsCapabilitiesKey, ValueName: "ApplicationName", ValueType: "REG_SZ", Data: "Suiso"},
 		RegOp{Key: WindowsCapabilitiesKey, ValueName: "ApplicationDescription", ValueType: "REG_SZ", Data: "Explorador y visor universal de archivos local (sin anuncios ni IA)"},
-		RegOp{Key: regAppsKey, ValueName: "Fischglas", ValueType: "REG_SZ", Data: `Software\Fischglas\Capabilities`},
+		RegOp{Key: regAppsKey, ValueName: "Suiso", ValueType: "REG_SZ", Data: `Software\Suiso\Capabilities`},
 	)
-	plan.DeleteVals = append(plan.DeleteVals, RegOp{Key: regAppsKey, ValueName: "Fischglas"})
+	plan.DeleteVals = append(plan.DeleteVals, RegOp{Key: regAppsKey, ValueName: "Suiso"})
 
 	for _, ext := range exts {
 		owKey := `HKCU\Software\Classes\` + ext + `\OpenWithProgids`
@@ -303,10 +303,10 @@ func RenderLinuxDesktopEntry(exePath string) string {
 	return strings.Join([]string{
 		"[Desktop Entry]",
 		"Type=Application",
-		"Name=Fischglas (Click2Site)",
+		"Name=Suiso",
 		"Comment=Explorador y visor universal de archivos local",
 		fmt.Sprintf(`Exec="%s" %%F`, exePath),
-		"Icon=click2site",
+		"Icon=suiso",
 		"Terminal=false",
 		"NoDisplay=false",
 		"Categories=Utility;FileTools;Viewer;",
@@ -327,10 +327,10 @@ func RenderMacOSInfoPlist(version string) string {
 	b.WriteString(`<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">` + "\n")
 	b.WriteString(`<plist version="1.0">` + "\n<dict>\n")
 	b.WriteString("  <key>CFBundleDevelopmentRegion</key>\n  <string>es</string>\n")
-	b.WriteString("  <key>CFBundleDisplayName</key>\n  <string>Fischglas</string>\n")
+	b.WriteString("  <key>CFBundleDisplayName</key>\n  <string>Suiso</string>\n")
 	b.WriteString("  <key>CFBundleExecutable</key>\n  <string>click2site-ui</string>\n")
-	b.WriteString("  <key>CFBundleName</key>\n  <string>Fischglas</string>\n")
-	b.WriteString("  <key>CFBundleIdentifier</key>\n  <string>app.fischglas.desktop</string>\n")
+	b.WriteString("  <key>CFBundleName</key>\n  <string>Suiso</string>\n")
+	b.WriteString("  <key>CFBundleIdentifier</key>\n  <string>app.suiso.desktop</string>\n")
 	b.WriteString("  <key>CFBundlePackageType</key>\n  <string>APPL</string>\n")
 	b.WriteString("  <key>CFBundleShortVersionString</key>\n  <string>" + version + "</string>\n")
 	b.WriteString("  <key>CFBundleVersion</key>\n  <string>" + version + "</string>\n")

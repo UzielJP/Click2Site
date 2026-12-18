@@ -16,7 +16,10 @@ import (
 	"unicode/utf16"
 )
 
-const uninstallRegKey = `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Click2Site`
+const (
+	uninstallRegKey       = `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Suiso`
+	legacyUninstallRegKey = `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Click2Site`
+)
 
 // DefaultInstallDir devuelve la ruta estándar por usuario en Windows (sin admin/UAC).
 func DefaultInstallDir() string {
@@ -65,33 +68,38 @@ func psQuote(s string) string {
 func StopRunningInDir(dir string) {
 	cleanDir := filepath.Clean(dir)
 	stableBinDir := ""
+	fischBinDir := ""
 	legacyBinDir := ""
 	if cfgDir, err := os.UserConfigDir(); err == nil && cfgDir != "" {
-		stableBinDir = filepath.Join(cfgDir, "fischglas", "bin")
+		stableBinDir = filepath.Join(cfgDir, "suiso", "bin")
+		fischBinDir = filepath.Join(cfgDir, "fischglas", "bin")
 		legacyBinDir = filepath.Join(cfgDir, "click2site", "bin")
 	}
 	script := fmt.Sprintf(`$d1 = %s
 $d2 = %s
 $d3 = %s
-Get-Process -Name 'click2site-ui','prompt2site-ui' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Get-Process -Name 'fischglas','click2site','prompt2site' -ErrorAction SilentlyContinue | Where-Object {
+$d4 = %s
+Get-Process -Name 'suiso-ui','click2site-ui','prompt2site-ui' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-Process -Name 'suiso','fischglas','click2site','prompt2site' -ErrorAction SilentlyContinue | Where-Object {
   $_.Path -and (
     $_.Path.StartsWith($d1, [System.StringComparison]::OrdinalIgnoreCase) -or
     ($d2 -and $_.Path.StartsWith($d2, [System.StringComparison]::OrdinalIgnoreCase)) -or
-    ($d3 -and $_.Path.StartsWith($d3, [System.StringComparison]::OrdinalIgnoreCase))
+    ($d3 -and $_.Path.StartsWith($d3, [System.StringComparison]::OrdinalIgnoreCase)) -or
+    ($d4 -and $_.Path.StartsWith($d4, [System.StringComparison]::OrdinalIgnoreCase))
   )
-} | Stop-Process -Force -ErrorAction SilentlyContinue`, psQuote(cleanDir), psQuote(stableBinDir), psQuote(legacyBinDir))
+} | Stop-Process -Force -ErrorAction SilentlyContinue`, psQuote(cleanDir), psQuote(stableBinDir), psQuote(fischBinDir), psQuote(legacyBinDir))
 	_ = runHiddenPS(script)
 	time.Sleep(450 * time.Millisecond)
-	for _, bdir := range []string{stableBinDir, legacyBinDir} {
+	for _, bdir := range []string{stableBinDir, fischBinDir, legacyBinDir} {
 		if bdir != "" {
+			_ = os.Remove(filepath.Join(bdir, "suiso.exe"))
 			_ = os.Remove(filepath.Join(bdir, "click2site.exe"))
 			_ = os.Remove(filepath.Join(bdir, "prompt2site.exe"))
 		}
 	}
 }
 
-// CreateShortcuts crea los accesos directos en Escritorio y Menú Inicio con el logo oficial de Suisō (IN-4).
+// CreateShortcuts crea los accesos directos en Escritorio y Menú Inicio con el logo oficial de Suiso (IN-4).
 func CreateShortcuts(targetDir string, opts Options) error {
 	uiExe := filepath.Join(targetDir, "click2site-ui.exe")
 	uninstExe := filepath.Join(targetDir, "click2site-uninstall.exe")
@@ -121,7 +129,7 @@ func CreateShortcuts(targetDir string, opts Options) error {
 $s1.TargetPath = %s
 $s1.WorkingDirectory = %s
 $s1.IconLocation = %s
-$s1.Description = 'Suisō — Explorador local y publicación de carpetas'
+$s1.Description = 'Suiso — Explorador local y publicación de carpetas'
 $s1.Save()
 `, psQuote(filepath.Join(startDir, "Suiso.lnk")), psQuote(uiExe), psQuote(targetDir), psQuote(icoLoc)))
 
@@ -129,19 +137,19 @@ $s1.Save()
 $s2.TargetPath = %s
 $s2.WorkingDirectory = %s
 $s2.IconLocation = %s
-$s2.Description = 'Desinstalar Suisō'
+$s2.Description = 'Desinstalar Suiso'
 $s2.Save()
 `, psQuote(filepath.Join(startDir, "Desinstalar Suiso.lnk")), psQuote(uninstExe), psQuote(targetDir), psQuote(uninstIcoLoc)))
 	}
 
 	if opts.DesktopShortcut {
 		b.WriteString(fmt.Sprintf(`$desk = [Environment]::GetFolderPath('Desktop')
-Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $desk 'Click2Site.lnk'), (Join-Path $desk 'Suisō.lnk')
+Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $desk 'Click2Site.lnk'), (Join-Path $desk 'Suiso.lnk')
 $sd = $wsh.CreateShortcut((Join-Path $desk 'Suiso.lnk'))
 $sd.TargetPath = %s
 $sd.WorkingDirectory = %s
 $sd.IconLocation = %s
-$sd.Description = 'Suisō — Explorador local y publicación de carpetas'
+$sd.Description = 'Suiso — Explorador local y publicación de carpetas'
 $sd.Save()
 `, psQuote(uiExe), psQuote(targetDir), psQuote(icoLoc)))
 	}
@@ -169,7 +177,7 @@ if ($cur -notlike "*$dir*") {
 	return runHiddenPS(script)
 }
 
-// RegisterUninstall registra Suisō (Click2Site) en "Aplicaciones instaladas" de Windows (HKCU, sin admin) (IN-4).
+// RegisterUninstall registra Suiso (Click2Site) en "Aplicaciones instaladas" de Windows (HKCU, sin admin) (IN-4).
 func RegisterUninstall(targetDir, version string, sizeKB int) error {
 	uninstExe := filepath.Join(targetDir, "click2site-uninstall.exe")
 	icoPath := filepath.Join(targetDir, "suiso.ico")
@@ -177,9 +185,9 @@ func RegisterUninstall(targetDir, version string, sizeKB int) error {
 		icoPath = filepath.Join(targetDir, "icon.ico")
 	}
 	entries := [][]string{
-		{"add", uninstallRegKey, "/v", "DisplayName", "/t", "REG_SZ", "/d", "Suisō (Click2Site)", "/f"},
+		{"add", uninstallRegKey, "/v", "DisplayName", "/t", "REG_SZ", "/d", "Suiso", "/f"},
 		{"add", uninstallRegKey, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", version, "/f"},
-		{"add", uninstallRegKey, "/v", "Publisher", "/t", "REG_SZ", "/d", "Suisō", "/f"},
+		{"add", uninstallRegKey, "/v", "Publisher", "/t", "REG_SZ", "/d", "Suiso", "/f"},
 		{"add", uninstallRegKey, "/v", "InstallLocation", "/t", "REG_SZ", "/d", targetDir, "/f"},
 		{"add", uninstallRegKey, "/v", "DisplayIcon", "/t", "REG_SZ", "/d", icoPath + ",0", "/f"},
 		{"add", uninstallRegKey, "/v", "UninstallString", "/t", "REG_SZ", "/d", `"` + uninstExe + `"`, "/f"},
@@ -187,6 +195,7 @@ func RegisterUninstall(targetDir, version string, sizeKB int) error {
 		{"add", uninstallRegKey, "/v", "NoModify", "/t", "REG_DWORD", "/d", "1", "/f"},
 		{"add", uninstallRegKey, "/v", "NoRepair", "/t", "REG_DWORD", "/d", "1", "/f"},
 	}
+	_ = runHidden("reg.exe", "delete", legacyUninstallRegKey, "/f")
 	for _, args := range entries {
 		if err := runHidden("reg.exe", args...); err != nil {
 			return err
@@ -225,17 +234,18 @@ func RunUninstall(targetDir string, removeUserData bool, skipOS bool) error {
 	}
 	if !skipOS {
 		StopRunningInDir(targetDir)
-		// Quitar accesos directos (Suiso/Suisō y alias previo Click2Site)
+		// Quitar accesos directos (Suiso/Suiso y alias previo Click2Site)
 		_ = os.RemoveAll(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Suiso"))
-		_ = os.RemoveAll(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Suisō"))
+		_ = os.RemoveAll(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Suiso"))
 		_ = os.RemoveAll(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Click2Site"))
 		_ = os.Remove(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Click2Site.lnk"))
 		_ = os.Remove(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Suiso.lnk"))
-		_ = os.Remove(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Suisō.lnk"))
-		_ = runHiddenPS(`$desk = [Environment]::GetFolderPath('Desktop'); Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $desk 'Suiso.lnk'), (Join-Path $desk 'Suisō.lnk'), (Join-Path $desk 'Click2Site.lnk')`)
+		_ = os.Remove(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Suiso.lnk"))
+		_ = runHiddenPS(`$desk = [Environment]::GetFolderPath('Desktop'); Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $desk 'Suiso.lnk'), (Join-Path $desk 'Suiso.lnk'), (Join-Path $desk 'Click2Site.lnk')`)
 		// Quitar clave de "Aplicaciones instaladas" y asociaciones HKCU de "Abrir con" (Paso 4B-B)
 		_ = UnregisterOpenWith(targetDir)
 		_ = runHidden("reg.exe", "delete", uninstallRegKey, "/f")
+		_ = runHidden("reg.exe", "delete", legacyUninstallRegKey, "/f")
 		// Quitar del PATH de usuario si estaba
 		_ = runHiddenPS(fmt.Sprintf(`$dir = %s
 $cur = [Environment]::GetEnvironmentVariable('Path', [EnvironmentVariableTarget]::User)
@@ -246,6 +256,7 @@ if ($cur -and ($cur -like "*$dir*")) {
 		if removeUserData {
 			cfgDir, err := os.UserConfigDir()
 			if err == nil && cfgDir != "" {
+				_ = os.RemoveAll(filepath.Join(cfgDir, "suiso"))
 				_ = os.RemoveAll(filepath.Join(cfgDir, "fischglas"))
 				_ = os.RemoveAll(filepath.Join(cfgDir, "click2site"))
 				_ = os.RemoveAll(filepath.Join(cfgDir, "prompt2site"))
