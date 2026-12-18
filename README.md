@@ -1,7 +1,10 @@
 # Fischglas *(formerly Click2Site)*
 
 <p align="left">
-  <b>English</b> | <a href="README.es.md">Leer en Español</a>
+  <b>English</b> | <a href="README.es.md">Leer en Español</a> &nbsp;•&nbsp;
+  <a href="#-download-installers-windows-linux-macos--android">⬇️ Download Installers (Windows, Linux, macOS & Android)</a> &nbsp;•&nbsp;
+  <a href="https://github.com/UzielJP/Click2Site/releases">📦 GitHub Releases</a> &nbsp;•&nbsp;
+  <a href="https://github.com/UzielJP/Click2Site/actions/workflows/ci.yml">🤖 Latest CI Builds (PC + Android APK)</a>
 </p>
 
 > **Your private, offline-first universal file explorer, 21-format viewer/editor, live folder sharing tool, and instant website publisher** — zero telemetry, zero ads, zero AI lock-in, and zero external Go dependencies in the core engine.
@@ -20,28 +23,50 @@
 
 ---
 
-## ⬇️ Installation & Compatibility Alias (`fischglas` / `click2site`)
+## ⬇️ Download Installers (Windows, Linux, macOS & Android)
 
-The canonical CLI binary is `fischglas`, and **`click2site` remains a first-class alias** (`cmd/click2site`) so existing scripts and workflows keep working untouched. Existing sites, releases (`ReleaseDir` rewritten), and OS keychain / `0600` credentials migrate automatically from `click2site` or `prompt2site` to `~/.fischglas` (`%APPDATA%\fischglas`).
+> **Where are the compiled installers on GitHub?**
+> Compiled binaries (`.exe`, `.apk`, `.zip`, `.tar.gz`) are **not** stored inside the Git source tree (`dist/` is listed in `.gitignore` to keep the repository lightweight). On GitHub, download them from **Releases** or **Actions → Artifacts**:
 
-### Build from source (Go 1.27+ stdlib only)
+1. **Official Releases (recommended for end users):**
+   Open the **[Releases](https://github.com/UzielJP/Click2Site/releases)** page (right sidebar on GitHub) → expand **Assets** on the latest release.
+2. **Latest Automatic Build (every push to `main`):**
+   Open **[Actions → CI](https://github.com/UzielJP/Click2Site/actions/workflows/ci.yml)** → click the latest green run → scroll down to **Artifacts**:
+   - **`Fischglas-desktop-installers`** — Windows, Linux & macOS installers + `checksums.txt`.
+   - **`Fischglas-android-apk`** — `Fischglas-android-arm64-debug.apk` + `android-checksums.txt`.
+
+| Platform | Installer / Package | How to install |
+|---|---|---|
+| **Windows (x64)** | `Fischglas-setup-windows-amd64.exe` *(visual installer)*<br>`Fischglas-app_windows_amd64.zip` *(portable)* | Double-click the `.exe` (per-user `HKCU` install, no admin needed, includes uninstaller & opt-in "Open With") or extract the `.zip`. |
+| **Linux (x64)** | `Fischglas-setup-linux-amd64` *(visual installer)*<br>`Fischglas-app_linux_amd64.tar.gz` *(portable)* | Run `chmod +x Fischglas-setup-linux-amd64 && ./Fischglas-setup-linux-amd64` (installs to `~/.local/bin` + `.desktop` launcher). |
+| **macOS (arm64)** | `Fischglas-app_macos_arm64.tar.gz` | Extract and run `Instalar Click2Site.app` or `Click2Site.app` directly. |
+| **Android (arm64-v8a)** | `Fischglas-android-arm64-debug.apk` | Transfer to your Android phone and open it (allow "Install unknown apps"). Includes the native Go engine (`libfischglas.so`) and all 21 offline viewers. |
+
+> **CLI Compatibility Alias (`fischglas` / `click2site`):** The canonical binary is `fischglas`, and **`click2site` remains bundled as a first-class alias** (`cmd/click2site`). Existing sites, releases (`ReleaseDir` rewritten), and OS keychain / `0600` credentials migrate automatically from `click2site` or `prompt2site` to `~/.fischglas` (`%APPDATA%\fischglas`).
+
+### Verify SHA-256 Checksums & OS Warnings
+Always verify SHA-256 hashes before running downloaded packages (`Fischglas-installers-checksums.txt` / `dist/checksums.txt` for desktop, `android-checksums.txt` for Android):
+- **Windows:** `Get-FileHash .\Fischglas-setup-windows-amd64.exe -Algorithm SHA256` *(SmartScreen may show "Unknown publisher" because community builds are unsigned — click More info → Run anyway after verifying the hash).*
+- **Linux / macOS:** `sha256sum -c checksums.txt` *(macOS Gatekeeper may require Right-click → Open).*
+
+### Build Installers Locally from Source (Go 1.27+ stdlib only)
 ```bash
-# Core engine (both canonical binary and click2site alias)
+# 1) Compile all desktop visual installers & portable packages into dist/
+go run scripts/build-packages.go -version 0.1.0-fischglas.1
+
+# 2) Compile Android APK into dist/ (requires JDK 17+, Android SDK/NDK r27+ & Gradle)
+bash scripts/build-android-apk.sh                                    # Linux / macOS
+powershell -ExecutionPolicy Bypass -File scripts/build-android-apk.ps1  # Windows
+
+# 3) Compile individual binaries & run the full test suite
 go build ./cmd/fischglas
 go build ./cmd/click2site
-
-# Desktop UI & visual installer (separate BA-3 module)
 (cd ui && go build ./...)
-
-# Full test suite (race detector + Node built-in tests)
 go test -race -count=1 ./...
 (cd ui && go test -race -count=1 ./...)
 node mobile/scripts/sync-shared-web.js --check
 node --test
 ```
-
-### Verify Checksums & OS Warnings (SmartScreen / Gatekeeper)
-Always verify SHA-256 against `dist/checksums.txt` before running installers (`Click2Site-setup-windows-amd64.exe`, `Click2Site-setup-linux-amd64`, `Click2Site-app_macos_arm64.tar.gz`).
 
 ---
 

@@ -64,6 +64,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          cp dist/checksums.txt dist/Fischglas-installers-checksums.txt
           gh release upload "$GITHUB_REF_NAME" \
             dist/Fischglas-setup-windows-amd64.exe \
             dist/Fischglas-setup-linux-amd64 \
@@ -71,6 +72,6 @@ jobs:
             dist/Fischglas-app_linux_amd64.tar.gz \
             dist/Fischglas-app_macos_arm64.tar.gz \
             dist/Fischglas-android-arm64-debug.apk \
-            dist/checksums.txt \
+            dist/Fischglas-installers-checksums.txt \
             dist/android-checksums.txt \
             --clobber
