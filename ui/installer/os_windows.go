@@ -47,14 +47,14 @@ func StopRunningInDir(dir string) {
 	stableBinDir := ""
 	legacyBinDir := ""
 	if cfgDir, err := os.UserConfigDir(); err == nil && cfgDir != "" {
-		stableBinDir = filepath.Join(cfgDir, "click2site", "bin")
-		legacyBinDir = filepath.Join(cfgDir, "prompt2site", "bin")
+		stableBinDir = filepath.Join(cfgDir, "fischglas", "bin")
+		legacyBinDir = filepath.Join(cfgDir, "click2site", "bin")
 	}
 	script := fmt.Sprintf(`$d1 = %s
 $d2 = %s
 $d3 = %s
 Get-Process -Name 'click2site-ui','prompt2site-ui' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Get-Process -Name 'click2site','prompt2site' -ErrorAction SilentlyContinue | Where-Object {
+Get-Process -Name 'fischglas','click2site','prompt2site' -ErrorAction SilentlyContinue | Where-Object {
   $_.Path -and (
     $_.Path.StartsWith($d1, [System.StringComparison]::OrdinalIgnoreCase) -or
     ($d2 -and $_.Path.StartsWith($d2, [System.StringComparison]::OrdinalIgnoreCase)) -or
@@ -204,6 +204,7 @@ if ($cur -and ($cur -like "*$dir*")) {
 		if removeUserData {
 			cfgDir, err := os.UserConfigDir()
 			if err == nil && cfgDir != "" {
+				_ = os.RemoveAll(filepath.Join(cfgDir, "fischglas"))
 				_ = os.RemoveAll(filepath.Join(cfgDir, "click2site"))
 				_ = os.RemoveAll(filepath.Join(cfgDir, "prompt2site"))
 			}

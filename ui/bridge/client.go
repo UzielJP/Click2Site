@@ -47,7 +47,7 @@ func (c *Client) RunCLIWithStdin(ctx context.Context, stdin string, args ...stri
 	cmd := exec.CommandContext(ctx, bin, fullArgs...)
 	hideWindow(cmd)
 	if c.StateDir != "" {
-		cmd.Env = append(os.Environ(), "CLICK2SITE_DIR="+c.StateDir, "PROMPT2SITE_DIR="+c.StateDir)
+		cmd.Env = append(os.Environ(), "FISCHGLAS_DIR="+c.StateDir, "CLICK2SITE_DIR="+c.StateDir, "PROMPT2SITE_DIR="+c.StateDir)
 	}
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
@@ -81,7 +81,7 @@ func (c *Client) RunCLIStreamWithStdin(ctx context.Context, stdin string, onEven
 	cmd := exec.CommandContext(ctx, bin, args...)
 	hideWindow(cmd)
 	if c.StateDir != "" {
-		cmd.Env = append(os.Environ(), "CLICK2SITE_DIR="+c.StateDir, "PROMPT2SITE_DIR="+c.StateDir)
+		cmd.Env = append(os.Environ(), "FISCHGLAS_DIR="+c.StateDir, "CLICK2SITE_DIR="+c.StateDir, "PROMPT2SITE_DIR="+c.StateDir)
 	}
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
@@ -284,20 +284,32 @@ func (c *Client) resolveBinary() string {
 	if c.EngineBinary != "" {
 		return c.EngineBinary
 	}
+	suffix := ""
+	if runtime.GOOS == "windows" {
+		suffix = ".exe"
+	}
 	if stable, err := c.StableEnginePath(); err == nil {
-		if _, err := os.Stat(stable); err == nil {
-			return stable
-		}
-		legacyName := "prompt2site"
-		if runtime.GOOS == "windows" {
-			legacyName += ".exe"
-		}
-		legacy := filepath.Join(filepath.Dir(stable), legacyName)
-		if _, err := os.Stat(legacy); err == nil {
-			return legacy
+		binDir := filepath.Dir(stable)
+		for _, base := range []string{"fischglas", "click2site", "prompt2site"} {
+			cand := filepath.Join(binDir, base+suffix)
+			if _, err := os.Stat(cand); err == nil {
+				return cand
+			}
 		}
 	}
-	return "click2site"
+	if exe, err := os.Executable(); err == nil {
+		exeDir := filepath.Dir(exe)
+		for _, base := range []string{"fischglas", "click2site", "prompt2site"} {
+			cand := filepath.Join(exeDir, base+suffix)
+			if _, err := os.Stat(cand); err == nil {
+				return cand
+			}
+		}
+	}
+	if p, err := exec.LookPath("fischglas" + suffix); err == nil {
+		return p
+	}
+	return "click2site" + suffix
 }
 
 // CallDaemon invoca un endpoint HTTP del demonio en 127.0.0.1 usando el token
@@ -320,6 +332,7 @@ func (c *Client) CallDaemon(ctx context.Context, method, path string, reqBody, r
 	if err != nil {
 		return 0, err
 	}
+	req.Header.Set("X-Fischglas-Token", info.Token)
 	req.Header.Set("X-Click2Site-Token", info.Token)
 	req.Header.Set("X-Prompt2site-Token", info.Token)
 	if reqBody != nil {
@@ -381,6 +394,7 @@ func (c *Client) ProxyDaemon(ctx context.Context, w http.ResponseWriter, r *http
 	if err != nil {
 		return err
 	}
+	req.Header.Set("X-Fischglas-Token", info.Token)
 	req.Header.Set("X-Click2Site-Token", info.Token)
 	req.Header.Set("X-Prompt2site-Token", info.Token)
 	for _, h := range []string{"Content-Type", "Range", "If-None-Match", "If-Modified-Since", "Accept"} {
@@ -412,15 +426,28 @@ func (c *Client) ProxyDaemon(ctx context.Context, w http.ResponseWriter, r *http
 }
 
 func (c *Client) loadDaemonInfo() (*DaemonInfo, error) {
-	dir := c.StateDir
-	if dir == "" {
-		var err error
-		dir, err = defaultStateDir()
-		if err != nil {
-			return nil, err
+	if c.StateDir != "" {
+		return readDaemonInfoFile(filepath.Join(c.StateDir, "daemon.json"))
+	}
+	dirs, err := candidateStateDirs()
+	if err != nil {
+		return nil, err
+	}
+	var firstErr error
+	for _, dir := range dirs {
+		info, rerr := readDaemonInfoFile(filepath.Join(dir, "daemon.json"))
+		if rerr == nil {
+			return info, nil
+		}
+		if firstErr == nil {
+			firstErr = rerr
 		}
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "daemon.json"))
+	return nil, firstErr
+}
+
+func readDaemonInfoFile(path string) (*DaemonInfo, error) {
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("bridge: el demonio no está activo (%w)", err)
 	}
@@ -431,23 +458,42 @@ func (c *Client) loadDaemonInfo() (*DaemonInfo, error) {
 	return &info, nil
 }
 
-func defaultStateDir() (string, error) {
+func candidateStateDirs() ([]string, error) {
+	if d := os.Getenv("FISCHGLAS_DIR"); d != "" {
+		return []string{d}, nil
+	}
 	if d := os.Getenv("CLICK2SITE_DIR"); d != "" {
-		return d, nil
+		return []string{d}, nil
 	}
 	if d := os.Getenv("PROMPT2SITE_DIR"); d != "" {
-		return d, nil
+		return []string{d}, nil
 	}
 	if runtime.GOOS == "windows" {
 		base, err := os.UserConfigDir()
 		if err != nil {
-			return "", err
+			return nil, err
 		}
-		return filepath.Join(base, "click2site"), nil
+		return []string{
+			filepath.Join(base, "fischglas"),
+			filepath.Join(base, "click2site"),
+			filepath.Join(base, "prompt2site"),
+		}, nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
+		return nil, err
+	}
+	return []string{
+		filepath.Join(home, ".fischglas"),
+		filepath.Join(home, ".click2site"),
+		filepath.Join(home, ".prompt2site"),
+	}, nil
+}
+
+func defaultStateDir() (string, error) {
+	dirs, err := candidateStateDirs()
+	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".click2site"), nil
+	return dirs[0], nil
 }

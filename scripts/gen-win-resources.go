@@ -69,13 +69,11 @@ func fatal(err error) {
 }
 
 func renderVariant(kind string, sizes []int) ([][]byte, []byte) {
-	// Si existe el kit oficial de íconos Suisō en assets/suiso/, usarlo directamente
-	// (pez de vidrio azul S para app, caja verde+flecha+cursor para setup, tacho rojo para uninstall).
+	// Usa el kit oficial de íconos Suisō en assets/suiso/:
+	// - app y setup: logo principal pez de vidrio azul S (suiso-app / suiso.ico)
+	// - uninstall: tacho rojo brillante (suiso-uninstaller / suiso-uninstall.ico)
 	var pngPattern, icoPath string
 	switch kind {
-	case "setup":
-		pngPattern = filepath.Join("assets", "suiso", "windows", "suiso-installer-%d.png")
-		icoPath = filepath.Join("assets", "suiso", "windows", "suiso-setup.ico")
 	case "uninstall":
 		pngPattern = filepath.Join("assets", "suiso", "windows", "suiso-uninstaller-%d.png")
 		icoPath = filepath.Join("assets", "suiso", "windows", "suiso-uninstall.ico")

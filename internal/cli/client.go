@@ -53,6 +53,7 @@ func (c *daemonClient) do(method, path string, req, resp any) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	hr.Header.Set("X-Fischglas-Token", c.token)
 	hr.Header.Set("X-Click2Site-Token", c.token)
 	hr.Header.Set("X-Prompt2site-Token", c.token)
 	if req != nil {

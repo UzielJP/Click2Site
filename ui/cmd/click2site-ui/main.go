@@ -75,7 +75,7 @@ func main() {
 	// que el motor pueda reemplazar limpiamente al demonio viejo.
 	if engineBin == "" {
 		if exe, err := os.Executable(); err == nil {
-			candidates := []string{"click2site", "prompt2site"}
+			candidates := []string{"fischglas", "click2site", "prompt2site"}
 			for _, base := range candidates {
 				name := base
 				if runtime.GOOS == "windows" {

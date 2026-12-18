@@ -79,3 +79,43 @@ func TestCallDaemonLoopbackWithToken(t *testing.T) {
 		t.Fatalf("CallDaemon = (%d, %v, %+v), esperaba 200 ok=true", code, err, out)
 	}
 }
+
+func TestDefaultStateDirPrefersFischglasAndSendsFischglasToken(t *testing.T) {
+	const tok = "fg-token-abc"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Fischglas-Token") != tok {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	}))
+	defer srv.Close()
+
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, _ := strconv.Atoi(u.Port())
+	fgDir := t.TempDir()
+	raw, _ := json.Marshal(DaemonInfo{PID: os.Getpid(), Port: port, Token: tok})
+	if err := os.WriteFile(filepath.Join(fgDir, "daemon.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FISCHGLAS_DIR", fgDir)
+	t.Setenv("CLICK2SITE_DIR", "")
+	t.Setenv("PROMPT2SITE_DIR", "")
+
+	c := &Client{HTTPClient: srv.Client()}
+	gotDir, err := c.StateDirPath()
+	if err != nil || gotDir != fgDir {
+		t.Fatalf("StateDirPath = (%q, %v), esperaba %q", gotDir, err, fgDir)
+	}
+	var out struct {
+		OK bool `json:"ok"`
+	}
+	code, err := c.CallDaemon(context.Background(), http.MethodGet, "/health", nil, &out)
+	if err != nil || code != http.StatusOK || !out.OK {
+		t.Fatalf("CallDaemon con FISCHGLAS_DIR/X-Fischglas-Token = (%d, %v, %+v)", code, err, out)
+	}
+}
