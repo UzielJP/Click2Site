@@ -1,23 +1,53 @@
-/* Capa de archivos desacoplada (FileAdapter).
- * En PC habla con el motor Go en 127.0.0.1 vía /api/explorer/* y /api/share/*.
- * En Android/iOS (mobile/) se reemplaza por CapacitorFileAdapter sin cambiar
- * ningún visor ni la lógica de navegación.
+/* Capa de archivos unificada (FileAdapter — PC y Android sobre motor Go).
+ * En PC habla con el proxy local de ui/app (/api/explorer/* y /api/share/* con X-UI-Token).
+ * En Android habla con el mismo motor Go local en 127.0.0.1:<puerto> configurado vía
+ * window.__FG_ENGINE__ ({ baseURL, token, apiPrefix, sharePrefix, tokenHeader, platform }).
+ * Así PC y Android comparten el mismo adaptador HTTP y los mismos 21 visores sin duplicar SAF.
  */
 (function (global) {
   'use strict';
 
+  function engineCfg() {
+    return global.__FG_ENGINE__ || null;
+  }
+
   function getUIToken() {
-    return global.__P2S_UI_TOKEN__ || '';
+    const cfg = engineCfg();
+    return (cfg && cfg.token) || global.__P2S_UI_TOKEN__ || '';
+  }
+
+  function resolvePath(path) {
+    const cfg = engineCfg();
+    if (!cfg || !cfg.baseURL) return path;
+    const base = String(cfg.baseURL).replace(/\/+$/, '');
+    if (path.startsWith('/api/explorer/')) {
+      return base + '/explorer/' + path.slice('/api/explorer/'.length);
+    }
+    if (path.startsWith('/api/share/')) {
+      return base + '/share/' + path.slice('/api/share/'.length);
+    }
+    if (path.startsWith('/explorer-file?')) {
+      return base + '/explorer/file?' + path.slice('/explorer-file?'.length);
+    }
+    if (path.startsWith('/explorer-cbz-page?')) {
+      return base + '/explorer/ebook/cbz/page?' + path.slice('/explorer-cbz-page?'.length);
+    }
+    if (path.startsWith('/qr-image?')) {
+      return base + '/qr?' + path.slice('/qr-image?'.length);
+    }
+    return base + path;
   }
 
   async function apiFetch(url, opts) {
+    const cfg = engineCfg();
+    const tokenHeader = (cfg && cfg.tokenHeader) || 'X-UI-Token';
     const o = Object.assign({ headers: {} }, opts || {});
-    o.headers = Object.assign({ 'X-UI-Token': getUIToken() }, o.headers || {});
+    o.headers = Object.assign({ [tokenHeader]: getUIToken() }, o.headers || {});
     if (o.body && typeof o.body === 'object' && !(o.body instanceof FormData) && !(o.body instanceof Blob)) {
       o.headers['Content-Type'] = 'application/json';
       o.body = JSON.stringify(o.body);
     }
-    const res = await fetch(url, o);
+    const res = await fetch(resolvePath(url), o);
     const ct = res.headers.get('content-type') || '';
     const payload = ct.includes('application/json') ? await res.json().catch(() => ({})) : await res.text();
     if (!res.ok) {
@@ -77,6 +107,15 @@
     },
 
     fileURL(root, relPath, download) {
+      const cfg = engineCfg();
+      if (cfg && cfg.baseURL) {
+        // En Android, WebViewClient inyecta el token en cabecera sin exponerlo en la URL.
+        return resolvePath('/explorer-file?' + qs({
+          root,
+          path: relPath,
+          download: download ? '1' : ''
+        }));
+      }
       return '/explorer-file?' + qs({
         root,
         path: relPath,
@@ -86,7 +125,9 @@
     },
 
     async readText(root, relPath) {
-      const res = await fetch(this.fileURL(root, relPath, false));
+      const cfg = engineCfg();
+      const headers = cfg && cfg.token ? { [cfg.tokenHeader || 'X-Click2Site-Token']: cfg.token } : undefined;
+      const res = await fetch(this.fileURL(root, relPath, false), headers ? { headers } : undefined);
       if (!res.ok) throw new Error('No se pudo leer el archivo (HTTP ' + res.status + ')');
       return res.text();
     },
@@ -293,6 +334,10 @@
     },
 
     cbzPageURL(root, relPath, pageIdx) {
+      const cfg = engineCfg();
+      if (cfg && cfg.baseURL) {
+        return resolvePath('/explorer-cbz-page?' + qs({ root, path: relPath, page: pageIdx }));
+      }
       return '/explorer-cbz-page?' + qs({ root, path: relPath, page: pageIdx, t: getUIToken() });
     },
 
@@ -309,6 +354,10 @@
     },
 
     qrURL(text, format) {
+      const cfg = engineCfg();
+      if (cfg && cfg.baseURL) {
+        return resolvePath('/qr-image?' + qs({ text, format: format || 'svg' }));
+      }
       return '/qr-image?' + qs({ text, format: format || 'svg', t: getUIToken() });
     },
 

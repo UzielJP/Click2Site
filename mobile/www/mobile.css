@@ -79,3 +79,21 @@ body {
   border-radius: 12px;
   text-align: center;
 }
+.m-banner {
+  padding: 10px 14px;
+  background: #e8f4ff;
+  color: #103760;
+  border-bottom: 1px solid #b5d3f0;
+  font-size: 13.5px;
+}
+.m-card {
+  margin: 12px;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid #c9dcef;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(15, 50, 90, 0.08);
+}
+.m-card h3 { margin: 0 0 8px; font-size: 16px; color: #0e3866; }
+.m-card p { margin: 0 0 10px; font-size: 14px; line-height: 1.45; color: #2b435c; }
+.m-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }

@@ -3,26 +3,51 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>Click2Site Móvil</title>
+  <title>Fischglas Móvil</title>
   <link rel="stylesheet" href="./mobile.css">
 </head>
 <body>
   <header class="m-header">
     <button id="m-back" class="m-btn" type="button" hidden>‹ Atrás</button>
-    <strong id="m-title">Explorador</strong>
-    <label class="m-btn primary">
-      Abrir carpeta
-      <input id="m-dir-input" type="file" webkitdirectory multiple hidden>
-    </label>
+    <strong id="m-title">Fischglas</strong>
+    <button id="m-guest-btn" class="m-btn" type="button">Sala (Invitado)</button>
   </header>
 
   <div class="m-searchbar">
     <input id="m-search" type="search" placeholder="Buscar archivo o extensión...">
-    <button id="m-perm-btn" class="m-btn" type="button">Permiso</button>
+    <button id="m-perm-btn" class="m-btn" type="button">Permisos</button>
   </div>
+
+  <!-- Banner de estado (modo reducido, archivo suelto o motor no conectado) -->
+  <div id="m-banner" class="m-banner" hidden></div>
+
+  <!-- Pantalla previa explicando el permiso de almacenamiento antes de pedirlo (Paso 7.3) -->
+  <section id="m-perm-explainer" class="m-card" hidden>
+    <h3>Acceso a carpetas del teléfono</h3>
+    <p>Fischglas necesita permiso de almacenamiento solo para listar, buscar y abrir tus carpetas locales en el explorador, sin subir nada ni usar internet.</p>
+    <p>Si preferís no conceder acceso global, podés usar el <strong>modo reducido</strong> (solo carpetas elegidas) o abrir archivos individuales con «Abrir con Fischglas».</p>
+    <div class="m-actions">
+      <button id="m-perm-grant" class="m-btn primary" type="button">Conceder acceso al explorador</button>
+      <button id="m-perm-reduced" class="m-btn" type="button">Usar modo reducido</button>
+    </div>
+  </section>
+
+  <!-- Panel explícito de Compartir en Android (solo Invitado, Paso 7.5) -->
+  <section id="m-guest-panel" class="m-card" hidden>
+    <h3>Unirse a una sala compartida (Invitado)</h3>
+    <p><strong>Las salas compartidas se crean desde PC.</strong> Desde el teléfono podés explorar tus archivos locales o unirte como invitado a una sala creada en una computadora.</p>
+    <div class="m-searchbar" style="padding:0;border:0">
+      <input id="m-guest-url" type="url" placeholder="Pegá el enlace https://... o http://127.0.0.1:... de la sala">
+      <button id="m-guest-open" class="m-btn primary" type="button">Entrar</button>
+    </div>
+    <button id="m-guest-close" class="m-btn" type="button" style="margin-top:8px">Volver al explorador</button>
+  </section>
 
   <main class="m-main">
     <section id="m-list-view"></section>
+    <div id="m-load-more-wrap" style="text-align:center;padding:8px" hidden>
+      <button id="m-load-more" class="m-btn" type="button">Cargar más archivos</button>
+    </div>
     <section id="m-viewer-view" hidden>
       <div id="m-viewer-head" class="m-viewer-head"></div>
       <div id="m-viewer-body"></div>
@@ -31,39 +56,77 @@
 
   <div id="m-toast" class="m-toast" hidden></div>
 
+  <!-- Mismos módulos compartidos que PC (sincronizados por sync-shared-web.js) -->
   <script src="./shared/explorer-core.js"></script>
   <script src="./shared/file-adapter-contract.js"></script>
-  <script src="./mobile-adapter.js"></script>
+  <script src="./shared/file-adapter.js"></script>
   <script src="./shared/viewers.js"></script>
   <script src="./shared/viewers-docs.js"></script>
   <script>
   (function () {
-    const STATE_KEY = 'fg_mobile_ui_state_v1';
+    const STATE_KEY = 'fg_mobile_ui_state_v2';
+    const PAGE_LIMIT = 200;
+    const $ = (id) => document.getElementById(id);
+    const core = window.FischglasCore;
+    const ad = window.FischglasAdapter;
+    const nativeBridge = window.FischglasNative || null;
+
     function loadSavedState() {
       try { return JSON.parse(sessionStorage.getItem(STATE_KEY) || '{}'); } catch { return {}; }
     }
     const saved = loadSavedState();
-    const state = { root: saved.root || '', dir: saved.dir || '', viewing: false, scrollTop: saved.scrollTop || 0, entries: [] };
+    const state = {
+      root: (window.__FG_ENGINE__ && window.__FG_ENGINE__.defaultRoot) || saved.root || '',
+      dir: saved.dir || '',
+      offset: 0,
+      total: 0,
+      hasMore: false,
+      viewing: false,
+      standalone: false,
+      reducedMode: !!saved.reducedMode,
+      entries: [],
+      activeHandle: null
+    };
+
     function persistState() {
       try {
         sessionStorage.setItem(STATE_KEY, JSON.stringify({
           root: state.root,
           dir: state.dir,
+          reducedMode: state.reducedMode,
           search: ($('m-search') && $('m-search').value) || '',
           scrollTop: window.scrollY || 0
         }));
       } catch {}
     }
-    const $ = (id) => document.getElementById(id);
-    const ad = window.FischglasAdapter;
-    const core = window.FischglasCore;
     if (saved.search && $('m-search')) $('m-search').value = saved.search;
 
     function toast(msg) {
       $('m-toast').textContent = msg;
       $('m-toast').hidden = false;
       clearTimeout(toast._t);
-      toast._t = setTimeout(() => { $('m-toast').hidden = true; }, 3200);
+      toast._t = setTimeout(() => { $('m-toast').hidden = true; }, 3400);
+    }
+
+    function showBanner(text) {
+      const b = $('m-banner');
+      if (!text) { b.hidden = true; b.textContent = ''; return; }
+      b.textContent = text;
+      b.hidden = false;
+    }
+
+    function updateMediaSession(title, artist) {
+      if ('mediaSession' in navigator) {
+        try {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: title || 'Audio local',
+            artist: artist || 'Fischglas'
+          });
+        } catch {}
+      }
+      if (nativeBridge && typeof nativeBridge.updateMediaState === 'function') {
+        try { nativeBridge.updateMediaState(String(title || ''), String(artist || ''), true); } catch {}
+      }
     }
 
     function renderVirtualizedRows(host, entries) {
@@ -71,7 +134,9 @@
       if (!entries.length) {
         const p = document.createElement('p');
         p.className = 'm-empty';
-        p.textContent = 'Tocá "Abrir carpeta" para explorar archivos de tu teléfono sin internet ni publicidad.';
+        p.textContent = state.root
+          ? 'Esta carpeta está vacía o no hubo coincidencias.'
+          : 'Motor local listo: concedé acceso a carpetas o elegí modo reducido en "Permisos".';
         host.appendChild(p);
         return;
       }
@@ -79,10 +144,25 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'm-row';
-        btn.textContent = (core ? core.iconFor(e) : (e.isDir ? '📁' : '📄')) + ' ' + e.name;
-        btn.onclick = () => e.isDir ? (state.dir = e.relPath, persistState(), renderList()) : openEntry(e);
+        if (e.category === 'image' && state.root) {
+          const img = document.createElement('img');
+          img.src = ad.fileURL(state.root, e.relPath, false);
+          img.loading = 'lazy';
+          img.decoding = 'async';
+          img.alt = '';
+          img.style.cssText = 'width:32px;height:32px;object-fit:cover;border-radius:6px;margin-right:10px;vertical-align:middle';
+          btn.appendChild(img);
+        } else {
+          const ico = document.createElement('span');
+          ico.textContent = (core ? core.iconFor(e) : (e.isDir ? '📁' : '📄')) + ' ';
+          btn.appendChild(ico);
+        }
+        btn.appendChild(document.createTextNode(e.name));
+        btn.onclick = () => e.isDir ? (state.dir = e.relPath, persistState(), renderList(false)) : openEntry(e, false);
         return btn;
       };
+
+      // Virtualización DOM para carpetas de 1.000+ archivos/fotos (≤ 30 nodos activos).
       if (entries.length > 120 && core && core.computeVisibleWindow) {
         const paint = () => {
           const win = core.computeVisibleWindow(entries.length, window.scrollY, 56, window.innerHeight || 640, 8);
@@ -99,72 +179,170 @@
       }
     }
 
-    async function renderList() {
+    async function renderList(append) {
+      if (state.activeHandle && typeof state.activeHandle.cerrar === 'function') {
+        try { state.activeHandle.cerrar(); } catch {}
+        state.activeHandle = null;
+      }
       state.viewing = false;
+      state.standalone = false;
       $('m-viewer-view').hidden = true;
+      $('m-guest-panel').hidden = true;
       $('m-list-view').hidden = false;
       $('m-back').hidden = !state.dir;
-      $('m-title').textContent = state.dir ? state.dir.split('/').pop() : (state.root || 'Explorador');
+      $('m-title').textContent = state.dir ? state.dir.split('/').pop() : 'Fischglas';
 
-      const q = ($('m-search').value || '').trim();
-      const res = q ? await ad.search(state.root, { query: q }) : await ad.list(state.root, { dir: state.dir });
-      state.entries = res.entries || [];
-      renderVirtualizedRows($('m-list-view'), state.entries);
-      persistState();
-    }
-    window.addEventListener('orientationchange', persistState);
-    window.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') persistState(); });
-
-    async function openEntry(e) {
-      state.viewing = true;
-      $('m-list-view').hidden = true;
-      $('m-viewer-view').hidden = false;
-      $('m-back').hidden = false;
-      $('m-title').textContent = e.name;
-      $('m-viewer-head').textContent = e.relPath + ' · ' + (e.size || 0) + ' B';
-      const body = $('m-viewer-body');
-      if (window.FischglasViewers) {
-        const mod = window.FischglasViewers.findForEntry(e);
-        await mod.abrir(body, Object.assign({}, e, { url: ad.fileURL(state.root, e.relPath) }), {
-          root: state.root,
-          adapter: ad,
-          puedeGuardar: !!e.editable,
-          notificar: toast
-        });
+      if (!window.__FG_ENGINE__ || !window.__FG_ENGINE__.baseURL) {
+        showBanner('Motor Go local no conectado (abrí la app Android o el servidor de escritorio en 127.0.0.1).');
+        $('m-load-more-wrap').hidden = true;
+        renderVirtualizedRows($('m-list-view'), []);
+        return;
+      }
+      if (!state.root) {
+        $('m-perm-explainer').hidden = false;
+        renderVirtualizedRows($('m-list-view'), []);
+        return;
+      }
+      if (state.reducedMode) {
+        showBanner('Modo reducido activo: solo se muestra la carpeta elegida.');
       } else {
-        body.textContent = 'Ejecutá "npm run sync:web" para copiar viewers.js compartido.';
+        showBanner('');
+      }
+
+      try {
+        const q = ($('m-search').value || '').trim();
+        const res = q
+          ? await ad.search(state.root, { query: q, limit: PAGE_LIMIT })
+          : await ad.list(state.root, { dir: state.dir, offset: append ? state.offset : 0, limit: PAGE_LIMIT });
+        if (append) state.entries = state.entries.concat(res.entries || []);
+        else state.entries = res.entries || [];
+        state.total = res.total || state.entries.length;
+        state.offset = state.entries.length;
+        state.hasMore = !!res.hasMore;
+        $('m-load-more-wrap').hidden = !state.hasMore;
+        renderVirtualizedRows($('m-list-view'), state.entries);
+        persistState();
+      } catch (err) {
+        toast('Error listando carpeta: ' + err.message);
       }
     }
 
+    async function openEntry(e, isStandalone) {
+      if (state.activeHandle && typeof state.activeHandle.cerrar === 'function') {
+        try { state.activeHandle.cerrar(); } catch {}
+        state.activeHandle = null;
+      }
+      state.viewing = true;
+      state.standalone = !!isStandalone;
+      $('m-list-view').hidden = true;
+      $('m-load-more-wrap').hidden = true;
+      $('m-guest-panel').hidden = true;
+      $('m-viewer-view').hidden = false;
+      $('m-back').hidden = false;
+      $('m-title').textContent = e.name;
+      $('m-viewer-head').textContent = (isStandalone ? 'Solo lectura (Abrir con) · ' : '') +
+        e.relPath + ' · ' + (core ? core.fmtSize(e.size || 0) : ((e.size || 0) + ' B'));
+
+      const body = $('m-viewer-body');
+      body.textContent = '';
+      const mod = window.FischglasViewers.findForEntry(e);
+      if (e.category === 'audio') updateMediaSession(e.name, 'Fischglas');
+      const rootToUse = e._standaloneRoot || state.root;
+      state.activeHandle = await mod.abrir(
+        body,
+        Object.assign({}, e, { url: ad.fileURL(rootToUse, e.relPath, false) }),
+        {
+          root: rootToUse,
+          adapter: ad,
+          puedeGuardar: !isStandalone && !!e.editable,
+          notificar: toast,
+          onRefresh: () => renderList(false),
+          onPlayAudio: (a) => updateMediaSession(a && a.name, 'Fischglas')
+        }
+      );
+    }
+
+    // Invocado por MainActivity.kt al recibir content:// vía ACTION_VIEW / ACTION_SEND (solo lectura en caché privada).
+    window.__FG_OPEN_STANDALONE__ = function (cacheDir, fileName, sizeBytes) {
+      const ext = fileName.includes('.') ? fileName.slice(fileName.lastIndexOf('.')).toLowerCase() : '';
+      const viewerId = core ? core.classifyViewerExtension(fileName) : 'unsupported';
+      showBanner('Archivo abierto con Fischglas en modo solo lectura (sin acceso al resto del teléfono).');
+      openEntry({
+        name: fileName,
+        relPath: fileName,
+        size: Number(sizeBytes || 0),
+        ext,
+        category: viewerId,
+        editable: false,
+        _standaloneRoot: cacheDir
+      }, true);
+    };
+
+    // Invocado por OnBackPressedCallback de Android antes de cerrar la app.
     function goBack() {
-      if (state.viewing) { renderList(); return true; }
+      if (!$('m-guest-panel').hidden) { $('m-guest-panel').hidden = true; $('m-list-view').hidden = false; return true; }
+      if (!$('m-perm-explainer').hidden) { $('m-perm-explainer').hidden = true; return true; }
+      if (state.viewing) { renderList(false); return true; }
       if (state.dir) {
         const parts = state.dir.split('/');
         parts.pop();
         state.dir = parts.join('/');
-        renderList();
+        renderList(false);
         return true;
       }
       return false;
     }
+    window.__FG_ON_BACK__ = goBack;
+
+    // Notificación de permiso concedido / modo reducido desde MainActivity.kt.
+    window.__FG_SET_ROOT__ = function (rootPath, isReduced) {
+      state.root = rootPath || '';
+      state.dir = '';
+      state.reducedMode = !!isReduced;
+      $('m-perm-explainer').hidden = true;
+      persistState();
+      renderList(false);
+    };
 
     $('m-back').onclick = goBack;
-    $('m-search').oninput = renderList;
-    $('m-dir-input').onchange = (ev) => {
-      const out = ad.ingestFileList(ev.target.files);
-      state.root = 'Archivos del teléfono';
-      state.dir = '';
-      toast(out.count + ' archivo(s) listos sin internet.');
-      renderList();
+    $('m-search').oninput = () => renderList(false);
+    $('m-load-more').onclick = () => renderList(true);
+    $('m-perm-btn').onclick = () => { $('m-perm-explainer').hidden = !$('m-perm-explainer').hidden; };
+    $('m-perm-grant').onclick = () => {
+      if (nativeBridge && typeof nativeBridge.requestAllFilesAccess === 'function') {
+        nativeBridge.requestAllFilesAccess();
+      } else {
+        toast('Abrí Configuración de Android › Acceso a todos los archivos para habilitar el explorador completo.');
+      }
     };
-    $('m-perm-btn').onclick = async () => {
-      const res = await ad.requestStorageAccess((msg) => Promise.resolve(confirm(msg)));
-      toast(res.granted ? 'Acceso a archivos listo.' : 'Permiso no concedido.');
+    $('m-perm-reduced').onclick = () => {
+      state.reducedMode = true;
+      $('m-perm-explainer').hidden = true;
+      if (nativeBridge && typeof nativeBridge.pickReducedFolder === 'function') {
+        nativeBridge.pickReducedFolder();
+      } else {
+        showBanner('Modo reducido activo: solo carpetas elegidas.');
+        renderList(false);
+      }
+    };
+    $('m-guest-btn').onclick = () => {
+      $('m-guest-panel').hidden = !$('m-guest-panel').hidden;
+      $('m-list-view').hidden = !$('m-guest-panel').hidden;
+    };
+    $('m-guest-close').onclick = () => { $('m-guest-panel').hidden = true; $('m-list-view').hidden = false; };
+    $('m-guest-open').onclick = () => {
+      const raw = ($('m-guest-url').value || '').trim();
+      if (!/^https?:\/\//i.test(raw)) {
+        toast('Ingresá un enlace válido que empiece con https:// o http://');
+        return;
+      }
+      window.location.href = raw;
     };
 
-    ad.bindHardwareBack(goBack);
-    ad.bindIncomingIntents((inc) => toast('Archivo recibido (' + inc.source + '): ' + inc.uri));
-    renderList();
+    window.addEventListener('orientationchange', persistState);
+    window.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') persistState(); });
+
+    renderList(false);
   })();
   </script>
 </body>
