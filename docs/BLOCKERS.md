@@ -14,13 +14,7 @@ seguir con lo demás).
 - **LA-6 (prueba con persona nueva):** Lista de verificación y tabla de fricciones agregadas en `docs/E2E-TESTING.md`; requiere una sesión real con una persona sin conocimiento previo.
 - **VP-10 (revisión por otra persona):** Las pruebas unitarias de inyección, el rastro `vps-audit.jsonl` y el trabajo CI con contenedor SSH en Linux están implementados; requiere revisión manual de código por una segunda persona antes del lanzamiento público.
 
-## Plan de Ejecución · Paso 6 y Paso 7 (Android NDK / SDK y dispositivo físico)
+## Plan de Ejecución · Pasos 6, 7 y 9 (Verificaciones físicas / descargas offline pendientes)
 
-- **Qué ocurrió:** En este equipo no están instalados Android SDK (`ANDROID_HOME`/`ANDROID_SDK_ROOT`), Android NDK (`ANDROID_NDK_HOME`, `aarch64-linux-android24-clang`), `gradle` ni `adb` (solo JDK 21). Al ejecutar `GOOS=android GOARCH=arm64 CGO_ENABLED=1 go build ./cmd/click2site` falló con `cgo: C compiler "gcc" not found`.
-- **Qué sí se verificó:** `GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build ./cmd/click2site` compiló sin errores de código (`11.206.950 B` ≈ 10,69 MiB con `-ldflags="-s -w"`), demostrando compatibilidad de código Go del motor.
-- **Cómo quedó registrado:** En la rama sin mergear `proto/android-engine` (`add8c06`) quedaron documentados el procedimiento exacto de instalación/compilación NDK (`docs/ANDROID.md` §4), la comparación Plan A/B/C, la plantilla de mediciones y el esqueleto mínimo Kotlin (`mobile/android-proto/`). El Paso 7 queda bloqueado hasta compilar y medir el prototipo en un teléfono Android físico y recibir confirmación del usuario.
-
-## Plan de Ejecución · Pasos 8 y 9 (Requieren aprobación explícita)
-
-- **Paso 8 (Release / renombre definitivo a Fischglas + tag):** retenido hasta aprobación explícita del usuario.
-- **Paso 9 (Dependencias JS/WASM de terceros: `pdf.js` → `SheetJS` → `Tesseract.js` → `ffmpeg.wasm`):** prohibidas sin aprobación individual y verificación de versión fija, hash, licencia en `NOTICE`, cero CDN e impacto en memoria Android.
+- **Android NDK / SDK y dispositivo físico (Pasos 6 y 7):** En este equipo local no están instalados Android SDK, Android NDK (`aarch64-linux-android24-clang`), `gradle` ni `adb`. El proyecto Android nativo completo (`mobile/android-app/`), la unificación `FileAdapter` y el job CI `android-debug-apk` (`ubuntu-latest`) quedaron implementados y validados por tests de contrato y manifest; la compilación real del APK debug y las mediciones/QA en teléfono Android 10–15 físico quedan pendientes de un entorno con NDK/SDK (ver `docs/ANDROID.md` y `docs/QA-manual.md` §7).
+- **Binarios upstream de terceros (Paso 9):** Respetando la restricción offline (no descargar de internet ni inventar hashes), el catálogo oficial PL-13 (`pdf.js` → `SheetJS` → `Tesseract.js` → `ffmpeg.wasm`), la verificación SHA-256, los endpoints locales cero-CDN (`/explorer/packs`), `NOTICE` y los tests de humo quedaron implementados y en verde; los artefactos `.mjs`/`.wasm` upstream y la medición real de RAM en Android se incorporan siguiendo `docs/THIRD-PARTY-PACKS.md` §3 cuando se autorice descarga de red.
