@@ -44,6 +44,14 @@ func TestFakeCloudflared(t *testing.T) {
 		}
 	case "exit-always":
 		os.Exit(1)
+	case "stuck-on-quic":
+		if protocol == "quic" {
+			fmt.Printf("Your quick Tunnel has been created! Visit it at: %s\n", os.Getenv("PROMPT2SITE_FAKE_BAD_URL"))
+			select {}
+		}
+	case "stuck-always":
+		fmt.Printf("Your quick Tunnel has been created! Visit it at: %s\n", os.Getenv("PROMPT2SITE_FAKE_BAD_URL"))
+		select {}
 	case "named":
 		select {} // el named no imprime URL (es fija)
 	case "ssh":
@@ -174,5 +182,56 @@ func TestQuickMissingBinary(t *testing.T) {
 	err := q.Run(ctx, 18083, nil)
 	if err == nil || !strings.Contains(err.Error(), "no se pudo lanzar") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// TestQuickStuckUnreachableAbortsAndRetriesHTTP2 verifica que si cloudflared
+// imprime una URL que queda colgada (ej. HTTP 530 / DNS roto) y no sale solo,
+// Quick corta el intento al vencer ReadyTimeout y reintenta con http2.
+func TestQuickStuckUnreachableAbortsAndRetriesHTTP2(t *testing.T) {
+	badSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(530)
+	}))
+	t.Cleanup(badSrv.Close)
+	t.Setenv("PROMPT2SITE_FAKE_BAD_URL", badSrv.URL)
+
+	q, goodSrv, events := newFakeQuick(t, "stuck-on-quic")
+	q.ReadyTimeout = 350 * time.Millisecond
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- q.Run(ctx, 18084, events) }()
+
+	ev := recv(t, events, EventReady)
+	if ev.URL != goodSrv.URL {
+		t.Fatalf("Ready URL = %q, esperaba %q", ev.URL, goodSrv.URL)
+	}
+	cancel()
+	<-done
+}
+
+// TestQuickBothStuckEmitsEventExit verifica que si tanto quic como http2
+// quedan sin responder, Quick aborta ambos y emite EventExit con error claro
+// para que el supervisor pueda rotar a SSH dentro de los 60 s.
+func TestQuickBothStuckEmitsEventExit(t *testing.T) {
+	badSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(530)
+	}))
+	t.Cleanup(badSrv.Close)
+	t.Setenv("PROMPT2SITE_FAKE_BAD_URL", badSrv.URL)
+
+	q, _, events := newFakeQuick(t, "stuck-always")
+	q.ReadyTimeout = 300 * time.Millisecond
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	err := q.Run(ctx, 18085, events)
+	if err == nil || !strings.Contains(err.Error(), "HTTP 530") {
+		t.Fatalf("err = %v, esperaba detalle HTTP 530", err)
+	}
+	ev := recv(t, events, EventExit)
+	if ev.Err == nil {
+		t.Fatalf("esperaba EventExit con error, obtuve %+v", ev)
 	}
 }

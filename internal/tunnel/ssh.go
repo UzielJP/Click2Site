@@ -14,10 +14,11 @@ import (
 
 // lhrURLRe captura la URL de localhost.run. Formato real de la salida de ssh:
 //
+//	246d4573828302.app.lhr.life tunneled with tls termination, https://246d4573828302.app.lhr.life
 //	https://xxxx-xxxx.lhr.life tunneled with tls termination
 //
 // (https://localhost.run/docs/)
-var lhrURLRe = regexp.MustCompile(`https://[a-z0-9-]+\.lhr\.life`)
+var lhrURLRe = regexp.MustCompile(`https://[a-z0-9-]+(?:\.[a-z0-9-]+)*\.lhr\.life`)
 
 // SSH expone el puerto vía localhost.run usando el cliente ssh del sistema.
 // Es solo respaldo: el dominio cambia tras unas horas (PLAN.md, sección 3).
@@ -43,11 +44,13 @@ func (s *SSH) Run(ctx context.Context, localPort int, events chan<- Event) error
 	}
 	args := append([]string{}, s.PrefixArgs...)
 	args = append(args,
+		"-T",
 		"-o", "BatchMode=yes",
 		"-o", "ConnectTimeout=15",
+		"-o", "ExitOnForwardFailure=yes",
 		"-o", "StrictHostKeyChecking=accept-new",
 		"-o", "ServerAliveInterval=30",
-		"-R", fmt.Sprintf("80:localhost:%d", localPort),
+		"-R", fmt.Sprintf("80:127.0.0.1:%d", localPort),
 		"nokey@localhost.run",
 	)
 	args = append(args, s.ExtraArgs...)

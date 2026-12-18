@@ -334,7 +334,16 @@ func (d *Daemon) startSiteWithConfig(cfg state.Site, serverCfg server.SiteConfig
 		StopTunnel:    st.stopTunnel,
 		OnURL: func(url string) {
 			d.mu.Lock()
-			d.st.Upsert(d.updateSite(st, url))
+			updated := d.updateSite(st, url)
+			if st.sup != nil {
+				if activeMode := st.sup.Mode(); activeMode != "" && updated.Mode != "named" && !updated.FixedURL {
+					updated.Mode = activeMode
+					st.mu.Lock()
+					st.cfg.Mode = activeMode
+					st.mu.Unlock()
+				}
+			}
+			d.st.Upsert(updated)
 			d.st.Save()
 			d.mu.Unlock()
 			d.logs.add(cfg.Name, "URL pública: "+url)
@@ -769,10 +778,21 @@ func (d *Daemon) writeDaemonInfo() error {
 		return err
 	}
 	tmp.Close()
-	if err := os.Remove(d.daemonFilePath()); err != nil && !os.IsNotExist(err) {
-		return err
+	var lastErr error
+	for i := 0; i < 8; i++ {
+		if err := os.Remove(d.daemonFilePath()); err != nil && !os.IsNotExist(err) {
+			lastErr = err
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
+		if err := os.Rename(tmpName, d.daemonFilePath()); err != nil {
+			lastErr = err
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
+		return nil
 	}
-	return os.Rename(tmpName, d.daemonFilePath())
+	return lastErr
 }
 
 func (d *Daemon) removeDaemonInfo() {

@@ -312,3 +312,131 @@ func TestURLUpdate(t *testing.T) {
 		t.Fatalf("PublicURL = %s", site.PublicURL())
 	}
 }
+
+// TestSupervisorInitialExplicitExitFallbacksImmediately verifica que si el modo
+// inicial (quick) agota sus reintentos internos y emite EventExit sin haber
+// respondido nunca, el supervisor no contamina PublicURL ni desperdicia 3×60 s:
+// rota de inmediato a ssh y publica la URL sana.
+func TestSupervisorInitialExplicitExitFallbacksImmediately(t *testing.T) {
+	fc := newFakeClock()
+	var mu sync.Mutex
+	var modes []string
+	var urls []string
+	var logs []string
+
+	cfg := testCfg()
+	cfg.FallbackAfter = 3
+	site := New("demo", 8080, []string{"quick", "ssh"}, cfg, &Site{
+		Clock:   Clock{Now: fc.Now, Sleep: fc.Sleep},
+		LocalOK: func(ctx context.Context, port int) bool { return true },
+		PublicOK: func(ctx context.Context, url string) bool {
+			return url == "https://ok.app.lhr.life"
+		},
+		RestartServer: func() error { return nil },
+		StartTunnel: func(ctx context.Context, mode string) (<-chan tunnel.Event, error) {
+			mu.Lock()
+			modes = append(modes, mode)
+			mu.Unlock()
+			ch := make(chan tunnel.Event, 4)
+			if mode == "quick" {
+				ch <- tunnel.Event{Type: tunnel.EventURLReady, URL: "https://broken.trycloudflare.com"}
+				ch <- tunnel.Event{Type: tunnel.EventExit}
+			} else {
+				ch <- tunnel.Event{Type: tunnel.EventURLReady, URL: "https://ok.app.lhr.life"}
+			}
+			return ch, nil
+		},
+		StopTunnel: func() {},
+		OnURL: func(url string) {
+			mu.Lock()
+			urls = append(urls, url)
+			mu.Unlock()
+		},
+		Log: func(format string, args ...any) {
+			mu.Lock()
+			logs = append(logs, format)
+			mu.Unlock()
+		},
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go site.Run(ctx)
+	defer cancel()
+
+	drainUntil(fc, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(urls) > 0
+	})
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(urls) != 1 || urls[0] != "https://ok.app.lhr.life" {
+		t.Fatalf("urls = %v, esperaba [https://ok.app.lhr.life]", urls)
+	}
+	if len(modes) != 2 || modes[0] != "quick" || modes[1] != "ssh" {
+		t.Fatalf("debió rotar directo quick -> ssh sin 3 reintentos fallidos: modes=%v", modes)
+	}
+	if site.Mode() != "ssh" {
+		t.Fatalf("Mode() = %q, esperaba ssh", site.Mode())
+	}
+}
+
+// TestSupervisorLongStartTunnelNoFalseClockJump verifica que el tiempo pasado
+// dentro de startTunnel (> ClockJump) no dispare un falso aviso de suspensión.
+func TestSupervisorLongStartTunnelNoFalseClockJump(t *testing.T) {
+	fc := newFakeClock()
+	var mu sync.Mutex
+	clockJumps := 0
+	starts := 0
+
+	cfg := testCfg()
+	cfg.ClockJump = 60 * time.Second
+	cfg.TunnelReadyWait = 65 * time.Second
+	cfg.CheckInterval = 20 * time.Second
+	cfg.BackoffBase = 5 * time.Second
+
+	site := New("demo", 8080, []string{"quick"}, cfg, &Site{
+		Clock:   Clock{Now: fc.Now, Sleep: fc.Sleep},
+		LocalOK: func(ctx context.Context, port int) bool { return true },
+		PublicOK: func(ctx context.Context, url string) bool {
+			return url == "https://ready.test"
+		},
+		RestartServer: func() error { return nil },
+		StartTunnel: func(ctx context.Context, mode string) (<-chan tunnel.Event, error) {
+			mu.Lock()
+			starts++
+			n := starts
+			mu.Unlock()
+			ch := make(chan tunnel.Event, 2)
+			if n == 2 {
+				ch <- tunnel.Event{Type: tunnel.EventURLReady, URL: "https://ready.test"}
+			}
+			return ch, nil
+		},
+		StopTunnel: func() {},
+		Log: func(format string, args ...any) {
+			if format == "suspensión/reanudación detectada (salto de reloj): reiniciando túnel" {
+				mu.Lock()
+				clockJumps++
+				mu.Unlock()
+			}
+		},
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go site.Run(ctx)
+	defer cancel()
+
+	drainUntil(fc, func() bool {
+		return site.PublicURL() == "https://ready.test" && site.Healthy()
+	})
+	// Avanzar un ciclo más de CheckInterval tras quedar sano.
+	fc.step()
+
+	mu.Lock()
+	defer mu.Unlock()
+	if clockJumps != 0 {
+		t.Fatalf("disparó %d falso(s) salto(s) de reloj tras un startTunnel largo", clockJumps)
+	}
+}

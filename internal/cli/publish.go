@@ -376,9 +376,14 @@ func (c *ctx) cmdPublish(args []string) int {
 		}
 		if _, err := client.do(http.MethodGet, "/logs?name="+name, nil, &logsResp); err == nil {
 			for i := len(logsResp.Events) - 1; i >= 0; i-- {
-				low := strings.ToLower(logsResp.Events[i].Msg)
+				msgLog := logsResp.Events[i].Msg
+				low := strings.ToLower(msgLog)
 				if strings.Contains(low, "status 429") || strings.Contains(low, "tunnelstore request failed") {
-					hint = " Cloudflare limitó temporalmente la creación de enlaces rápidos (429); esperá unos segundos y volvé a intentarlo o activá el respaldo SSH."
+					hint = " Cloudflare limitó temporalmente la creación de enlaces rápidos (429); esperá unos segundos y volvé a intentarlo o usá el respaldo SSH."
+					break
+				}
+				if strings.Contains(low, "nxdomain") || strings.Contains(low, "no propagó") || strings.Contains(low, "no such host") {
+					hint = " El DNS temporal de trycloudflare.com no propagó a tiempo (" + msgLog + ")."
 					break
 				}
 			}

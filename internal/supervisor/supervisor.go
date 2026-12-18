@@ -73,6 +73,7 @@ type Site struct {
 	mu             sync.Mutex
 	mode           string
 	publicURL      string
+	everReady      bool
 	healthy        bool
 	publicFails    int
 	tunnelFails    int
@@ -144,9 +145,14 @@ func (s *Site) check(ctx context.Context) {
 	if s.haveLastNow && (now.Before(s.lastNow) || now.Sub(s.lastNow) > s.cfg.ClockJump) {
 		s.log("suspensión/reanudación detectada (salto de reloj): reiniciando túnel")
 		s.startTunnel(ctx, false)
+		now = s.now()
 	}
-	s.lastNow = now
-	s.haveLastNow = true
+	// Actualizar lastNow al finalizar check() para que el tiempo invertido
+	// legítimamente en startTunnel/backoff nunca dispare un falso "salto de reloj".
+	defer func() {
+		s.lastNow = s.now()
+		s.haveLastNow = true
+	}()
 
 	local := s.LocalOK(ctx, s.Port)
 	public := false
@@ -244,17 +250,22 @@ func (s *Site) startTunnel(ctx context.Context, withBackoff bool) {
 	events, err := s.StartTunnel(ctx, mode)
 	if err != nil {
 		s.log("no se pudo arrancar el túnel %s: %v", mode, err)
-		s.tunnelFailed(ctx)
+		s.tunnelFailed(ctx, true)
 		return
 	}
 	deadline := s.now().Add(s.cfg.TunnelReadyWait)
+	var pendingURL string
+	var lastProbeCheck time.Time
 	for s.now().Before(deadline) {
 		select {
 		case <-ctx.Done():
 			return
 		case ev, ok := <-events:
 			if !ok {
-				s.tunnelFailed(ctx)
+				if s.StopTunnel != nil {
+					s.StopTunnel()
+				}
+				s.tunnelFailed(ctx, true)
 				return
 			}
 			if ev.PID > 0 && s.OnPID != nil {
@@ -262,48 +273,76 @@ func (s *Site) startTunnel(ctx context.Context, withBackoff bool) {
 			}
 			switch ev.Type {
 			case tunnel.EventURLReady, tunnel.EventReady:
-				s.setURL(ev.URL)
+				pendingURL = ev.URL
+				lastProbeCheck = s.now()
 				if s.PublicOK(ctx, ev.URL) {
-					s.mu.Lock()
-					s.healthy = s.LocalOK(ctx, s.Port)
-					s.tunnelFails = 0
-					s.backoffN = 0
-					s.mu.Unlock()
-					if s.OnURL != nil {
-						s.OnURL(ev.URL)
-					}
-					s.log("túnel %s listo: %s", mode, ev.URL)
+					s.markTunnelReady(mode, ev.URL)
 					return
 				}
 			case tunnel.EventExit:
-				s.tunnelFailed(ctx)
+				if s.StopTunnel != nil {
+					s.StopTunnel()
+				}
+				s.tunnelFailed(ctx, true)
 				return
 			}
+			continue
 		default:
+			if pendingURL != "" && s.now().Sub(lastProbeCheck) >= 2*time.Second {
+				lastProbeCheck = s.now()
+				if s.PublicOK(ctx, pendingURL) {
+					s.markTunnelReady(mode, pendingURL)
+					return
+				}
+			}
 		}
 		if !s.sleep(ctx, 500*time.Millisecond) {
 			return
 		}
 	}
+	if s.StopTunnel != nil {
+		s.StopTunnel()
+	}
 	s.log("el túnel %s no respondió en %s", mode, s.cfg.TunnelReadyWait)
-	s.tunnelFailed(ctx)
+	s.tunnelFailed(ctx, false)
+}
+
+func (s *Site) markTunnelReady(mode, url string) {
+	s.setURL(url)
+	s.mu.Lock()
+	s.everReady = true
+	s.healthy = s.LocalOK(context.Background(), s.Port)
+	s.publicFails = 0
+	s.tunnelFails = 0
+	s.backoffN = 0
+	s.mu.Unlock()
+	if s.OnURL != nil {
+		s.OnURL(url)
+	}
+	s.log("túnel %s listo: %s", mode, url)
 }
 
 // tunnelFailed cuenta fallos y rota al modo de respaldo cuando corresponde.
-func (s *Site) tunnelFailed(ctx context.Context) {
+// Si explicitExit es true durante el arranque inicial (el modo todavía nunca
+// estuvo sano y agotó sus reintentos internos, ej. quick quic+http2) y existe
+// un modo de respaldo configurado, rota de inmediato sin hacer esperar 3×60 s.
+func (s *Site) tunnelFailed(ctx context.Context, explicitExit bool) {
 	s.mu.Lock()
 	s.tunnelFails++
 	n := s.tunnelFails
 	after := s.cfg.FallbackAfter
+	everReady := s.everReady
 	s.mu.Unlock()
 	s.log("el túnel %s falló (%d/%d)", s.Mode(), n, after)
-	if n < after {
+
+	next := s.nextMode(s.Mode())
+	fastFallback := explicitExit && !everReady && next != ""
+	if !fastFallback && n < after {
 		s.mu.Lock()
 		s.backoffN++
 		s.mu.Unlock()
 		return
 	}
-	next := s.nextMode(s.Mode())
 	if next == "" {
 		s.mu.Lock()
 		s.backoffN++
@@ -316,7 +355,7 @@ func (s *Site) tunnelFailed(ctx context.Context) {
 	s.mu.Unlock()
 	s.log("cambiando al modo de respaldo: %s", next)
 	s.setMode(next)
-	s.startTunnel(ctx, true)
+	s.startTunnel(ctx, !fastFallback)
 }
 
 // backoffDelay: 5 s * 2^n, tope 5 min, con jitter de ±20 %.
