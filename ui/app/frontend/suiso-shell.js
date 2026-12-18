@@ -96,6 +96,219 @@
     if (state.currentScreen === 'activity') renderActivity();
   }
 
+  const TILE_PATHS = {
+    folder:  'M14 22h12l4 5h20v22H14z',
+    photo:   '<rect x="14" y="16" width="36" height="32" rx="4"/><path d="M14 42l10-10 8 8 6-6 12 12"/><circle cx="41" cy="26" r="2"/>',
+    music:   'M26 44V20l22-4v24M26 44a5 5 0 1 1-5-5M48 40a5 5 0 1 1-5-5',
+    doc:     'M20 14h16l10 10v26H20zM36 14v10h10M26 33h14M26 41h14',
+    book:    'M14 18h16c3 0 4 2 4 4v26c0-2-1-4-4-4H14zM50 18H34v30h16z',
+    cube:    'M32 12l18 10v20L32 52 14 42V22zM14 22l18 10 18-10M32 32v20',
+    globe:   '<circle cx="32" cy="32" r="18"/><path d="M14 32h36M32 14c-9 9-9 27 0 36M32 14c9 9 9 27 0 36"/>',
+    link:    'M26 38l12-12M23 30l-3 3a7 7 0 0 0 10 10l3-3M41 34l3-3a7 7 0 0 0-10-10l-3 3',
+    play:    'M24 18l22 14-22 14z',
+    clock:   '<circle cx="32" cy="32" r="18"/><path d="M32 22v11l8 5"/>',
+    down:    'M32 14v26M22 31l10 10 10-10M18 50h28',
+    monitor: '<rect x="14" y="16" width="36" height="26" rx="3"/><path d="M26 50h12M32 42v8"/>',
+    home:    'M14 30L32 14l18 16M20 28v20h24V28',
+    gear:    '<circle cx="32" cy="32" r="7"/><path d="M32 12v8M32 44v8M12 32h8M44 32h8M18 18l6 6M40 40l6 6M46 18l-6 6M24 40l-6 6"/>',
+    help:    'M24 26a8 8 0 1 1 11 7c-2 1-3 3-3 5M32 47v1',
+    pencil:  'M16 48l4-12 22-22 8 8-22 22zM38 18l8 8',
+    spark:   'M32 12l4 14 14 4-14 4-4 14-4-14-14-4 14-4z',
+    plus:    'M14 22h12l4 5h20v22H14zM32 33v10M27 38h10',
+    zip:     '<rect x="16" y="14" width="32" height="36" rx="4"/><path d="M32 14v36M28 22h8M28 30h8M28 38h8"/>',
+    trash:   'M18 22h28M24 22v-4h16v4M22 22l2 28h16l2-28M29 30v12M35 30v12',
+    diff:    'M18 22h12v20H18zM34 22h12v20H34z'
+  };
+
+  function ensureTileDefs() {
+    if ($('suiso-svg-defs')) return;
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.id = 'suiso-svg-defs';
+    svg.setAttribute('width', '0');
+    svg.setAttribute('height', '0');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.style.position = 'absolute';
+    svg.innerHTML = '<defs>' +
+      '<linearGradient id="sgB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fd0ff"/><stop offset=".49" stop-color="#3a8fe2"/><stop offset=".5" stop-color="#1d6fcf"/><stop offset="1" stop-color="#33a0ee"/></linearGradient>' +
+      '<linearGradient id="sgG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a6e896"/><stop offset=".49" stop-color="#48b43a"/><stop offset=".5" stop-color="#2a9a22"/><stop offset="1" stop-color="#59c84a"/></linearGradient>' +
+      '<linearGradient id="sgO" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffc484"/><stop offset=".49" stop-color="#f08a1c"/><stop offset=".5" stop-color="#dd6809"/><stop offset="1" stop-color="#f59a30"/></linearGradient>' +
+      '<linearGradient id="sgY" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe792"/><stop offset=".49" stop-color="#f3b224"/><stop offset=".5" stop-color="#dc960a"/><stop offset="1" stop-color="#f8c040"/></linearGradient>' +
+      '<linearGradient id="sgR" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9e92"/><stop offset=".49" stop-color="#e14630"/><stop offset=".5" stop-color="#c6311e"/><stop offset="1" stop-color="#ef5c46"/></linearGradient>' +
+      '<linearGradient id="sgP" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d7b8ff"/><stop offset=".49" stop-color="#9662e0"/><stop offset=".5" stop-color="#7a44c8"/><stop offset="1" stop-color="#a879ee"/></linearGradient>' +
+      '<linearGradient id="sgS" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e7eef4"/><stop offset=".49" stop-color="#9aa9b9"/><stop offset=".5" stop-color="#7c8b9c"/><stop offset="1" stop-color="#aab8c6"/></linearGradient>' +
+      '<linearGradient id="sgGL" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset="1" stop-color="#fff" stop-opacity=".08"/></linearGradient>' +
+    '</defs>';
+    document.body.prepend(svg);
+  }
+
+  function renderTileSVG(colorKey, glyphKey, size) {
+    const s = size || 24;
+    const p = TILE_PATHS[glyphKey] || TILE_PATHS.doc;
+    const body = p[0] === '<' ? p : '<path d="' + p + '"/>';
+    const c = ['B', 'G', 'O', 'Y', 'R', 'P', 'S'].includes(colorKey) ? colorKey : 'B';
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 64 64" aria-hidden="true" class="suiso-tile-svg">' +
+      '<rect x="2" y="2" width="60" height="60" rx="14" fill="url(#sg' + c + ')" stroke="rgba(0,25,60,.28)"/>' +
+      '<g fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round">' + body + '</g>' +
+      '<path d="M4 20C4 9 10 4 20 4h24c10 0 16 5 16 16-14 10-42 10-56 0z" fill="url(#sgGL)"/>' +
+    '</svg>';
+  }
+
+  function hydrateNavTiles() {
+    ensureTileDefs();
+    $$('[data-tile]').forEach((el) => {
+      const spec = (el.getAttribute('data-tile') || 'B:doc').split(':');
+      el.innerHTML = renderTileSVG(spec[0], spec[1], 24);
+    });
+  }
+
+  function promptDialog(title, message, defaultValue, placeholder) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (val) => { if (settled) return; settled = true; closeDialog(); resolve(val); };
+      openDialog(
+        title,
+        (message ? '<p style="margin:0 0 10px">' + esc(message) + '</p>' : '') +
+        '<input id="suiso-prompt-input" class="suiso-input" type="text" value="' + esc(defaultValue || '') + '" placeholder="' + esc(placeholder || '') + '" autocomplete="off">',
+        '<button class="btn" type="button" id="suiso-prompt-cancel">Cancelar</button>' +
+        '<button class="btn primary" type="button" id="suiso-prompt-ok">Aceptar</button>',
+        false
+      );
+      const inp = $('suiso-prompt-input');
+      const okBtn = $('suiso-prompt-ok');
+      const cancelBtn = $('suiso-prompt-cancel');
+      const closeBtn = $('suiso-dialog-close');
+      if (okBtn) okBtn.onclick = () => done(inp ? inp.value : '');
+      if (cancelBtn) cancelBtn.onclick = () => done(null);
+      if (closeBtn) closeBtn.onclick = () => done(null);
+      if (inp) {
+        inp.focus();
+        inp.select();
+        inp.onkeydown = (ev) => {
+          if (ev.key === 'Enter') { ev.preventDefault(); done(inp.value); }
+          else if (ev.key === 'Escape') { ev.preventDefault(); done(null); }
+        };
+      }
+    });
+  }
+
+  function confirmDialog(title, message, confirmLabel, danger) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (val) => { if (settled) return; settled = true; closeDialog(); resolve(val); };
+      openDialog(
+        title,
+        '<p style="margin:0">' + esc(message || '') + '</p>',
+        '<button class="btn" type="button" id="suiso-confirm-cancel">Cancelar</button>' +
+        '<button class="btn ' + (danger ? 'danger' : 'primary') + '" type="button" id="suiso-confirm-ok">' + esc(confirmLabel || 'Confirmar') + '</button>',
+        false
+      );
+      const okBtn = $('suiso-confirm-ok');
+      const cancelBtn = $('suiso-confirm-cancel');
+      const closeBtn = $('suiso-dialog-close');
+      if (okBtn) { okBtn.onclick = () => done(true); okBtn.focus(); }
+      if (cancelBtn) cancelBtn.onclick = () => done(false);
+      if (closeBtn) closeBtn.onclick = () => done(false);
+    });
+  }
+
+  function closePopoverMenu() {
+    const pop = $('suiso-pop');
+    const bd = $('suiso-pop-bd');
+    if (pop) pop.classList.add('hidden');
+    if (bd) bd.classList.add('hidden');
+    if ($('suiso-menu-btn')) $('suiso-menu-btn').setAttribute('aria-expanded', 'false');
+    if ($('suiso-tools-toggle')) $('suiso-tools-toggle').setAttribute('aria-expanded', 'false');
+  }
+
+  function openPopoverMenu(anchorEl) {
+    const pop = $('suiso-pop');
+    const bd = $('suiso-pop-bd');
+    if (!pop || !bd) return;
+    if (!pop.classList.contains('hidden')) { closePopoverMenu(); return; }
+
+    const ex = global.FischglasExplorer;
+    const exSt = ex && ex._ctx ? ex._ctx.st : { root: '', mode: 'files', viewMode: 'list', sortBy: 'name', selected: new Set() };
+    const inFolder = !!exSt.root && exSt.virtualMode === 'folder';
+    const hasSel = (exSt.selected && exSt.selected.size > 0) || !!exSt.focusedEntry || !!exSt.activeFile;
+    const twoSel = exSt.selected && exSt.selected.size === 2;
+
+    const item = (act, color, glyph, label, checked, disabled) =>
+      '<button type="button" role="menuitem" class="' + (glyph ? '' : 'pl') + '" data-pop="' + act + '" ' + (disabled ? 'disabled' : '') + '>' +
+        (glyph ? renderTileSVG(color, glyph, 26) : '') +
+        '<span>' + esc(label) + '</span>' +
+        (checked ? '<span class="ck2">✓</span>' : '') +
+      '</button>';
+
+    pop.innerHTML =
+      '<div class="lb">Acciones rápidas</div>' +
+      item('pick', 'Y', 'folder', 'Importar carpeta…') +
+      item('open-path', 'B', 'home', 'Abrir ruta manual…') +
+      item('publish', 'G', 'play', 'Publicar esta carpeta', false, !inFolder && !(exSt.focusedEntry && exSt.focusedEntry.isDir)) +
+      item('editor', 'O', 'pencil', 'Abrir Editor visual') +
+      '<hr><div class="lb">Operaciones de archivo</div>' +
+      item('new-folder', 'G', 'plus', 'Nueva carpeta', false, !inFolder) +
+      item('copy', 'B', 'doc', 'Copiar selección', false, !inFolder || !hasSel) +
+      item('move', 'O', 'folder', 'Mover selección', false, !inFolder || !hasSel) +
+      item('rename', 'P', 'pencil', 'Renombrar', false, !inFolder || !hasSel) +
+      item('zip', 'Y', 'zip', 'Crear archivo ZIP', false, !inFolder || !hasSel) +
+      item('diff', 'S', 'diff', 'Comparar 2 archivos marcados', false, !inFolder || !twoSel) +
+      item('trash', 'R', 'trash', 'Enviar a papelera', false, !inFolder || !hasSel) +
+      item('open-trash', 'S', 'trash', 'Ver papelera recuperable', false, !inFolder) +
+      '<hr><div class="lb">Modos del explorador</div>' +
+      item('mode-files', 'B', 'folder', 'Archivos', exSt.mode === 'files') +
+      item('mode-share', 'G', 'link', 'Salas y QR en vivo', exSt.mode === 'share') +
+      item('mode-music', 'O', 'music', 'Música', exSt.mode === 'music', !inFolder) +
+      item('mode-photos', 'Y', 'photo', 'Fotos y diapositivas', exSt.mode === 'photos', !inFolder) +
+      item('mode-reader', 'P', 'book', 'Lectura (PDF/EPUB/MD)', exSt.mode === 'reader', !inFolder) +
+      item('mode-video', 'R', 'play', 'Video', exSt.mode === 'video', !inFolder) +
+      item('mode-board', 'B', 'spark', 'Pizarra interactiva', exSt.mode === 'board') +
+      '<hr><div class="lb">Vista</div>' +
+      item('v-list', '', '', 'Lista', exSt.viewMode === 'list') +
+      item('v-grid', '', '', 'Iconos', exSt.viewMode === 'grid');
+
+    const isMobile = global.matchMedia && global.matchMedia('(max-width:680px)').matches;
+    bd.className = 'suiso-pbd' + (isMobile ? ' dim' : '');
+    pop.classList.remove('hidden');
+    bd.classList.remove('hidden');
+    if (anchorEl) anchorEl.setAttribute('aria-expanded', 'true');
+    if (!isMobile && anchorEl) {
+      const r = anchorEl.getBoundingClientRect();
+      pop.style.top = Math.min(r.bottom + 8, global.innerHeight - 360) + 'px';
+      pop.style.right = Math.max(12, global.innerWidth - r.right) + 'px';
+      pop.style.left = '';
+    } else {
+      pop.style.top = '';
+      pop.style.right = '';
+      pop.style.left = '';
+    }
+
+    pop.querySelectorAll('[data-pop]').forEach((b) => {
+      b.onclick = async () => {
+        const act = b.getAttribute('data-pop');
+        closePopoverMenu();
+        if (act === 'pick' && $('ex-btn-pick')) $('ex-btn-pick').click();
+        else if (act === 'open-path') {
+          const val = await promptDialog('Abrir carpeta por ruta', 'Pegá la ruta local de tu carpeta (ej. C:\\Users\\...\\Documentos):', exSt.root || '', 'C:\\ruta\\a\\tu\\carpeta');
+          if (val && val.trim() && ex && ex.openFolder) ex.openFolder(val.trim());
+        } else if (act === 'publish' && ex && ex.actions) ex.actions.publish();
+        else if (act === 'editor' && global.__SUISO_APP__) global.__SUISO_APP__.showScreen('editor');
+        else if (act === 'new-folder' && ex && ex.actions) ex.actions.newFolder();
+        else if (act === 'copy' && ex && ex.actions) ex.actions.copy();
+        else if (act === 'move' && ex && ex.actions) ex.actions.move();
+        else if (act === 'rename' && ex && ex.actions) ex.actions.rename();
+        else if (act === 'zip' && ex && ex.actions) ex.actions.zip();
+        else if (act === 'diff' && ex && ex.actions) ex.actions.diff();
+        else if (act === 'trash' && ex && ex.actions) ex.actions.trash();
+        else if (act === 'open-trash' && ex && ex.actions) ex.actions.openTrash();
+        else if (act.startsWith('mode-') && ex && ex.setMode) {
+          if (global.__SUISO_APP__) global.__SUISO_APP__.showScreen('explorer');
+          ex.setMode(act.slice(5));
+        } else if (act === 'v-list' && $('suiso-view-list')) $('suiso-view-list').click();
+        else if (act === 'v-grid' && $('suiso-view-grid')) $('suiso-view-grid').click();
+      };
+    });
+  }
+
   function openDialog(title, bodyHTML, footHTML, isFolderSheet) {
     const bd = $('suiso-dialog-backdrop');
     const dlg = $('suiso-dialog');
@@ -381,54 +594,11 @@
   }
 
   async function openVisualEditorFromNav() {
-    const app = global.__SUISO_APP__;
-    const currentRoot = global.FischglasExplorer && global.FischglasExplorer.getCurrentRoot ? global.FischglasExplorer.getCurrentRoot() : '';
-    if (global.C2SEditor && currentRoot) {
-      // Si la carpeta ya tiene sitio o queremos personalizarla, ofrecer elegir entre sitios existentes o la carpeta abierta
-      const sitesRes = app ? await app.api('GET', '/api/sites', undefined, 8000) : { ok: false };
-      const sites = (sitesRes.ok && sitesRes.data && sitesRes.data.sites) || [];
-      const matching = sites.find((s) => s.folder === currentRoot);
-      if (matching) {
-        await global.C2SEditor.open({ folder: matching.folder, siteName: matching.name, template: matching.template });
-        logActivity('Abriste el Editor visual para “' + matching.name + '”', 'Editor');
-        return;
-      }
+    if (global.__SUISO_APP__) global.__SUISO_APP__.showScreen('editor');
+    if (global.SuisoVisualEditor && typeof global.SuisoVisualEditor.render === 'function') {
+      global.SuisoVisualEditor.render();
     }
-    const sitesRes = app ? await app.api('GET', '/api/sites', undefined, 8000) : { ok: false };
-    const sites = (sitesRes.ok && sitesRes.data && sitesRes.data.sites) || [];
-    const siteBtns = sites.map((s, i) =>
-      '<button class="choice" type="button" data-ed-site="' + i + '"><b>✎ ' + esc(s.name || s.folder) + '</b><small>' + esc(s.template || 'sitio') + '</small></button>'
-    ).join('');
-    openDialog(
-      'Editor visual · Elegí qué página editar',
-      '<p style="margin:0 0 10px">Personalizá textos, colores, tipografía, portada, secciones y bloques propios sin tocar código (guarda en <code>site/custom.json</code>).</p>' +
-      (siteBtns ? '<div class="choice-grid">' + siteBtns + '</div>' : '<div class="info-note"><span>ℹ️</span><span>Todavía no tenés sitios preparados. Elegí una carpeta para preparar y abrir el Editor visual.</span></div>'),
-      '<button class="btn" type="button" data-suiso-close>Cancelar</button>' +
-      '<button class="btn primary" type="button" id="suiso-ed-pick-folder">＋ Elegir carpeta para personalizar</button>',
-      false
-    );
-    $('suiso-dialog-body').querySelectorAll('[data-ed-site]').forEach((b) => {
-      b.onclick = async () => {
-        const s = sites[Number(b.getAttribute('data-ed-site'))];
-        closeDialog();
-        if (s && global.C2SEditor) {
-          await global.C2SEditor.open({ folder: s.folder, siteName: s.name, template: s.template });
-          logActivity('Abriste el Editor visual para “' + s.name + '”', 'Editor');
-        }
-      };
-    });
-    const pickBtn = $('suiso-ed-pick-folder');
-    if (pickBtn) {
-      pickBtn.onclick = async () => {
-        closeDialog();
-        if (global.FischglasAdapter && global.FischglasAdapter.pickFolder) {
-          const r = await global.FischglasAdapter.pickFolder();
-          if (r && r.folder && app && app.publishFolder) {
-            app.publishFolder(r.folder);
-          }
-        }
-      };
-    }
+    logActivity('Abriste el Editor visual', 'Editor');
   }
 
   function onScreenChanged(name) {
@@ -442,6 +612,7 @@
       sites: 'Mis sitios',
       designs: '20 diseños',
       builder: 'Constructor modular',
+      editor: 'Editor visual',
       activity: 'Actividad',
       settings: 'Ajustes',
       help: 'Ayuda',
@@ -467,6 +638,7 @@
 
     if (name === 'designs') renderDesignsView();
     if (name === 'builder') renderBuilderView();
+    if (name === 'editor' && global.SuisoVisualEditor) global.SuisoVisualEditor.render();
     if (name === 'activity') renderActivity();
   }
 
@@ -579,8 +751,7 @@
             closeDialog();
             if (dest === 'tools') {
               if (global.__SUISO_APP__) global.__SUISO_APP__.showScreen('explorer');
-              const strip = $('suiso-tools-strip');
-              if (strip) strip.classList.remove('hidden');
+              openPopoverMenu($('suiso-menu-btn'));
             } else if (dest === 'editor') openVisualEditorFromNav();
             else if (dest === 'share') {
               if (global.__SUISO_APP__) global.__SUISO_APP__.showScreen('explorer');
@@ -593,15 +764,15 @@
       };
     });
 
-    // Botón Herramientas en la barra del explorador
-    const toolsToggle = $('suiso-tools-toggle');
-    const toolsStrip = $('suiso-tools-strip');
-    if (toolsToggle && toolsStrip) {
-      toolsToggle.onclick = () => {
-        const willShow = toolsStrip.classList.contains('hidden');
-        toolsStrip.classList.toggle('hidden', !willShow);
-        toolsToggle.setAttribute('aria-expanded', String(willShow));
-      };
+    // Menú contextual ☰ estilo referencia.html (botón superior + botón Acciones y modos)
+    if ($('suiso-menu-btn')) {
+      $('suiso-menu-btn').onclick = () => openPopoverMenu($('suiso-menu-btn'));
+    }
+    if ($('suiso-tools-toggle')) {
+      $('suiso-tools-toggle').onclick = () => openPopoverMenu($('suiso-tools-toggle'));
+    }
+    if ($('suiso-pop-bd')) {
+      $('suiso-pop-bd').onclick = closePopoverMenu;
     }
 
     // Switches de Ajustes
@@ -659,7 +830,7 @@
 
     // Atajos de teclado Suisō (Esc, Ctrl+F, Ctrl+K)
     document.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Escape') closeDialog();
+      if (ev.key === 'Escape') { closePopoverMenu(); closeDialog(); }
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'f' && state.currentScreen === 'explorer') {
         ev.preventDefault();
         if ($('ex-search-input')) $('ex-search-input').focus();
@@ -673,6 +844,7 @@
   }
 
   function init() {
+    hydrateNavTiles();
     loadSettings();
     wireEvents();
     onScreenChanged('explorer');
@@ -686,6 +858,11 @@
     openFolderActions,
     openDialog,
     closeDialog,
+    promptDialog,
+    confirmDialog,
+    openPopoverMenu,
+    closePopoverMenu,
+    renderTileSVG,
     onScreenChanged,
     syncSidebarLocation,
     syncSidebarPath,

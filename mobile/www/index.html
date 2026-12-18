@@ -12,7 +12,7 @@
     <!-- Franja 1: Marca Suisō + AERO 2007 -->
     <header class="m-titlebar">
       <div class="m-brand">
-        <span class="m-brand-mark" aria-hidden="true">S</span>
+        <img class="m-brand-logo" src="./icon-256.png" width="30" height="30" alt="">
         <span class="m-brand-name">Suisō</span>
         <span class="m-beta">AERO 2007</span>
       </div>
@@ -233,6 +233,47 @@
       $('m-sheet-backdrop').classList.remove('open');
     }
 
+    function promptSheet(title, label, defaultVal) {
+      return new Promise((resolve) => {
+        let done = false;
+        const finish = (v) => { if (done) return; done = true; closeSheet(); resolve(v); };
+        openSheet(title,
+          '<p style="margin:0 0 8px">' + esc(label) + '</p>' +
+          '<input id="m-prompt-in" class="m-input" type="text" value="' + esc(defaultVal || '') + '" autocomplete="off">' +
+          '<div class="m-card-actions" style="margin-top:10px">' +
+            '<button id="m-prompt-ok" class="m-btn primary" type="button">Aceptar</button>' +
+          '</div>'
+        );
+        const inp = $('m-prompt-in');
+        const ok = $('m-prompt-ok');
+        if (ok) ok.onclick = () => finish(inp ? inp.value : '');
+        $('m-sheet-close').onclick = () => finish(null);
+        $('m-sheet-cancel').onclick = () => finish(null);
+        if (inp) {
+          inp.focus();
+          inp.select();
+          inp.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); finish(inp.value); } };
+        }
+      });
+    }
+
+    function confirmSheet(title, msg, okLabel) {
+      return new Promise((resolve) => {
+        let done = false;
+        const finish = (v) => { if (done) return; done = true; closeSheet(); resolve(v); };
+        openSheet(title,
+          '<p style="margin:0 0 12px">' + esc(msg) + '</p>' +
+          '<div class="m-card-actions">' +
+            '<button id="m-confirm-ok" class="m-btn primary" type="button">' + esc(okLabel || 'Confirmar') + '</button>' +
+          '</div>'
+        );
+        const ok = $('m-confirm-ok');
+        if (ok) ok.onclick = () => finish(true);
+        $('m-sheet-close').onclick = () => finish(false);
+        $('m-sheet-cancel').onclick = () => finish(false);
+      });
+    }
+
     function folderTone(name) {
       const n = String(name || '').toLowerCase();
       if (n.includes('download') || n.includes('descarg')) return 'gold';
@@ -284,13 +325,13 @@
       body.querySelector('[data-mf-open]').onclick = () => { closeSheet(); state.dir = entry.relPath; persistState(); renderList(false); };
       body.querySelector('[data-mf-ren]').onclick = async () => {
         closeSheet();
-        const next = prompt('Nuevo nombre para "' + entry.name + '":', entry.name);
-        if (!next || next === entry.name) return;
-        try { await ad.rename(state.root, entry.relPath, next, false); toast('Renombrado a ' + next); renderList(false); } catch (err) { toast(err.message); }
+        const next = await promptSheet('Renombrar carpeta', 'Nuevo nombre para “' + entry.name + '”:', entry.name);
+        if (!next || !next.trim() || next.trim() === entry.name) return;
+        try { await ad.rename(state.root, entry.relPath, next.trim(), false); toast('Renombrado a ' + next.trim()); renderList(false); } catch (err) { toast(err.message); }
       };
       body.querySelector('[data-mf-trash]').onclick = async () => {
         closeSheet();
-        if (!confirm('¿Enviar "' + entry.name + '" a la papelera recuperable?')) return;
+        if (!await confirmSheet('Enviar a la papelera', '¿Enviar “' + entry.name + '” a la papelera recuperable?', 'Enviar a papelera')) return;
         try { await ad.trash(state.root, entry.relPath); toast('Enviado a la papelera'); renderList(false); } catch (err) { toast(err.message); }
       };
     }
@@ -581,7 +622,7 @@
     $('m-perm-btn').onclick = () => { $('m-perm-explainer').hidden = !$('m-perm-explainer').hidden; };
     $('m-mkdir-btn').onclick = async () => {
       if (!state.root) { toast('Concedé acceso a una carpeta primero.'); return; }
-      const name = prompt('Nombre de la nueva carpeta:');
+      const name = await promptSheet('Nueva carpeta', 'Nombre de la nueva carpeta:', 'Nueva carpeta');
       if (!name || !name.trim()) return;
       const rel = state.dir ? state.dir + '/' + name.trim() : name.trim();
       try { await ad.mkdir(state.root, rel); toast('Carpeta creada: ' + rel); renderList(false); } catch (err) { toast(err.message); }

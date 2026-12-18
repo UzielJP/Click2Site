@@ -60,6 +60,16 @@ func (s *WizardServer) LastActivity() time.Time {
 	return time.Unix(0, ns)
 }
 
+func (s *WizardServer) IsBusy() bool {
+	s.pickMu.Lock()
+	pick := s.pickActive
+	s.pickMu.Unlock()
+	s.mu.Lock()
+	inst := s.installing
+	s.mu.Unlock()
+	return pick || inst
+}
+
 // NewWizardServer crea un servidor local para el asistente visual de instalación/desinstalación.
 func NewWizardServer(mode, version string, payload []byte) (*WizardServer, error) {
 	if mode != "install" && mode != "uninstall" {
@@ -92,8 +102,7 @@ func (s *WizardServer) Listen() (string, error) {
 	s.ln = ln
 	s.srv = &http.Server{
 		Handler:           s.Handler(),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       30 * time.Second,
+		ReadHeaderTimeout: 10 * time.Second,
 	}
 	return "http://" + ln.Addr().String(), nil
 }

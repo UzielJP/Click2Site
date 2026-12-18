@@ -97,15 +97,18 @@ func main() {
 				_ = win.Wait()
 				for {
 					time.Sleep(2 * time.Second)
+					if srv.IsBusy() {
+						continue
+					}
 					last := srv.LastActivity()
 					if last.IsZero() {
-						if time.Since(win.StartedAt) > 12*time.Second {
+						if time.Since(win.StartedAt) > 30*time.Second {
 							stop()
 							return
 						}
 						continue
 					}
-					if time.Since(last) > 8*time.Second {
+					if time.Since(last) > 90*time.Second {
 						stop()
 						return
 					}

@@ -54,11 +54,38 @@
     return String(code || '').replace('MiB', ' MiB').replace('GiB', ' GiB');
   }
 
-  // Latido (heartbeat) para que el proceso de escritorio sepa que la ventana sigue abierta.
+  // Canal SSE persistente + latido de respaldo: mantiene vivo el servidor local
+  // incluso cuando Edge/Chrome minimiza o frena timers en segundo plano.
   function startHeartbeat() {
     const ping = () => fetch('/healthz?hb=1', { cache: 'no-store' }).catch(() => {});
     ping();
-    setInterval(ping, 3500);
+    setInterval(ping, 6000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) ping();
+    });
+    window.addEventListener('focus', ping);
+
+    if (typeof EventSource !== 'undefined' && token) {
+      let es = null;
+      const connectStream = () => {
+        try {
+          es = new EventSource('/window-stream?t=' + encodeURIComponent(token));
+          es.onerror = () => {
+            // EventSource reintenta automáticamente; reforzamos con un ping.
+            ping();
+          };
+        } catch (_) {}
+      };
+      connectStream();
+      window.addEventListener('pagehide', () => {
+        try { if (es) es.close(); } catch (_) {}
+        try {
+          if (navigator.sendBeacon) {
+            navigator.sendBeacon('/window-closed?t=' + encodeURIComponent(token));
+          }
+        } catch (_) {}
+      });
+    }
   }
 
   // Categorías y fichas de las 20 plantillas (con miniaturas SVG reales 176 × 112).
@@ -295,6 +322,7 @@
       help: 'view-help',
       designs: 'view-designs',
       builder: 'view-builder',
+      editor: 'view-visual-editor',
       activity: 'view-activity',
       settings: 'view-settings'
     };
@@ -481,13 +509,20 @@
   }
 
   async function loadBootstrap() {
-    const { ok, data } = await api('GET', '/api/bootstrap', undefined, 25000);
+    let { ok, data } = await api('GET', '/api/bootstrap', undefined, 25000);
     appVersion = (data && data.uiVersion) || '1.0.0';
-    if (ok && data.engine && data.engine.ok) {
-      syncDaemonUI(true, data.engine.version || appVersion);
+    if (!ok || !data || !data.engine || !data.engine.ok) {
+      // Un reintento automático para arranque en frío del demonio local.
+      const stRes = await api('POST', '/api/daemon/start', {}, 20000);
+      if (stRes.ok && stRes.data && stRes.data.running) {
+        syncDaemonUI(true, stRes.data.version || appVersion);
+        showAlert('');
+      } else {
+        syncDaemonUI(false, '');
+        showAlert(extractErrMsg(data && data.engine ? data.engine : data, 'No pudimos conectar con el motor local. Tocá la insignia arriba o en Ajustes para encenderlo.'));
+      }
     } else {
-      syncDaemonUI(false, '');
-      showAlert(extractErrMsg(data && data.engine ? data.engine : data, 'No pudimos conectar con el motor local.'));
+      syncDaemonUI(true, data.engine.version || appVersion);
     }
     const autoOn = Boolean(data && data.autostart);
     document.getElementById('autostart-toggle').checked = autoOn;
@@ -2120,7 +2155,7 @@
       const sites = (sRes.data && sRes.data.sites) || [];
       if (!sites.length) {
         await openModal({
-          title: 'Orden de respaldo (HE-5)',
+          title: 'Orden de respaldo',
           html: '<p class="muted-note">Todavía no publicaste ningún sitio. Cuando publiques uno, podrás elegir su orden de respaldo (incluyendo Netlify, Vercel y Cloudflare Workers).</p>',
           hideConfirm: true,
           cancelLabel: 'Cerrar'
@@ -2140,7 +2175,7 @@
         '<label class="aero-check"><input type="checkbox" class="fb-mode-chk" value="' + esc(m.id) + '"><span>' + esc(m.label) + '</span></label>'
       ).join('');
       await openModal({
-        title: 'Orden de respaldo con proveedores (HE-5)',
+        title: 'Orden de respaldo con proveedores',
         html:
           '<p class="muted-note">Elegí los modos permitidos para un sitio. Cambiar de proveedor cambia la URL pública y el contenido anterior sigue en el proveedor viejo hasta retirarlo manualmente.</p>' +
           '<label class="aero-field"><span>Sitio</span><select id="fb-site-sel">' + optsHtml + '</select></label>' +
@@ -2640,9 +2675,24 @@
     if (daemonBtn) daemonBtn.onclick = toggleDaemon;
     const engineBadge = document.getElementById('home-engine-badge');
     if (engineBadge) {
-      engineBadge.onclick = () => showScreen('settings');
+      const handleBadgeActivate = async () => {
+        if (!daemonRunning) {
+          engineBadge.textContent = '● Encendiendo motor…';
+          const res = await api('POST', '/api/daemon/start', {}, 20000);
+          if (res.ok && res.data && res.data.running) {
+            syncDaemonUI(true, res.data.version || appVersion);
+            showAlert('');
+            showToast('Motor local activo en 127.0.0.1');
+            loadSites();
+            return;
+          }
+          syncDaemonUI(false, '');
+        }
+        showScreen('settings');
+      };
+      engineBadge.onclick = handleBadgeActivate;
       engineBadge.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showScreen('settings'); }
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleBadgeActivate(); }
       });
     }
     document.getElementById('btn-sites-add').onclick = () => {

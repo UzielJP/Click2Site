@@ -51,6 +51,8 @@ type Server struct {
 	pickMu         sync.Mutex
 	pickActive     bool
 	lastAct        atomic.Int64
+	activeStreams  atomic.Int32
+	windowClosedAt atomic.Int64
 	pubMu          sync.Mutex
 	pubJobs        map[string]*publishJob
 	editorMu       sync.Mutex
@@ -86,6 +88,27 @@ func (s *Server) TouchActivity() {
 // LastActivity devuelve el instante de la última actividad recibida desde la ventana.
 func (s *Server) LastActivity() time.Time {
 	ns := s.lastAct.Load()
+	if ns == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, ns)
+}
+
+// ActiveWindows devuelve cuántas ventanas tienen abierto el canal keepalive SSE.
+func (s *Server) ActiveWindows() int {
+	return int(s.activeStreams.Load())
+}
+
+// IsBusy devuelve true si hay un diálogo nativo del SO abierto (por ejemplo PickFolder).
+func (s *Server) IsBusy() bool {
+	s.pickMu.Lock()
+	defer s.pickMu.Unlock()
+	return s.pickActive
+}
+
+// WindowClosedAt devuelve el instante del último aviso explícito de cierre de ventana.
+func (s *Server) WindowClosedAt() time.Time {
+	ns := s.windowClosedAt.Load()
 	if ns == 0 {
 		return time.Time{}
 	}
@@ -134,9 +157,8 @@ func (s *Server) Listen() (string, error) {
 	s.ln = ln
 	s.srv = &http.Server{
 		Handler:           s.Handler(),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 	return "http://" + ln.Addr().String(), nil
 }
@@ -170,6 +192,71 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
 
+	// Canal SSE de vida de ventana: mantiene la conexión TCP abierta incluso si
+	// Chromium minimiza o estrangula timers en segundo plano, evitando cierres en falso.
+	mux.HandleFunc("/window-stream", func(w http.ResponseWriter, r *http.Request) {
+		tok := r.Header.Get("X-UI-Token")
+		if tok == "" {
+			tok = r.URL.Query().Get("t")
+		}
+		if subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) != 1 {
+			http.Error(w, "no autorizado", http.StatusUnauthorized)
+			return
+		}
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			http.Error(w, "streaming no soportado", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Connection", "keep-alive")
+		w.WriteHeader(http.StatusOK)
+
+		s.windowClosedAt.Store(0)
+		s.activeStreams.Add(1)
+		s.TouchActivity()
+		defer func() {
+			s.activeStreams.Add(-1)
+			s.TouchActivity()
+		}()
+
+		_, _ = io.WriteString(w, ": connected\n\n")
+		flusher.Flush()
+
+		ticker := time.NewTicker(15 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-ticker.C:
+				s.TouchActivity()
+				if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
+					return
+				}
+				flusher.Flush()
+			}
+		}
+	})
+
+	mux.HandleFunc("/window-closed", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+			return
+		}
+		tok := r.Header.Get("X-UI-Token")
+		if tok == "" {
+			tok = r.URL.Query().Get("t")
+		}
+		if subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) != 1 {
+			http.Error(w, "no autorizado", http.StatusUnauthorized)
+			return
+		}
+		s.windowClosedAt.Store(time.Now().UnixNano())
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	})
+
 	mux.HandleFunc("/editor-preview/", s.handleEditorPreview)
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -187,6 +274,9 @@ func (s *Server) Handler() http.Handler {
 			_, _ = w.Write(rendered)
 			return
 		}
+		// Evitar caché vieja en el perfil persistente de Edge/Chrome tras actualizar la app.
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		staticFS.ServeHTTP(w, r)
 	})
 

@@ -47,7 +47,23 @@
       o.headers['Content-Type'] = 'application/json';
       o.body = JSON.stringify(o.body);
     }
-    const res = await fetch(resolvePath(url), o);
+    const target = resolvePath(url);
+    const canRetry = !o.method || o.method.toUpperCase() === 'GET' || o.method.toUpperCase() === 'HEAD';
+    let res;
+    try {
+      res = await fetch(target, o);
+    } catch (firstErr) {
+      if (canRetry) {
+        await new Promise((r) => setTimeout(r, 350));
+        try {
+          res = await fetch(target, o);
+        } catch (_retryErr) {
+          throw new Error('No pudimos conectar con el motor local en 127.0.0.1. Revisá que Suisō siga abierto.');
+        }
+      } else {
+        throw new Error('No pudimos conectar con el motor local en 127.0.0.1. Revisá que Suisō siga abierto.');
+      }
+    }
     const ct = res.headers.get('content-type') || '';
     const payload = ct.includes('application/json') ? await res.json().catch(() => ({})) : await res.text();
     if (!res.ok) {

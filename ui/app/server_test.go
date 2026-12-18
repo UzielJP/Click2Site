@@ -275,5 +275,65 @@ func TestDaemonStatusHumanBytesAndPublishProgress(t *testing.T) {
 		if recA.Code != http.StatusOK {
 			t.Fatalf("GET %s = %d", asset, recA.Code)
 		}
+		if cc := recA.Header().Get("Cache-Control"); !strings.Contains(cc, "no-store") {
+			t.Fatalf("GET %s sin Cache-Control: no-store (%q)", asset, cc)
+		}
+	}
+}
+
+func TestWindowStreamKeepaliveAndClosedSignal(t *testing.T) {
+	srv, err := NewServer(&bridge.Client{StateDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := srv.Handler()
+
+	// Sin token debe devolver 401 tanto en /window-stream como en /window-closed.
+	recNoTok := httptest.NewRecorder()
+	handler.ServeHTTP(recNoTok, httptest.NewRequest(http.MethodGet, "http://127.0.0.1/window-stream", nil))
+	if recNoTok.Code != http.StatusUnauthorized {
+		t.Fatalf("esperaba 401 en /window-stream sin token, obtuve %d", recNoTok.Code)
+	}
+	recCloseNoTok := httptest.NewRecorder()
+	handler.ServeHTTP(recCloseNoTok, httptest.NewRequest(http.MethodPost, "http://127.0.0.1/window-closed", nil))
+	if recCloseNoTok.Code != http.StatusUnauthorized {
+		t.Fatalf("esperaba 401 en /window-closed sin token, obtuve %d", recCloseNoTok.Code)
+	}
+
+	// Con token válido, /window-stream mantiene ActiveWindows()==1 hasta cancelar el contexto.
+	ctx, cancel := context.WithCancel(context.Background())
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/window-stream?t="+srv.Token(), nil).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		handler.ServeHTTP(rec, req)
+		close(done)
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for srv.ActiveWindows() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if srv.ActiveWindows() != 1 {
+		cancel()
+		<-done
+		t.Fatalf("esperaba ActiveWindows()==1 mientras SSE está abierto, obtuve %d", srv.ActiveWindows())
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("el stream SSE no cerró al cancelar el contexto")
+	}
+	if srv.ActiveWindows() != 0 {
+		t.Fatalf("esperaba ActiveWindows()==0 al cerrar SSE, obtuve %d", srv.ActiveWindows())
+	}
+
+	// /window-closed con token válido marca WindowClosedAt.
+	reqClose := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/window-closed?t="+srv.Token(), nil)
+	recClose := httptest.NewRecorder()
+	handler.ServeHTTP(recClose, reqClose)
+	if recClose.Code != http.StatusOK || srv.WindowClosedAt().IsZero() {
+		t.Fatalf("/window-closed falló: code=%d closedAt=%v", recClose.Code, srv.WindowClosedAt())
 	}
 }

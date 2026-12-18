@@ -23,8 +23,8 @@
     <!-- ============ FRANJA 1: MARCA Y VENTANA SUISŌ ============ -->
     <header class="titlebar">
       <div class="brand" id="brand-home-btn" role="button" tabindex="0" title="Ir a Esta PC">
-        <span class="brand-mark" aria-hidden="true">S</span>
-        <span class="brand-name">Suisō&nbsp;</span>
+        <img class="brand-logo" src="/icon-256.png" width="32" height="32" alt="">
+        <span class="brand-name">Suisō</span>
         <span class="beta">AERO 2007</span>
         <span class="title-caption" id="titleCaption">— Archivos · Esta PC</span>
       </div>
@@ -43,34 +43,34 @@
       <aside class="sidebar" aria-label="Navegación principal" id="sidebar">
         <div class="side-top">
           <div class="device-label">
-            <span class="device-orb" aria-hidden="true">⌂</span>
+            <img class="device-logo" src="/icon-256.png" width="28" height="28" alt="">
             <div><b>Mi espacio</b><span>Este dispositivo</span></div>
           </div>
         </div>
 
         <div class="side-heading">Favoritos</div>
-        <button class="nav-item" type="button" data-nav="recent"><span class="nav-icon orange">◷</span><span class="nav-label">Recientes</span></button>
-        <button class="nav-item" type="button" data-location="desktop"><span class="nav-icon blue">▣</span><span class="nav-label">Escritorio</span></button>
-        <button class="nav-item" type="button" data-location="downloads"><span class="nav-icon green">↓</span><span class="nav-label">Descargas</span></button>
-        <button class="nav-item" type="button" data-location="documents"><span class="nav-icon purple">▤</span><span class="nav-label">Documentos</span></button>
+        <button class="nav-item" type="button" data-nav="recent"><span class="nav-tile" data-tile="O:clock"></span><span class="nav-label">Recientes</span></button>
+        <button class="nav-item" type="button" data-location="desktop"><span class="nav-tile" data-tile="B:monitor"></span><span class="nav-label">Escritorio</span></button>
+        <button class="nav-item" type="button" data-location="downloads"><span class="nav-tile" data-tile="G:down"></span><span class="nav-label">Descargas</span></button>
+        <button class="nav-item" type="button" data-location="documents"><span class="nav-tile" data-tile="P:doc"></span><span class="nav-label">Documentos</span></button>
 
         <div class="side-heading">Este equipo</div>
-        <button class="nav-item active" type="button" data-location="root"><span class="nav-icon blue">⌂</span><span class="nav-label">Esta PC</span></button>
-        <button class="nav-item" type="button" data-location="music"><span class="nav-icon orange">♫</span><span class="nav-label">Música</span></button>
-        <button class="nav-item" type="button" data-location="pictures"><span class="nav-icon purple">▧</span><span class="nav-label">Imágenes</span></button>
-        <button class="nav-item" type="button" data-location="videos"><span class="nav-icon blue">▶</span><span class="nav-label">Videos</span></button>
+        <button class="nav-item active" type="button" data-location="root"><span class="nav-tile" data-tile="B:home"></span><span class="nav-label">Esta PC</span></button>
+        <button class="nav-item" type="button" data-location="music"><span class="nav-tile" data-tile="O:music"></span><span class="nav-label">Música</span></button>
+        <button class="nav-item" type="button" data-location="pictures"><span class="nav-tile" data-tile="Y:photo"></span><span class="nav-label">Imágenes</span></button>
+        <button class="nav-item" type="button" data-location="videos"><span class="nav-tile" data-tile="R:play"></span><span class="nav-label">Videos</span></button>
 
         <div class="side-heading">Suisō</div>
-        <button class="nav-item aero-tab" type="button" data-tab="sites" data-nav="sites"><span class="nav-icon green">●</span><span class="nav-label">Mis sitios</span><span class="nav-count hidden" id="sites-count-badge">0</span></button>
-        <button class="nav-item" type="button" data-nav="designs"><span class="nav-icon orange">✧</span><span class="nav-label">20 diseños</span></button>
-        <button class="nav-item" type="button" data-nav="builder"><span class="nav-icon purple">🧩</span><span class="nav-label">Constructor modular</span></button>
-        <button class="nav-item" type="button" data-nav="editor"><span class="nav-icon blue">✎</span><span class="nav-label">Editor visual</span></button>
-        <button class="nav-item" type="button" data-nav="share"><span class="nav-icon green">🔗</span><span class="nav-label">Salas y QR</span></button>
-        <button class="nav-item" type="button" data-nav="activity"><span class="nav-icon">◴</span><span class="nav-label">Actividad</span></button>
+        <button class="nav-item aero-tab" type="button" data-tab="sites" data-nav="sites"><span class="nav-tile" data-tile="G:globe"></span><span class="nav-label">Mis sitios</span><span class="nav-count hidden" id="sites-count-badge">0</span></button>
+        <button class="nav-item" type="button" data-nav="designs"><span class="nav-tile" data-tile="Y:spark"></span><span class="nav-label">20 diseños</span></button>
+        <button class="nav-item" type="button" data-nav="builder"><span class="nav-tile" data-tile="P:cube"></span><span class="nav-label">Constructor modular</span></button>
+        <button class="nav-item" type="button" data-nav="editor"><span class="nav-tile" data-tile="O:pencil"></span><span class="nav-label">Editor visual</span></button>
+        <button class="nav-item" type="button" data-nav="share"><span class="nav-tile" data-tile="B:link"></span><span class="nav-label">Salas y QR</span></button>
+        <button class="nav-item" type="button" data-nav="activity"><span class="nav-tile" data-tile="S:clock"></span><span class="nav-label">Actividad</span></button>
 
         <div class="side-heading">Preferencias</div>
-        <button class="nav-item" type="button" data-nav="settings"><span class="nav-icon">⚙</span><span class="nav-label">Ajustes</span></button>
-        <button class="nav-item aero-tab" type="button" data-tab="help" data-nav="help"><span class="nav-icon blue">?</span><span class="nav-label">Ayuda</span></button>
+        <button class="nav-item" type="button" data-nav="settings"><span class="nav-tile" data-tile="S:gear"></span><span class="nav-label">Ajustes</span></button>
+        <button class="nav-item aero-tab" type="button" data-tab="help" data-nav="help"><span class="nav-tile" data-tile="B:help"></span><span class="nav-label">Ayuda</span></button>
 
         <div class="side-tip">
           <b><span class="tip-check">✓</span>Todo bajo tu control</b>
@@ -80,7 +80,7 @@
 
       <!-- ============ COLUMNA PRINCIPAL ============ -->
       <main class="main" id="main-content">
-        <!-- FRANJA 2: HISTORIAL, UBICACIÓN Y BÚSQUEDA -->
+        <!-- FRANJA 2: HISTORIAL, UBICACIÓN, BÚSQUEDA Y MENÚ CONTEXTUAL ☰ -->
         <div class="main-toolbar" id="mainToolbar">
           <div class="history">
             <button class="circle-btn" id="suiso-back-btn" type="button" aria-label="Volver" title="Volver" disabled>‹</button>
@@ -90,18 +90,23 @@
           <div class="crumbs" id="ex-breadcrumbs" aria-label="Ubicación">
             <span class="crumb current">Esta PC</span>
           </div>
-          <label class="searchbox">
-            <span aria-hidden="true">⌕</span>
-            <input id="ex-search-input" type="search" placeholder="Buscar en Esta PC…" aria-label="Buscar archivos">
-          </label>
+          <div class="searchbox" id="suiso-searchbox" role="search">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><path d="M10 10l4 4"/></svg>
+            <input id="ex-search-input" type="search" placeholder="Buscar en Esta PC…" aria-label="Buscar archivos" autocomplete="off" spellcheck="false">
+            <button id="ex-search-clear" class="search-clear" type="button" aria-label="Borrar búsqueda" title="Borrar búsqueda">×</button>
+          </div>
+          <button class="circle-btn menu-btn" id="suiso-menu-btn" type="button" aria-label="Herramientas y opciones" aria-haspopup="menu" aria-expanded="false" title="Herramientas, archivos y modos">
+            <svg width="16" height="13" viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M2 2h14M2 7h14M2 12h14"/></svg>
+          </button>
         </div>
 
-        <!-- FRANJA 3: INSTRUMENTOS DE ARCHIVO -->
+        <!-- FRANJA 3: ACCIONES PRINCIPALES LIMPIAS -->
         <div class="toolbar-actions" id="fileActions">
           <button class="btn primary" id="ex-btn-pick" type="button">＋ Importar carpeta</button>
           <button class="btn" id="ex-btn-mkdir" type="button">＋ Nueva carpeta</button>
-          <button class="btn subtle" id="suiso-tools-toggle" type="button" aria-expanded="false" title="Operaciones de archivo, ZIP, papelera y modos multimedia">⚙ Herramientas</button>
+          <button class="btn success" id="ex-btn-publish" type="button" title="Preparar esta carpeta para publicar como página web">▶ Publicar carpeta</button>
           <span class="tool-spacer"></span>
+          <button class="btn subtle" id="suiso-tools-toggle" type="button" aria-haspopup="menu" aria-expanded="false" title="Operaciones de archivo, ZIP, papelera y modos">☰ Acciones y modos</button>
           <div class="view-switch" role="group" aria-label="Modo de vista">
             <button id="suiso-view-list" class="active" type="button" data-view="list" aria-pressed="true">☷ Lista</button>
             <button id="suiso-view-grid" type="button" data-view="grid" aria-pressed="false">▦ Iconos</button>
@@ -128,38 +133,7 @@
               <span class="page-meta" id="suiso-page-meta">🔒 Privado · 0 elementos</span>
             </div>
 
-            <!-- Barra desplegable de herramientas avanzadas (todos los comandos reales del motor Go) -->
-            <div id="suiso-tools-strip" class="suiso-tools-strip hidden">
-              <div class="suiso-tools-row">
-                <input id="ex-root-input" class="suiso-path-input" type="text" placeholder="Pegá una ruta de carpeta local y tocá Abrir…">
-                <button id="ex-btn-open" class="btn small primary" type="button">Abrir ruta</button>
-                <input id="ex-ext-input" class="suiso-ext-input" type="text" placeholder="Ext (.pdf, .png)">
-                <button id="ex-btn-search" class="btn small" type="button">Buscar</button>
-                <button id="ex-btn-clear-search" class="btn small" type="button">Limpiar</button>
-                <button id="ex-btn-publish" class="btn small success" type="button" title="Publicar carpeta actual con los 20 diseños">▶ Publicar carpeta</button>
-              </div>
-              <div class="suiso-tools-row" aria-label="Operaciones de archivo">
-                <button id="ex-btn-copy" class="btn small" type="button">Copiar</button>
-                <button id="ex-btn-move" class="btn small" type="button">Mover</button>
-                <button id="ex-btn-rename" class="btn small" type="button">Renombrar</button>
-                <button id="ex-btn-zip" class="btn small" type="button">Crear ZIP</button>
-                <button id="ex-btn-diff" class="btn small" type="button">Comparar 2</button>
-                <button id="ex-btn-trash" class="btn small" type="button">Papelera</button>
-                <button id="ex-btn-open-trash" class="btn small" type="button">Ver papelera</button>
-              </div>
-              <div class="suiso-tools-row" role="tablist" aria-label="Modos del explorador">
-                <button class="ex-mode-btn active" type="button" data-ex-mode="files">📁 Archivos</button>
-                <button class="ex-mode-btn" type="button" data-ex-mode="share">🔗 Compartir / QR</button>
-                <button class="ex-mode-btn" type="button" data-ex-mode="music">🎵 Música</button>
-                <button class="ex-mode-btn" type="button" data-ex-mode="photos">🖼️ Fotos</button>
-                <button class="ex-mode-btn" type="button" data-ex-mode="reader">📚 Lectura</button>
-                <button class="ex-mode-btn" type="button" data-ex-mode="video">🎬 Video</button>
-                <button class="ex-mode-btn" type="button" data-ex-mode="board">🎨 Pizarra</button>
-                <button class="ex-mode-btn" type="button" data-ex-mode="builder">🧩 Plantilla</button>
-              </div>
-            </div>
-
-            <!-- Panel de modos (Salas/QR, Música, Fotos, Lectura, Video, Pizarra) -->
+            <!-- Banner contextual de modo activo (Música / Fotos / Lectura / Video / Salas QR / Pizarra) -->
             <div id="ex-mode-panel" class="ex-mode-panel hidden"></div>
 
             <!-- Layout Explorador: Lista principal + Panel derecho de detalles -->
@@ -220,6 +194,9 @@
 
           <!-- ============ VISTA: CONSTRUCTOR MODULAR ============ -->
           <section id="view-builder" class="screen hidden" aria-label="Constructor modular"></section>
+
+          <!-- ============ VISTA: EDITOR VISUAL AUTÓNOMO + CONECTADO ============ -->
+          <section id="view-visual-editor" class="screen hidden" aria-label="Editor visual de página"></section>
 
           <!-- ============ VISTA: ACTIVIDAD ============ -->
           <section id="view-activity" class="screen hidden" aria-label="Actividad de la sesión"></section>
@@ -805,6 +782,10 @@
   <!-- Toast Suisō -->
   <div id="toast" class="aero-toast hidden" role="status" aria-live="polite"></div>
 
+  <!-- Menú contextual flotante estilo Frutiger Aero (escritorio: popover / móvil: hoja inferior) -->
+  <div id="suiso-pop-bd" class="suiso-pbd hidden" aria-hidden="true"></div>
+  <div id="suiso-pop" class="suiso-pop hidden" role="menu" aria-label="Acciones y modos"></div>
+
   <!-- Diálogo contextual Suisō (Opciones de carpeta / Hoja inferior móvil / Más opciones) -->
   <div class="dialog-backdrop" id="suiso-dialog-backdrop" role="presentation">
     <section class="dialog" id="suiso-dialog" role="dialog" aria-modal="true" aria-labelledby="suiso-dialog-title">
@@ -853,6 +834,7 @@
   <script src="/explorer.js"></script>
   <script src="/explorer-modes.js"></script>
   <script src="/editor.js"></script>
+  <script src="/suiso-editor.js"></script>
   <script src="/app.js"></script>
   <script src="/suiso-shell.js"></script>
 </body>

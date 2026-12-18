@@ -71,54 +71,68 @@ Get-Process -Name 'fischglas','click2site','prompt2site' -ErrorAction SilentlyCo
 	}
 }
 
-// CreateShortcuts crea los accesos directos en Escritorio y Menú Inicio con el ícono .ico real (IN-4).
+// CreateShortcuts crea los accesos directos en Escritorio y Menú Inicio con el logo oficial de Suisō (IN-4).
 func CreateShortcuts(targetDir string, opts Options) error {
 	uiExe := filepath.Join(targetDir, "click2site-ui.exe")
 	uninstExe := filepath.Join(targetDir, "click2site-uninstall.exe")
-	icoPath := filepath.Join(targetDir, "icon.ico")
+	icoPath := filepath.Join(targetDir, "suiso.ico")
+	if _, err := os.Stat(icoPath); err != nil {
+		icoPath = filepath.Join(targetDir, "icon.ico")
+	}
+	icoLoc := icoPath + ",0"
 	uninstIco := filepath.Join(targetDir, "uninstall-icon.ico")
 	if _, err := os.Stat(uninstIco); err != nil {
 		uninstIco = icoPath
 	}
+	uninstIcoLoc := uninstIco + ",0"
 
 	var b strings.Builder
 	b.WriteString("$ErrorActionPreference = 'Stop'\n")
 	b.WriteString("$wsh = New-Object -ComObject WScript.Shell\n")
 
 	if opts.StartMenu {
-		startDir := filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Click2Site")
+		legacyStartDir := filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Click2Site")
+		startDir := filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Suisō")
+		b.WriteString(fmt.Sprintf("Remove-Item -Recurse -Force -ErrorAction SilentlyContinue %s\n", psQuote(legacyStartDir)))
 		b.WriteString(fmt.Sprintf("New-Item -ItemType Directory -Force -Path %s | Out-Null\n", psQuote(startDir)))
 		b.WriteString(fmt.Sprintf(`$s1 = $wsh.CreateShortcut(%s)
 $s1.TargetPath = %s
 $s1.WorkingDirectory = %s
 $s1.IconLocation = %s
-$s1.Description = 'Convertí una carpeta de tu compu en una página web'
+$s1.Description = 'Suisō — Explorador local y publicación de carpetas'
 $s1.Save()
-`, psQuote(filepath.Join(startDir, "Click2Site.lnk")), psQuote(uiExe), psQuote(targetDir), psQuote(icoPath)))
+`, psQuote(filepath.Join(startDir, "Suisō.lnk")), psQuote(uiExe), psQuote(targetDir), psQuote(icoLoc)))
 
 		b.WriteString(fmt.Sprintf(`$s2 = $wsh.CreateShortcut(%s)
 $s2.TargetPath = %s
 $s2.WorkingDirectory = %s
 $s2.IconLocation = %s
-$s2.Description = 'Desinstalar Click2Site'
+$s2.Description = 'Desinstalar Suisō'
 $s2.Save()
-`, psQuote(filepath.Join(startDir, "Desinstalar Click2Site.lnk")), psQuote(uninstExe), psQuote(targetDir), psQuote(uninstIco)))
+`, psQuote(filepath.Join(startDir, "Desinstalar Suisō.lnk")), psQuote(uninstExe), psQuote(targetDir), psQuote(uninstIcoLoc)))
 	}
 
 	if opts.DesktopShortcut {
 		b.WriteString(fmt.Sprintf(`$desk = [Environment]::GetFolderPath('Desktop')
-$sd = $wsh.CreateShortcut((Join-Path $desk 'Click2Site.lnk'))
+Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $desk 'Click2Site.lnk')
+$sd = $wsh.CreateShortcut((Join-Path $desk 'Suisō.lnk'))
 $sd.TargetPath = %s
 $sd.WorkingDirectory = %s
 $sd.IconLocation = %s
-$sd.Description = 'Convertí una carpeta de tu compu en una página web'
+$sd.Description = 'Suisō — Explorador local y publicación de carpetas'
 $sd.Save()
-`, psQuote(uiExe), psQuote(targetDir), psQuote(icoPath)))
+`, psQuote(uiExe), psQuote(targetDir), psQuote(icoLoc)))
 	}
 
 	if !opts.StartMenu && !opts.DesktopShortcut {
 		return nil
 	}
+	// Refrescar la caché de íconos del Explorador de Windows para mostrar el logo de inmediato.
+	b.WriteString(`try {
+  Add-Type -Namespace SuisoShell -Name Native -MemberDefinition '[DllImport("shell32.dll")] public static extern void SHChangeNotify(int wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);' -ErrorAction SilentlyContinue
+  [SuisoShell.Native]::SHChangeNotify(0x08000000, 0x0000, [IntPtr]::Zero, [IntPtr]::Zero)
+} catch {}
+`)
 	return runHiddenPS(b.String())
 }
 
@@ -133,16 +147,19 @@ if ($cur -notlike "*$dir*") {
 	return runHiddenPS(script)
 }
 
-// RegisterUninstall registra Click2Site en "Aplicaciones instaladas" de Windows (HKCU, sin admin) (IN-4).
+// RegisterUninstall registra Suisō (Click2Site) en "Aplicaciones instaladas" de Windows (HKCU, sin admin) (IN-4).
 func RegisterUninstall(targetDir, version string, sizeKB int) error {
 	uninstExe := filepath.Join(targetDir, "click2site-uninstall.exe")
-	icoPath := filepath.Join(targetDir, "icon.ico")
+	icoPath := filepath.Join(targetDir, "suiso.ico")
+	if _, err := os.Stat(icoPath); err != nil {
+		icoPath = filepath.Join(targetDir, "icon.ico")
+	}
 	entries := [][]string{
-		{"add", uninstallRegKey, "/v", "DisplayName", "/t", "REG_SZ", "/d", "Click2Site", "/f"},
+		{"add", uninstallRegKey, "/v", "DisplayName", "/t", "REG_SZ", "/d", "Suisō (Click2Site)", "/f"},
 		{"add", uninstallRegKey, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", version, "/f"},
-		{"add", uninstallRegKey, "/v", "Publisher", "/t", "REG_SZ", "/d", "Click2Site", "/f"},
+		{"add", uninstallRegKey, "/v", "Publisher", "/t", "REG_SZ", "/d", "Suisō", "/f"},
 		{"add", uninstallRegKey, "/v", "InstallLocation", "/t", "REG_SZ", "/d", targetDir, "/f"},
-		{"add", uninstallRegKey, "/v", "DisplayIcon", "/t", "REG_SZ", "/d", icoPath, "/f"},
+		{"add", uninstallRegKey, "/v", "DisplayIcon", "/t", "REG_SZ", "/d", icoPath + ",0", "/f"},
 		{"add", uninstallRegKey, "/v", "UninstallString", "/t", "REG_SZ", "/d", `"` + uninstExe + `"`, "/f"},
 		{"add", uninstallRegKey, "/v", "EstimatedSize", "/t", "REG_DWORD", "/d", strconv.Itoa(sizeKB), "/f"},
 		{"add", uninstallRegKey, "/v", "NoModify", "/t", "REG_DWORD", "/d", "1", "/f"},
@@ -186,11 +203,12 @@ func RunUninstall(targetDir string, removeUserData bool, skipOS bool) error {
 	}
 	if !skipOS {
 		StopRunningInDir(targetDir)
-		// Quitar accesos directos
-		startDir := filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Click2Site")
-		_ = os.RemoveAll(startDir)
+		// Quitar accesos directos (Suisō y alias previo Click2Site)
+		_ = os.RemoveAll(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Suisō"))
+		_ = os.RemoveAll(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Click2Site"))
 		_ = os.Remove(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Click2Site.lnk"))
-		_ = runHiddenPS(`$desk = [Environment]::GetFolderPath('Desktop'); Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $desk 'Click2Site.lnk')`)
+		_ = os.Remove(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Suisō.lnk"))
+		_ = runHiddenPS(`$desk = [Environment]::GetFolderPath('Desktop'); Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $desk 'Suisō.lnk'), (Join-Path $desk 'Click2Site.lnk')`)
 		// Quitar clave de "Aplicaciones instaladas" y asociaciones HKCU de "Abrir con" (Paso 4B-B)
 		_ = UnregisterOpenWith(targetDir)
 		_ = runHidden("reg.exe", "delete", uninstallRegKey, "/f")

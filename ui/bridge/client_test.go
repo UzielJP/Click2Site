@@ -119,3 +119,39 @@ func TestDefaultStateDirPrefersFischglasAndSendsFischglasToken(t *testing.T) {
 		t.Fatalf("CallDaemon con FISCHGLAS_DIR/X-Fischglas-Token = (%d, %v, %+v)", code, err, out)
 	}
 }
+
+func TestProxyDaemonBuffersAndForwardsPostRequests(t *testing.T) {
+	const tok = "proxy-token-99"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Fischglas-Token") != tok {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.Method != http.MethodPost || r.URL.Path != "/explorer/mkdir" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	u, _ := url.Parse(srv.URL)
+	port, _ := strconv.Atoi(u.Port())
+	stateDir := t.TempDir()
+	raw, _ := json.Marshal(DaemonInfo{PID: os.Getpid(), Port: port, Token: tok})
+	if err := os.WriteFile(filepath.Join(stateDir, "daemon.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	c := &Client{StateDir: stateDir, HTTPClient: srv.Client()}
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/explorer/mkdir", strings.NewReader(`{"root":"/tmp","relPath":"demo"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	if err := c.ProxyDaemon(context.Background(), rec, req, "/explorer/mkdir"); err != nil {
+		t.Fatalf("ProxyDaemon falló: %v", err)
+	}
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok":true`) {
+		t.Fatalf("ProxyDaemon respuesta inesperada: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+}

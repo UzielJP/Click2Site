@@ -372,10 +372,11 @@ func (c *Client) CallDaemon(ctx context.Context, method, path string, reqBody, r
 // ProxyDaemon reenvía una petición HTTP (incluyendo streaming binario y Range)
 // hacia el demonio local en 127.0.0.1 sin exponer el token del demonio al
 // navegador y manteniendo el aislamiento BA-3 (ui/ sin importar internal/).
+// Si daemon.json falta, apunta a un puerto muerto o el demonio cambió de token,
+// arranca/actualiza el demonio bajo demanda y reintenta automáticamente una vez.
 func (c *Client) ProxyDaemon(ctx context.Context, w http.ResponseWriter, r *http.Request, daemonPath string) error {
 	info, err := c.loadDaemonInfo()
 	if err != nil {
-		// Intentar arrancar el demonio bajo demanda si aún no está corriendo.
 		ver := c.CheckAndEnsureDaemon(ctx)
 		if !ver.OK {
 			return fmt.Errorf("%s", ver.Error)
@@ -386,27 +387,58 @@ func (c *Client) ProxyDaemon(ctx context.Context, w http.ResponseWriter, r *http
 		}
 	}
 
-	target := fmt.Sprintf("http://127.0.0.1:%d%s", info.Port, daemonPath)
-	if r.URL.RawQuery != "" {
-		target += "?" + r.URL.RawQuery
-	}
-	req, err := http.NewRequestWithContext(ctx, r.Method, target, r.Body)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("X-Fischglas-Token", info.Token)
-	req.Header.Set("X-Click2Site-Token", info.Token)
-	req.Header.Set("X-Prompt2site-Token", info.Token)
-	for _, h := range []string{"Content-Type", "Range", "If-None-Match", "If-Modified-Since", "Accept"} {
-		if v := r.Header.Get(h); v != "" {
-			req.Header.Set(h, v)
+	var bufferedBody []byte
+	canRetryBody := r.Body == nil || r.Method == http.MethodGet || r.Method == http.MethodHead
+	if !canRetryBody && r.ContentLength >= 0 && r.ContentLength <= (4<<20) {
+		if raw, rerr := io.ReadAll(io.LimitReader(r.Body, 4<<20)); rerr == nil {
+			bufferedBody = raw
+			canRetryBody = true
 		}
 	}
-	hc := c.HTTPClient
-	if hc == nil {
-		hc = &http.Client{Timeout: 60 * time.Second}
+
+	doRequest := func(di *DaemonInfo) (*http.Response, error) {
+		target := fmt.Sprintf("http://127.0.0.1:%d%s", di.Port, daemonPath)
+		if r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		var bodyReader io.Reader
+		if bufferedBody != nil {
+			bodyReader = bytes.NewReader(bufferedBody)
+		} else if r.Body != nil && r.Method != http.MethodGet && r.Method != http.MethodHead {
+			bodyReader = r.Body
+		}
+		req, reqErr := http.NewRequestWithContext(ctx, r.Method, target, bodyReader)
+		if reqErr != nil {
+			return nil, reqErr
+		}
+		req.Header.Set("X-Fischglas-Token", di.Token)
+		req.Header.Set("X-Click2Site-Token", di.Token)
+		req.Header.Set("X-Prompt2site-Token", di.Token)
+		for _, h := range []string{"Content-Type", "Range", "If-None-Match", "If-Modified-Since", "Accept"} {
+			if v := r.Header.Get(h); v != "" {
+				req.Header.Set(h, v)
+			}
+		}
+		hc := c.HTTPClient
+		if hc == nil {
+			hc = &http.Client{Timeout: 60 * time.Second}
+		}
+		return hc.Do(req)
 	}
-	res, err := hc.Do(req)
+
+	res, err := doRequest(info)
+	needRecover := err != nil || (res != nil && res.StatusCode == http.StatusUnauthorized)
+	if needRecover && canRetryBody {
+		if res != nil {
+			_ = res.Body.Close()
+		}
+		ver := c.CheckAndEnsureDaemon(ctx)
+		if ver.OK {
+			if fresh, ferr := c.loadDaemonInfo(); ferr == nil {
+				res, err = doRequest(fresh)
+			}
+		}
+	}
 	if err != nil {
 		return err
 	}

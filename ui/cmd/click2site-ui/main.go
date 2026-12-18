@@ -142,20 +142,32 @@ func main() {
 		}); winErr == nil && win.Dedicated {
 			go func() {
 				_ = win.Wait()
-				// En Windows 11, Edge con Startup Boost puede cerrar el proceso lanzador
-				// aunque la ventana siga abierta. Esperamos y solo cerramos la app cuando
-				// pasan >8 s sin latidos (heartbeat) de la ventana abierta.
+				// En Windows 11, Edge con Startup Boost cierra el proceso lanzador aunque
+				// la ventana siga abierta. Nunca cerramos mientras haya al menos un canal
+				// SSE (/window-stream) abierto o un selector de carpetas activo; solo
+				// cerramos tras un período de gracia real sin ventanas conectadas.
 				for {
 					time.Sleep(2 * time.Second)
+					if srv.ActiveWindows() > 0 || srv.IsBusy() {
+						continue
+					}
 					last := srv.LastActivity()
 					if last.IsZero() {
-						if time.Since(win.StartedAt) > 12*time.Second {
+						if time.Since(win.StartedAt) > 25*time.Second {
 							stop()
 							return
 						}
 						continue
 					}
-					if time.Since(last) > 8*time.Second {
+					closedAt := srv.WindowClosedAt()
+					if !closedAt.IsZero() && !last.After(closedAt) {
+						if time.Since(closedAt) > 5*time.Second {
+							stop()
+							return
+						}
+						continue
+					}
+					if time.Since(last) > 45*time.Second {
 						stop()
 						return
 					}

@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 func main() {
@@ -40,7 +41,7 @@ func main() {
 	setupPayloadPath := filepath.Join(rootDir, "ui", "cmd", "click2site-setup", "payload.tar.gz")
 	emptyPlaceholder := makeEmptyTarGz()
 	defer func() {
-		_ = os.WriteFile(setupPayloadPath, emptyPlaceholder, 0o644)
+		_ = writeFileRetry(setupPayloadPath, emptyPlaceholder, 0o644)
 	}()
 
 	distDir := filepath.Join(rootDir, "dist")
@@ -83,7 +84,7 @@ func main() {
 	}))
 
 	// Restaurar placeholder liviano antes de cerrar.
-	must(os.WriteFile(setupPayloadPath, emptyPlaceholder, 0o644))
+	must(writeFileRetry(setupPayloadPath, emptyPlaceholder, 0o644))
 
 	fmt.Println("==> Generando dist/checksums.txt (SHA-256)...")
 	must(writeChecksums(distDir, []string{
@@ -140,6 +141,18 @@ func copyLegalDocs(rootDir, dstDir string) {
 			must(os.WriteFile(filepath.Join(dstDir, name), data, 0o644))
 		}
 	}
+}
+
+func writeFileRetry(dst string, data []byte, mode os.FileMode) error {
+	var err error
+	for i := 0; i < 12; i++ {
+		err = os.WriteFile(dst, data, mode)
+		if err == nil {
+			return nil
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	return err
 }
 
 func copyFile(src, dst string, mode os.FileMode) {
@@ -200,6 +213,7 @@ func buildWindows(rootDir, outDir, standaloneSetup, setupPayloadPath, version st
 	goBuild(filepath.Join(rootDir, "ui"), "windows", "amd64", uiOut, uiLD, "./cmd/click2site-ui")
 	goBuild(filepath.Join(rootDir, "ui"), "windows", "amd64", uninstOut, setupLD, "./cmd/click2site-uninstall")
 	copyFile(icoSrc, filepath.Join(outDir, "icon.ico"), 0o644)
+	copyFile(icoSrc, filepath.Join(outDir, "suiso.ico"), 0o644)
 	copyFile(uninstIcoSrc, filepath.Join(outDir, "uninstall-icon.ico"), 0o644)
 	copyLegalDocs(rootDir, outDir)
 
@@ -210,6 +224,7 @@ func buildWindows(rootDir, outDir, standaloneSetup, setupPayloadPath, version st
 		"click2site-ui.exe":        uiOut,
 		"click2site-uninstall.exe": uninstOut,
 		"icon.ico":                 icoSrc,
+		"suiso.ico":                icoSrc,
 		"uninstall-icon.ico":       uninstIcoSrc,
 		"icon-256.png":             pngSrc,
 	}, map[string]bool{
@@ -218,7 +233,7 @@ func buildWindows(rootDir, outDir, standaloneSetup, setupPayloadPath, version st
 		"click2site-ui.exe":        true,
 		"click2site-uninstall.exe": true,
 	})
-	must(os.WriteFile(setupPayloadPath, payload, 0o644))
+	must(writeFileRetry(setupPayloadPath, payload, 0o644))
 	goBuild(filepath.Join(rootDir, "ui"), "windows", "amd64", standaloneSetup, setupLD, "./cmd/click2site-setup")
 	copyFile(standaloneSetup, filepath.Join(outDir, "Instalar-Fischglas.exe"), 0o755)
 	must(os.WriteFile(filepath.Join(outDir, "LEEME.txt"), []byte(winReadme), 0o644))
@@ -255,7 +270,7 @@ func buildLinux(rootDir, outDir, standaloneSetup, setupPayloadPath, version stri
 		"click2site-ui":        true,
 		"click2site-uninstall": true,
 	})
-	must(os.WriteFile(setupPayloadPath, payload, 0o644))
+	must(writeFileRetry(setupPayloadPath, payload, 0o644))
 	goBuild(filepath.Join(rootDir, "ui"), "linux", "amd64", standaloneSetup, setupLD, "./cmd/click2site-setup")
 	copyFile(standaloneSetup, filepath.Join(outDir, "fischglas-setup"), 0o755)
 	must(os.WriteFile(filepath.Join(outDir, "LEEME.txt"), []byte(linuxReadme), 0o644))
@@ -310,7 +325,7 @@ func buildMacOS(rootDir, outDir, setupPayloadPath, version string) {
 		"click2site-ui":        true,
 		"click2site-uninstall": true,
 	})
-	must(os.WriteFile(setupPayloadPath, payload, 0o644))
+	must(writeFileRetry(setupPayloadPath, payload, 0o644))
 	goBuild(filepath.Join(rootDir, "ui"), "darwin", "arm64", filepath.Join(setupMacOS, "click2site-setup"), setupLD, "./cmd/click2site-setup")
 	must(os.WriteFile(filepath.Join(setupContents, "Info.plist"), []byte(fmt.Sprintf(macSetupInfoPlist, version, version)), 0o644))
 

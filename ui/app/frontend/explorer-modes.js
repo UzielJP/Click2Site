@@ -14,7 +14,30 @@
   function loadCurrentDir(a) { return C().loadCurrentDir(a); }
   function getSt() { return C().st; }
 
-  // ---- Compartir salas locales/túnel (H3 y H4, PEC-810) ----
+  async function askConfirm(title, msg, okLbl, danger) {
+    if (global.SuisoShell && typeof global.SuisoShell.confirmDialog === 'function') {
+      return global.SuisoShell.confirmDialog(title, msg, okLbl, danger);
+    }
+    return global.confirm(msg || title);
+  }
+
+  function modeHeader(titleText) {
+    const row = document.createElement('div');
+    row.className = 'ex-mode-head';
+    const h = document.createElement('h3');
+    h.textContent = titleText;
+    const back = document.createElement('button');
+    back.type = 'button';
+    back.className = 'btn small';
+    back.textContent = '✕ Cerrar modo';
+    back.onclick = () => {
+      if (global.FischglasExplorer && global.FischglasExplorer.setMode) global.FischglasExplorer.setMode('files');
+    };
+    row.append(h, back);
+    return row;
+  }
+
+  // ---- Compartir salas locales/túnel ----
   async function renderSharePanel() {
     const host = $('ex-mode-panel');
     if (!host) return;
@@ -23,11 +46,10 @@
     const wrap = document.createElement('div');
     wrap.className = 'ex-mode-card';
 
-    const title = document.createElement('h3');
-    title.textContent = 'Compartir carpeta en vivo (H3 / H4)';
+    const title = modeHeader('Compartir carpeta en vivo (Salas y QR)');
     const note = document.createElement('p');
     note.className = 'muted-note';
-    note.textContent = 'Cada sala abre su propio puerto de invitados en 127.0.0.1 con links separados para Ver y Editar, vencimiento, contraseña opcional, QR y sincronización por long polling (compatible con Quick Tunnels).';
+    note.textContent = 'Cada sala abre su propio puerto de invitados en 127.0.0.1 con links separados para Ver y Editar, vencimiento, contraseña opcional, QR y sincronización en vivo.';
 
     const form = document.createElement('div');
     form.className = 'ex-share-form';
@@ -53,7 +75,7 @@
         let allowSecrets = false;
         if ((scan.findings || []).length > 0) {
           const preview = scan.findings.slice(0, 3).map((f) => f.file + ' (' + f.pattern + ')').join('\n');
-          if (!confirm('Detectamos ' + scan.findings.length + ' posible(s) secreto(s) en la carpeta:\n' + preview + '\n\n¿Querés abrir la sala igual?')) {
+          if (!await askConfirm('Posibles secretos detectados', 'Detectamos ' + scan.findings.length + ' posible(s) secreto(s) en la carpeta: ' + preview + '. ¿Querés abrir la sala igual?', 'Abrir igual', true)) {
             return;
           }
           allowSecrets = true;
@@ -154,7 +176,7 @@
         const bTun = document.createElement('button');
         bTun.type = 'button'; bTun.className = 'pill-btn silver sm'; bTun.textContent = 'Exponer con túnel';
         bTun.onclick = async () => {
-          if (!confirm('¿Confirmás abrir un túnel temporal hacia internet para la sala ' + rm.id + ' (puerto 127.0.0.1:' + rm.guestPort + ')?')) return;
+          if (!await askConfirm('Exponer sala con túnel temporal', '¿Confirmás abrir un túnel temporal hacia internet para la sala ' + rm.id + ' (puerto 127.0.0.1:' + rm.guestPort + ')?', 'Abrir túnel', true)) return;
           try {
             const out = await adapter().shareTunnelStart(rm.id, 'quick', true);
             toast(out.publicUrl ? ('Túnel activo: ' + out.publicUrl) : ('Túnel iniciado' + (out.error ? ': ' + out.error : '')));
@@ -258,6 +280,7 @@
     host.textContent = '';
     const card = document.createElement('div');
     card.className = 'ex-mode-card';
+    const head = modeHeader('Modo Música (' + getSt().musicQueue.length + ' pistas)');
     const bar = document.createElement('div');
     bar.className = 'v-toolbar';
     const bPlayAll = document.createElement('button');
@@ -273,7 +296,7 @@
       await loadCurrentDir(false);
     };
     bar.append(bPlayAll, bM3U);
-    card.appendChild(bar);
+    card.append(head, bar);
     getSt().musicQueue.forEach((tr, i) => {
       const row = document.createElement('div');
       row.className = 'v-hist-row';
@@ -295,6 +318,7 @@
     host.textContent = '';
     const card = document.createElement('div');
     card.className = 'ex-mode-card';
+    const head = modeHeader('Modo Fotos (' + photos.length + ')');
     let sIdx = 0;
     const bar = document.createElement('div');
     bar.className = 'v-toolbar';
@@ -325,7 +349,7 @@
       img.onclick = () => openFile(ph);
       grid.appendChild(img);
     });
-    card.append(bar, grid);
+    card.append(head, bar, grid);
     host.appendChild(card);
   }
 
@@ -340,9 +364,7 @@
     host.textContent = '';
     const card = document.createElement('div');
     card.className = 'ex-mode-card';
-    const h = document.createElement('h3');
-    h.textContent = titleText + ' (' + list.length + ')';
-    card.appendChild(h);
+    card.appendChild(modeHeader(titleText + ' (' + list.length + ')'));
     list.forEach((e) => {
       const row = document.createElement('div');
       row.className = 'v-hist-row';
@@ -362,6 +384,7 @@
     host.textContent = '';
     const card = document.createElement('div');
     card.className = 'ex-mode-card';
+    const head = modeHeader('Pizarra interactiva');
     const bar = document.createElement('div');
     bar.className = 'v-toolbar';
     const colorInp = document.createElement('input');
@@ -421,7 +444,7 @@
       await loadCurrentDir(false);
     };
 
-    card.append(bar, canvas);
+    card.append(head, bar, canvas);
     host.appendChild(card);
   }
 
@@ -431,8 +454,7 @@
     host.textContent = '';
     const card = document.createElement('div');
     card.className = 'ex-mode-card';
-    const h = document.createElement('h3');
-    h.textContent = 'Constructor modular de plantillas (H10-04)';
+    const h = modeHeader('Constructor modular de plantillas');
     const note = document.createElement('p');
     note.className = 'muted-note';
     note.textContent = 'Combiná módulos para armar tu propia plantilla reutilizable (.fg-template.json) o exportar una página HTML sin CDN.';

@@ -400,9 +400,16 @@
         const bSplit = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Extraer páginas');
         const bMerge = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Unir con otro PDF');
 
+  async function askInput(title, msg, defVal) {
+    if (global.SuisoShell && typeof global.SuisoShell.promptDialog === 'function') {
+      return global.SuisoShell.promptDialog(title, msg, defVal || '');
+    }
+    return global.prompt(msg || title, defVal || '');
+  }
+
         bRot.onclick = async () => {
           try {
-            const raw = prompt('Páginas a rotar 90° (ej. 1,2 o vacío para todas):', '');
+            const raw = await askInput('Rotar PDF 90°', 'Páginas a rotar 90° (ej. 1,2 o vacío para todas):', '');
             if (raw === null) return;
             const pages = raw.trim() ? raw.split(',').map((s) => Number(s.trim())).filter((n) => n > 0) : [];
             const res = await ctx.adapter.pdfRotate(ctx.root, archivo.relPath, 90, pages, '');
@@ -412,7 +419,7 @@
         };
         bSplit.onclick = async () => {
           try {
-            const raw = prompt('¿Qué páginas querés extraer? (ej. 1,2):', '1');
+            const raw = await askInput('Extraer páginas de PDF', '¿Qué páginas querés extraer? (ej. 1,2):', '1');
             if (!raw) return;
             const pages = raw.split(',').map((s) => Number(s.trim())).filter((n) => n > 0);
             const res = await ctx.adapter.pdfSplit(ctx.root, archivo.relPath, pages, '');
@@ -422,7 +429,7 @@
         };
         bMerge.onclick = async () => {
           try {
-            const other = prompt('Ruta relativa del segundo PDF a unir detrás de ' + archivo.relPath + ':');
+            const other = await askInput('Unir con otro PDF', 'Ruta relativa del segundo PDF a unir detrás de ' + archivo.relPath + ':', '');
             if (!other || !other.trim()) return;
             const res = await ctx.adapter.pdfMerge(ctx.root, [archivo.relPath, other.trim()], '');
             ctx.notificar('PDF unido guardado en ' + res.entry.relPath + ' (originales intactos).');
@@ -517,7 +524,9 @@
 
       btnSub.onclick = async () => {
         const guess = archivo.relPath.replace(/\.[^/.]+$/, '.srt');
-        const pathSub = prompt('Ruta relativa del archivo .srt o .vtt:', guess);
+        const pathSub = (global.SuisoShell && global.SuisoShell.promptDialog)
+          ? await global.SuisoShell.promptDialog('Cargar subtítulos', 'Ruta relativa del archivo .srt o .vtt:', guess)
+          : prompt('Ruta relativa del archivo .srt o .vtt:', guess);
         if (!pathSub || !pathSub.trim()) return;
         try { await attachSubtitles(pathSub.trim()); } catch (e) { ctx.notificar('No se pudieron cargar subtítulos: ' + e.message); }
       };
@@ -587,7 +596,10 @@
         extraOut.textContent = 'SHA-256: ' + h.sha256 + '\nSHA-1:   ' + h.sha1 + '\nMD5:     ' + h.md5;
       };
       bSplit.onclick = async () => {
-        const mb = Number(prompt('Tamaño de cada parte en KB (mínimo 2 KB):', '1024') || '0');
+        const rawKb = (global.SuisoShell && global.SuisoShell.promptDialog)
+          ? await global.SuisoShell.promptDialog('Partir archivo en bloques', 'Tamaño de cada parte en KB (mínimo 2 KB):', '1024')
+          : prompt('Tamaño de cada parte en KB (mínimo 2 KB):', '1024');
+        const mb = Number(rawKb || '0');
         if (!mb || mb < 2) return;
         const res = await ctx.adapter.splitFile(ctx.root, archivo.relPath, mb * 1024, '');
         extraOut.classList.remove('hidden');

@@ -38,6 +38,7 @@ func CreateShortcuts(targetDir string, opts Options) error {
 
 	if rawIcon, err := os.ReadFile(filepath.Join(targetDir, "icon-256.png")); err == nil {
 		_ = os.WriteFile(filepath.Join(iconDir, "click2site.png"), rawIcon, 0o644)
+		_ = os.WriteFile(filepath.Join(iconDir, "suiso.png"), rawIcon, 0o644)
 	}
 
 	desktopEntry := RenderLinuxDesktopEntry(filepath.Join(targetDir, "click2site-ui"))
@@ -93,6 +94,7 @@ func RunUninstall(targetDir string, removeUserData bool, skipOS bool) error {
 			filepath.Join(home, ".local", "share", "applications", "click2site.desktop"),
 			filepath.Join(home, "Desktop", "click2site.desktop"),
 			filepath.Join(home, ".local", "share", "icons", "hicolor", "256x256", "apps", "click2site.png"),
+			filepath.Join(home, ".local", "share", "icons", "hicolor", "256x256", "apps", "suiso.png"),
 		} {
 			_ = os.Remove(p)
 		}

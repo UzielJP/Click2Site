@@ -742,7 +742,7 @@
       const totalFiles = locs.reduce((n, l) => n + (l.files || 0), 0);
       pane.innerHTML =
         '<div class="space-overview">' +
-          '<div class="space-mark">S</div>' +
+          '<img class="space-logo" src="/icon-256.png" width="68" height="68" alt="Suisō">' +
           '<h2>Tu espacio</h2>' +
           '<div class="detail-subtitle">Todo empieza por tus carpetas.</div>' +
           '<div class="space-metrics">' +
@@ -913,12 +913,26 @@
 
   // ---- Operaciones sobre archivos (H1-04, H1-05, H2-06, H7-07) ----
 
+  async function askPrompt(title, msg, defVal, ph) {
+    if (shell() && typeof shell().promptDialog === 'function') {
+      return shell().promptDialog(title, msg, defVal, ph);
+    }
+    return global.prompt(msg || title, defVal || '');
+  }
+
+  async function askConfirm(title, msg, okLbl, danger) {
+    if (shell() && typeof shell().confirmDialog === 'function') {
+      return shell().confirmDialog(title, msg, okLbl, danger);
+    }
+    return global.confirm(msg || title);
+  }
+
   async function actionNewFolder() {
     if (!st.root) {
       toast('Primero entrá a una carpeta (o importá una) para crear subcarpetas reales.');
       return;
     }
-    const name = prompt('Nombre de la nueva carpeta:');
+    const name = await askPrompt('Nueva carpeta', 'Escribí el nombre de la nueva subcarpeta:', 'Nueva carpeta', 'Nombre de carpeta');
     if (!name || !name.trim()) return;
     const rel = st.dir ? st.dir + '/' + name.trim() : name.trim();
     try {
@@ -942,16 +956,16 @@
     const src = singleTarget();
     if (!src) return;
     const curName = src.split('/').pop();
-    const next = prompt('Nuevo nombre para "' + curName + '":', curName);
-    if (!next || next === curName) return;
+    const next = await askPrompt('Renombrar', 'Nuevo nombre para “' + curName + '”:', curName);
+    if (!next || !next.trim() || next.trim() === curName) return;
     try {
-      await adapter().rename(st.root, src, next, false);
-      toast('Renombrado a ' + next);
-      logActivity('Renombraste “' + curName + '” → “' + next + '”', 'Archivos');
+      await adapter().rename(st.root, src, next.trim(), false);
+      toast('Renombrado a ' + next.trim());
+      logActivity('Renombraste “' + curName + '” → “' + next.trim() + '”', 'Archivos');
       await loadCurrentDir(false);
     } catch (err) {
-      if (err.status === 409 && confirm('Ya existe "' + next + '". ¿Querés reemplazarlo? (Se guarda respaldo previo en historial)')) {
-        await adapter().rename(st.root, src, next, true);
+      if (err.status === 409 && await askConfirm('Archivo existente', 'Ya existe “' + next.trim() + '”. ¿Querés reemplazarlo? (Se guarda respaldo previo en historial)', 'Reemplazar', true)) {
+        await adapter().rename(st.root, src, next.trim(), true);
         toast('Renombrado con respaldo.');
         await loadCurrentDir(false);
       } else {
@@ -965,17 +979,17 @@
     const src = singleTarget();
     if (!src) return;
     const label = isMove ? 'Mover' : 'Copiar';
-    const dst = prompt(label + ' "' + src + '" hacia la ruta relativa:', isMove ? src : src.replace(/(\.[^/.]+)?$/, '-copia$1'));
-    if (!dst || dst === src) return;
+    const dst = await askPrompt(label + ' archivo', label + ' “' + src + '” hacia la ruta relativa:', isMove ? src : src.replace(/(\.[^/.]+)?$/, '-copia$1'));
+    if (!dst || !dst.trim() || dst.trim() === src) return;
     const fn = isMove ? adapter().move.bind(adapter()) : adapter().copy.bind(adapter());
     try {
-      await fn(st.root, src, dst, false);
-      toast(label + ' completado: ' + dst);
-      logActivity(label + ': ' + dst, 'Archivos');
+      await fn(st.root, src, dst.trim(), false);
+      toast(label + ' completado: ' + dst.trim());
+      logActivity(label + ': ' + dst.trim(), 'Archivos');
       await loadCurrentDir(false);
     } catch (err) {
-      if (err.status === 409 && confirm('Ya existe "' + dst + '". ¿Sobrescribir guardando respaldo en historial?')) {
-        await fn(st.root, src, dst, true);
+      if (err.status === 409 && await askConfirm('Destino existente', 'Ya existe “' + dst.trim() + '”. ¿Sobrescribir guardando respaldo en historial?', 'Sobrescribir', true)) {
+        await fn(st.root, src, dst.trim(), true);
         toast(label + ' completado con respaldo.');
         await loadCurrentDir(false);
       } else {
@@ -990,7 +1004,7 @@
       ? Array.from(st.selected)
       : (st.focusedEntry && !st.focusedEntry._isLocation ? [st.focusedEntry.relPath] : (st.activeFile ? [st.activeFile.relPath] : []));
     if (!targets.length) { toast('Seleccioná al menos un elemento.'); return; }
-    if (!confirm('¿Enviar ' + targets.length + ' elemento(s) a la papelera recuperable?')) return;
+    if (!await askConfirm('Enviar a la papelera', '¿Enviar ' + targets.length + ' elemento(s) a la papelera recuperable?', 'Enviar a papelera', true)) return;
     for (const rel of targets) {
       try { await adapter().trash(st.root, rel); } catch (err) { toast(err.message); }
     }
@@ -1029,7 +1043,7 @@
         try {
           await adapter().restoreTrash(st.root, it.id, false);
         } catch (e) {
-          if (e.status === 409 && confirm('Ya existe un archivo en esa ruta. ¿Sobrescribir guardando respaldo?')) {
+          if (e.status === 409 && await askConfirm('Archivo existente', 'Ya existe un archivo en esa ruta. ¿Sobrescribir guardando respaldo?', 'Restaurar y reemplazar', true)) {
             await adapter().restoreTrash(st.root, it.id, true);
           } else { toast(e.message); return; }
         }
@@ -1038,9 +1052,9 @@
         await actionShowTrash();
       };
       const bDel = document.createElement('button');
-      bDel.type = 'button'; bDel.className = 'btn small'; bDel.textContent = 'Vaciar';
+      bDel.type = 'button'; bDel.className = 'btn small danger'; bDel.textContent = 'Vaciar';
       bDel.onclick = async () => {
-        if (!confirm('¿Eliminar definitivamente "' + it.name + '" de la papelera?')) return;
+        if (!await askConfirm('Eliminar definitivamente', '¿Eliminar definitivamente “' + it.name + '” de la papelera?', 'Eliminar', true)) return;
         await adapter().purgeTrash(st.root, it.id);
         await actionShowTrash();
       };
@@ -1055,10 +1069,10 @@
       ? Array.from(st.selected)
       : (st.focusedEntry && !st.focusedEntry._isLocation ? [st.focusedEntry.relPath] : (st.activeFile ? [st.activeFile.relPath] : []));
     if (!targets.length) { toast('Seleccioná archivos o carpetas para comprimir.'); return; }
-    const dest = prompt('Nombre del ZIP a crear (ruta relativa):', (st.dir ? st.dir + '/' : '') + 'archivos.zip');
-    if (!dest) return;
+    const dest = await askPrompt('Crear archivo ZIP', 'Nombre del archivo ZIP a crear (ruta relativa):', (st.dir ? st.dir + '/' : '') + 'archivos.zip');
+    if (!dest || !dest.trim()) return;
     try {
-      const e = await adapter().archiveCreate(st.root, targets, dest, false);
+      const e = await adapter().archiveCreate(st.root, targets, dest.trim(), false);
       toast('ZIP creado: ' + e.relPath + ' (' + fmtSize(e.size) + ')');
       logActivity('Creaste el comprimido “' + e.relPath + '”', 'Archivos');
       await loadCurrentDir(false);
@@ -1095,9 +1109,13 @@
   }
 
   function actionPublishOpenFolder() {
-    if (!st.root) { toast('Abrí una carpeta primero o tocá el ícono ••• de una carpeta.'); return; }
+    const targetPath = (st.focusedEntry && st.focusedEntry.isDir) ? fullPathOf(st.focusedEntry) : st.root;
+    if (!targetPath) {
+      if (typeof global.__FG_PUBLISH_FOLDER__ === 'function') global.__FG_PUBLISH_FOLDER__('');
+      return;
+    }
     if (typeof global.__FG_PUBLISH_FOLDER__ === 'function') {
-      global.__FG_PUBLISH_FOLDER__(st.root);
+      global.__FG_PUBLISH_FOLDER__(targetPath);
     }
   }
 
@@ -1167,23 +1185,31 @@
     if ($('ex-viewer-close')) $('ex-viewer-close').onclick = hideViewerDrawer;
 
     if ($('ex-btn-search')) $('ex-btn-search').onclick = runSearch;
+    const syncSearchClear = () => {
+      const box = $('suiso-searchbox');
+      const inp = $('ex-search-input');
+      if (box && inp) box.classList.toggle('has', !!inp.value);
+    };
     if ($('ex-search-input')) {
       $('ex-search-input').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') runSearch(); });
       $('ex-search-input').addEventListener('input', () => {
+        syncSearchClear();
         if (st.virtualMode === 'thispc') renderThisPC();
         else if (st.virtualMode === 'recent') renderRecent();
         else if (!$('ex-search-input').value.trim()) loadCurrentDir(false);
       });
     }
-    if ($('ex-btn-clear-search')) {
-      $('ex-btn-clear-search').onclick = () => {
-        if ($('ex-search-input')) $('ex-search-input').value = '';
-        if ($('ex-ext-input')) $('ex-ext-input').value = '';
-        if (st.virtualMode === 'thispc') renderThisPC();
-        else if (st.virtualMode === 'recent') renderRecent();
-        else loadCurrentDir(false);
-      };
-    }
+    const clearSearchAction = () => {
+      if ($('ex-search-input')) $('ex-search-input').value = '';
+      if ($('ex-ext-input')) $('ex-ext-input').value = '';
+      syncSearchClear();
+      if (st.virtualMode === 'thispc') renderThisPC();
+      else if (st.virtualMode === 'recent') renderRecent();
+      else loadCurrentDir(false);
+      if ($('ex-search-input')) $('ex-search-input').focus();
+    };
+    if ($('ex-search-clear')) $('ex-search-clear').onclick = clearSearchAction;
+    if ($('ex-btn-clear-search')) $('ex-btn-clear-search').onclick = clearSearchAction;
 
     if ($('suiso-view-list')) $('suiso-view-list').onclick = () => setViewMode('list');
     if ($('suiso-view-grid')) $('suiso-view-grid').onclick = () => setViewMode('grid');
@@ -1301,7 +1327,7 @@
         btn.className = 'btn small';
         btn.textContent = 'Habilitar edición…';
         btn.onclick = async () => {
-          if (!global.confirm('¿Habilitar edición para "' + sess.fileName + '"? La cárcel de rutas sigue limitada a esta carpeta.')) return;
+          if (!await askConfirm('Habilitar edición', '¿Habilitar edición para “' + sess.fileName + '”? La cárcel de rutas sigue limitada a esta carpeta.', 'Habilitar edición', false)) return;
           const r = await fetch('/api/standalone/confirm-edit', {
             method: 'POST',
             headers: { 'X-UI-Token': token, 'Content-Type': 'application/json' },
@@ -1347,6 +1373,17 @@
     renderCurrentMode,
     setMode: (m) => { st.mode = m; renderCurrentMode(); },
     getCurrentRoot: () => st.root,
+    actions: {
+      newFolder: actionNewFolder,
+      rename: actionRename,
+      copy: () => actionCopyOrMove(false),
+      move: () => actionCopyOrMove(true),
+      trash: actionTrashSelected,
+      openTrash: actionShowTrash,
+      zip: actionCreateZip,
+      diff: actionCompareTwoFiles,
+      publish: actionPublishOpenFolder
+    },
     _ctx: { st, $, adapter, toast, fmtSize, iconFor, openFile, loadCurrentDir }
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
