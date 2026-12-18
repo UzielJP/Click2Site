@@ -169,8 +169,10 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.http = &http.Server{
 		Handler:           d.api(),
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		// Sin ReadTimeout global fijo para no cortar subidas binarias de hasta 64 MiB
+		// en /explorer/save-binary sobre dispositivos lentos; cada handler acota el cuerpo
+		// con http.MaxBytesReader/io.LimitReader.
+		IdleTimeout: 60 * time.Second,
 	}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- d.http.Serve(ln) }()

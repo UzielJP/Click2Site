@@ -469,22 +469,31 @@ func (s *Store) uploadDirectory(ctx context.Context, profile ServerProfile, loca
 		}
 	}
 
-	// Fallback universal (incluye Windows sin rsync): stream tar por stdin de SSH.
-	tarData, err := packDirectoryTar(localDir)
-	if err != nil {
-		return "", fmt.Errorf("empaquetando tar local: %w", err)
-	}
+	// Fallback universal (incluye Windows sin rsync): stream tar por stdin de SSH
+	// vía io.Pipe para no cargar sitios enteros en RAM.
+	pr, pw := io.Pipe()
+	packErrCh := make(chan error, 1)
+	go func() {
+		err := streamDirectoryTar(localDir, pw)
+		_ = pw.CloseWithError(err)
+		packErrCh <- err
+	}()
 	extractCmd := fmt.Sprintf("tar -xf - -C %s", shellQuote(remoteDir))
-	if out, err := s.runSSH(ctx, profile, "upload-tar-ssh", extractCmd, bytes.NewReader(tarData)); err != nil {
-		return "", fmt.Errorf("subiendo release por tar/SSH: %v (%s)", err, strings.TrimSpace(string(out)))
+	out, sshErr := s.runSSH(ctx, profile, "upload-tar-ssh", extractCmd, pr)
+	_ = pr.Close()
+	packErr := <-packErrCh
+	if sshErr != nil {
+		return "", fmt.Errorf("subiendo release por tar/SSH: %v (%s)", sshErr, strings.TrimSpace(string(out)))
+	}
+	if packErr != nil && !errors.Is(packErr, io.ErrClosedPipe) {
+		return "", fmt.Errorf("empaquetando tar local: %w", packErr)
 	}
 	return "tar-ssh", nil
 }
 
-// packDirectoryTar empaqueta los archivos regulares de rootDir en un tar POSIX.
-func packDirectoryTar(rootDir string) ([]byte, error) {
-	var buf bytes.Buffer
-	tw := tar.NewWriter(&buf)
+// streamDirectoryTar escribe los archivos regulares de rootDir en w como tar POSIX en streaming.
+func streamDirectoryTar(rootDir string, w io.Writer) error {
+	tw := tar.NewWriter(w)
 	err := filepath.WalkDir(rootDir, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -525,9 +534,15 @@ func packDirectoryTar(rootDir string) ([]byte, error) {
 	})
 	if err != nil {
 		_ = tw.Close()
-		return nil, err
+		return err
 	}
-	if err := tw.Close(); err != nil {
+	return tw.Close()
+}
+
+// packDirectoryTar empaqueta los archivos regulares de rootDir en un tar POSIX.
+func packDirectoryTar(rootDir string) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := streamDirectoryTar(rootDir, &buf); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil

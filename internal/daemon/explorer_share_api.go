@@ -974,7 +974,9 @@ func (d *Daemon) handleShareScan(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "JSON inválido"})
 		return
 	}
-	rep, err := share.ScanBeforeShare(req.Root)
+	scanCtx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	rep, err := share.ScanBeforeShareContext(scanCtx, req.Root)
 	if err != nil {
 		writeExplorerStatus(w, err)
 		return

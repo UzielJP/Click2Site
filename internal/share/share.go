@@ -31,6 +31,8 @@ const (
 	defaultJoinMaxRetries = 8
 	defaultJoinWindow     = 5 * time.Minute
 	maxChunkSizeBytes     = 4 << 20 // 4 MiB por bloque
+	maxShareScanFiles     = 5000
+	defaultShareScanTime  = 15 * time.Second
 )
 
 // CreateOptions configura la apertura de una sala compartida (H3 y H4).
@@ -106,10 +108,12 @@ type CreateResult struct {
 
 // SecretScanReport resume el escaneo previo antes de compartir (H3-01).
 type SecretScanReport struct {
-	Root     string            `json:"root"`
-	Files    int               `json:"files"`
-	Bytes    int64             `json:"bytes"`
-	Findings []release.Finding `json:"findings"`
+	Root            string            `json:"root"`
+	Files           int               `json:"files"`
+	Bytes           int64             `json:"bytes"`
+	Findings        []release.Finding `json:"findings"`
+	Truncated       bool              `json:"truncated,omitempty"`
+	TruncatedReason string            `json:"truncatedReason,omitempty"`
 }
 
 type guestSession struct {
@@ -178,15 +182,30 @@ func NewManager() *Manager {
 	return &Manager{rooms: make(map[string]*Room)}
 }
 
+var errScanLimitReached = errors.New("límite de escaneo alcanzado")
+
 // ScanBeforeShare escanea la carpeta contra el escáner de secretos antes de
-// crear el link compartido (H3-01).
+// crear el link compartido (H3-01) con tope de tiempo y archivos para nunca
+// colgar la interfaz al abrir carpetas enormes.
 func ScanBeforeShare(rootDir string) (SecretScanReport, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), defaultShareScanTime)
+	defer cancel()
+	return ScanBeforeShareContext(ctx, rootDir)
+}
+
+// ScanBeforeShareContext ejecuta el escaneo previo respetando cancelación y topes.
+func ScanBeforeShareContext(ctx context.Context, rootDir string) (SecretScanReport, error) {
 	st, err := explorer.Open(explorer.Options{Root: rootDir})
 	if err != nil {
 		return SecretScanReport{}, err
 	}
 	rep := SecretScanReport{Root: st.Root(), Findings: []release.Finding{}}
 	err = filepath.WalkDir(st.Root(), func(p string, d os.DirEntry, werr error) error {
+		if ctx != nil && ctx.Err() != nil {
+			rep.Truncated = true
+			rep.TruncatedReason = "se alcanzó el tiempo máximo de escaneo (compartí una subcarpeta más chica para revisar todos los archivos)"
+			return errScanLimitReached
+		}
 		if werr != nil || d.Type()&os.ModeSymlink != 0 {
 			return nil
 		}
@@ -196,6 +215,11 @@ func ScanBeforeShare(rootDir string) (SecretScanReport, error) {
 				return filepath.SkipDir
 			}
 			return nil
+		}
+		if rep.Files >= maxShareScanFiles {
+			rep.Truncated = true
+			rep.TruncatedReason = fmt.Sprintf("la carpeta supera %d archivos; se revisaron los primeros %d (recomendado compartir una subcarpeta)", maxShareScanFiles, maxShareScanFiles)
+			return errScanLimitReached
 		}
 		info, ierr := d.Info()
 		if ierr != nil {
@@ -222,6 +246,9 @@ func ScanBeforeShare(rootDir string) (SecretScanReport, error) {
 		}
 		return nil
 	})
+	if errors.Is(err, errScanLimitReached) {
+		err = nil
+	}
 	return rep, err
 }
 

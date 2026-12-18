@@ -318,9 +318,17 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("/api/capabilities", s.handleCapabilities)
 	apiMux.HandleFunc("/api/cloudflare/guide", s.handleCloudflareGuide)
 	apiMux.HandleFunc("/api/cloudflare/verify", s.handleCloudflareVerify)
+	apiMux.HandleFunc("/api/cloudflare/create-tunnel", s.handleCloudflareCreateTunnel)
 	apiMux.HandleFunc("/api/vps/list", s.handleVPSList)
 	apiMux.HandleFunc("/api/vps/add", s.handleVPSAdd)
 	apiMux.HandleFunc("/api/vps/keygen", s.handleVPSKeygen)
+	apiMux.HandleFunc("/api/vps/trust", s.handleVPSTrust)
+	apiMux.HandleFunc("/api/vps/test", s.handleVPSTest)
+	apiMux.HandleFunc("/api/vps/bootstrap", s.handleVPSBootstrap)
+	apiMux.HandleFunc("/api/vps/deploy", s.handleVPSDeploy)
+	apiMux.HandleFunc("/api/vps/releases", s.handleVPSReleases)
+	apiMux.HandleFunc("/api/vps/rollback", s.handleVPSRollback)
+	apiMux.HandleFunc("/api/vps/status", s.handleVPSStatus)
 	apiMux.HandleFunc("/api/vps/audit", s.handleVPSAudit)
 	apiMux.HandleFunc("/api/dns/guide", s.handleDNSGuide)
 	apiMux.HandleFunc("/api/dns/check", s.handleDNSCheck)
@@ -1695,6 +1703,59 @@ func (s *Server) handleCloudflareVerify(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, resp)
 }
 
+func (s *Server) handleCloudflareCreateTunnel(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		AccountID string `json:"accountId"`
+		ZoneID    string `json:"zoneId"`
+		Name      string `json:"name"`
+		Hostname  string `json:"hostname"`
+		Port      int    `json:"port"`
+		APIToken  string `json:"apiToken"`
+		Yes       bool   `json:"yes"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "cuerpo inválido"})
+		return
+	}
+	if req.Port <= 0 {
+		req.Port = 8080
+	}
+	if strings.TrimSpace(req.APIToken) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "falta apiToken de Cloudflare"})
+		return
+	}
+	args := []string{
+		"cloudflare", "create-tunnel",
+		"--account-id", strings.TrimSpace(req.AccountID),
+		"--zone-id", strings.TrimSpace(req.ZoneID),
+		"--name", strings.TrimSpace(req.Name),
+		"--hostname", strings.TrimSpace(req.Hostname),
+		"--port", strconv.Itoa(req.Port),
+		"--token-stdin",
+	}
+	if req.Yes {
+		args = append(args, "--yes")
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	out, code, err := s.Client.RunCLIWithStdin(ctx, strings.TrimSpace(req.APIToken)+"\n", args...)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	status := http.StatusOK
+	if code == 2 {
+		status = http.StatusConflict
+	} else if code != 0 {
+		status = http.StatusBadRequest
+	}
+	writeRawJSON(w, status, out)
+}
+
 func (s *Server) handleVPSList(w http.ResponseWriter, r *http.Request) {
 	out, _, err := s.Client.RunCLI(r.Context(), "vps", "list")
 	if err != nil {
@@ -1750,6 +1811,250 @@ func (s *Server) handleVPSKeygen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, code, err := s.Client.RunCLI(r.Context(), "vps", "keygen", "--server", req.Server)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	status := http.StatusOK
+	if code != 0 {
+		status = http.StatusBadRequest
+	}
+	writeRawJSON(w, status, out)
+}
+
+func (s *Server) handleVPSTrust(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Server string `json:"server"`
+		Yes    bool   `json:"yes"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil || strings.TrimSpace(req.Server) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "servidor obligatorio"})
+		return
+	}
+	args := []string{"vps", "trust", "--server", strings.TrimSpace(req.Server)}
+	if req.Yes {
+		args = append(args, "--yes")
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	out, code, err := s.Client.RunCLI(ctx, args...)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	status := http.StatusOK
+	if code == 2 {
+		status = http.StatusConflict
+	} else if code != 0 {
+		status = http.StatusBadRequest
+	}
+	writeRawJSON(w, status, out)
+}
+
+func (s *Server) handleVPSTest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Server string `json:"server"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil || strings.TrimSpace(req.Server) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "servidor obligatorio"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	out, code, err := s.Client.RunCLI(ctx, "vps", "test", "--server", strings.TrimSpace(req.Server))
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	status := http.StatusOK
+	if code != 0 {
+		status = http.StatusBadRequest
+	}
+	writeRawJSON(w, status, out)
+}
+
+func (s *Server) handleVPSBootstrap(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Server   string `json:"server"`
+		Firewall bool   `json:"firewall"`
+		SSHPort  int    `json:"sshPort"`
+		Yes      bool   `json:"yes"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil || strings.TrimSpace(req.Server) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "servidor obligatorio"})
+		return
+	}
+	args := []string{"vps", "bootstrap", "--server", strings.TrimSpace(req.Server)}
+	if req.Firewall {
+		args = append(args, "--firewall")
+	}
+	if req.SSHPort > 0 {
+		args = append(args, "--ssh-port", strconv.Itoa(req.SSHPort))
+	}
+	if req.Yes {
+		args = append(args, "--yes")
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+	out, code, err := s.Client.RunCLI(ctx, args...)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	status := http.StatusOK
+	if code == 2 {
+		status = http.StatusConflict
+	} else if code != 0 {
+		status = http.StatusBadRequest
+	}
+	writeRawJSON(w, status, out)
+}
+
+func (s *Server) handleVPSDeploy(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Folder       string `json:"folder"`
+		Server       string `json:"server"`
+		Site         string `json:"site"`
+		Domain       string `json:"domain"`
+		Password     string `json:"password"`
+		AuthUser     string `json:"authUser"`
+		AllowSecrets bool   `json:"allowSecrets"`
+		Yes          bool   `json:"yes"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil ||
+		strings.TrimSpace(req.Folder) == "" || strings.TrimSpace(req.Server) == "" ||
+		strings.TrimSpace(req.Site) == "" || strings.TrimSpace(req.Domain) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "folder, server, site y domain son obligatorios"})
+		return
+	}
+	args := []string{
+		"vps", "deploy", cleanUserPath(req.Folder),
+		"--server", strings.TrimSpace(req.Server),
+		"--site", strings.TrimSpace(req.Site),
+		"--domain", strings.TrimSpace(req.Domain),
+	}
+	if strings.TrimSpace(req.AuthUser) != "" {
+		args = append(args, "--auth-user", strings.TrimSpace(req.AuthUser))
+	}
+	if req.AllowSecrets {
+		args = append(args, "--allow-secrets")
+	}
+	if req.Yes {
+		args = append(args, "--yes")
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+	var (
+		out  []byte
+		code int
+		err  error
+	)
+	if req.Password != "" {
+		args = append(args, "--password-stdin")
+		out, code, err = s.Client.RunCLIWithStdin(ctx, req.Password+"\n", args...)
+	} else {
+		out, code, err = s.Client.RunCLI(ctx, args...)
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	status := http.StatusOK
+	if code == 2 {
+		status = http.StatusConflict
+	} else if code != 0 {
+		status = http.StatusBadRequest
+	}
+	writeRawJSON(w, status, out)
+}
+
+func (s *Server) handleVPSReleases(w http.ResponseWriter, r *http.Request) {
+	serverName := strings.TrimSpace(r.URL.Query().Get("server"))
+	siteName := strings.TrimSpace(r.URL.Query().Get("site"))
+	if serverName == "" || siteName == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "server y site son obligatorios"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	out, code, err := s.Client.RunCLI(ctx, "vps", "releases", "--server", serverName, "--site", siteName)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	status := http.StatusOK
+	if code != 0 {
+		status = http.StatusBadRequest
+	}
+	writeRawJSON(w, status, out)
+}
+
+func (s *Server) handleVPSRollback(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Server  string `json:"server"`
+		Site    string `json:"site"`
+		Release string `json:"release"`
+		Yes     bool   `json:"yes"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil ||
+		strings.TrimSpace(req.Server) == "" || strings.TrimSpace(req.Site) == "" || strings.TrimSpace(req.Release) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "server, site y release son obligatorios"})
+		return
+	}
+	args := []string{"vps", "rollback", "--server", strings.TrimSpace(req.Server), "--site", strings.TrimSpace(req.Site), "--release", strings.TrimSpace(req.Release)}
+	if req.Yes {
+		args = append(args, "--yes")
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	out, code, err := s.Client.RunCLI(ctx, args...)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	status := http.StatusOK
+	if code == 2 {
+		status = http.StatusConflict
+	} else if code != 0 {
+		status = http.StatusBadRequest
+	}
+	writeRawJSON(w, status, out)
+}
+
+func (s *Server) handleVPSStatus(w http.ResponseWriter, r *http.Request) {
+	domain := strings.TrimSpace(r.URL.Query().Get("domain"))
+	serverName := strings.TrimSpace(r.URL.Query().Get("server"))
+	if domain == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "domain es obligatorio"})
+		return
+	}
+	args := []string{"vps", "status", "--domain", domain}
+	if serverName != "" {
+		args = append(args, "--server", serverName)
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	out, code, err := s.Client.RunCLI(ctx, args...)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
@@ -1901,6 +2206,14 @@ func (s *Server) handleUpdatesCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"currentVersion": Version,
+			"latestVersion":  Version,
+			"message":        fmt.Sprintf("Todavía no hay una versión publicada en GitHub Releases (versión instalada: %s).", Version),
+		})
+		return
+	}
 	if resp.StatusCode >= 400 {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": fmt.Sprintf("GitHub respondió HTTP %d", resp.StatusCode)})
 		return

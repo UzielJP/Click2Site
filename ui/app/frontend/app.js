@@ -2254,7 +2254,13 @@
         '<h3>Servidores guardados</h3>' +
         (servers.length
           ? servers.map((sv) => '<div class="prep-row"><div class="prep-row-body"><strong>' + esc(sv.name) + '</strong> · ' + esc(sv.user + '@' + sv.host + ':' + sv.port) + '</div>' +
-              '<button class="pill-btn silver sm m-vps-key" data-name="' + esc(sv.name) + '" type="button">Generar llave SSH</button></div>').join('')
+              '<div class="row-actions">' +
+              '<button class="pill-btn silver sm m-vps-key" data-name="' + esc(sv.name) + '" type="button">Llave SSH</button>' +
+              '<button class="pill-btn silver sm m-vps-trust" data-name="' + esc(sv.name) + '" type="button">Fijar huella</button>' +
+              '<button class="pill-btn silver sm m-vps-test" data-name="' + esc(sv.name) + '" type="button">Probar</button>' +
+              '<button class="pill-btn silver sm m-vps-boot" data-name="' + esc(sv.name) + '" type="button">Preparar Caddy</button>' +
+              '<button class="pill-btn blue sm m-vps-deploy" data-name="' + esc(sv.name) + '" type="button">Publicar</button>' +
+              '</div></div>').join('')
           : '<p class="muted-note">Todavía no guardaste ningún servidor VPS.</p>') +
         '<h3>Últimos comandos remotos (sin contraseñas)</h3>' +
         (audit.length
@@ -2298,6 +2304,92 @@
                   cancelLabel: 'Cerrar'
                 });
               }
+            };
+          });
+          const showVPSErr = (msg) => {
+            const er = bodyEl.querySelector('#m-vps-err');
+            if (er) { er.textContent = msg; er.classList.remove('hidden'); }
+          };
+          bodyEl.querySelectorAll('.m-vps-trust').forEach((b) => {
+            b.onclick = async () => {
+              const name = b.getAttribute('data-name');
+              const r = await api('POST', '/api/vps/trust', { server: name, yes: false }, 35000);
+              const fp = (r.data && (r.data.fingerprint || r.data.message)) || extractErrMsg(r.data, '');
+              if (r.status === 409 || (r.data && r.data.requiresConfirmation)) {
+                const ok = await openModal({
+                  title: 'Confirmar huella SSH de «' + name + '»',
+                  html: '<p>Verificá la huella del servidor antes de fijarla en <code>known_hosts</code>:</p><pre class="code-log">' + esc(fp) + '</pre>',
+                  confirmLabel: 'Sí, confiar en esta huella',
+                  cancelLabel: 'Cancelar',
+                  variant: 'blue'
+                });
+                if (!ok) return;
+                const r2 = await api('POST', '/api/vps/trust', { server: name, yes: true }, 35000);
+                if (r2.ok) showToast('Huella SSH fijada para «' + name + '»');
+                else showVPSErr(extractErrMsg(r2.data, 'No se pudo fijar la huella SSH'));
+              } else if (r.ok) {
+                showToast('Huella SSH ya verificada para «' + name + '»');
+              } else {
+                showVPSErr(extractErrMsg(r.data, 'No se pudo consultar la huella SSH'));
+              }
+            };
+          });
+          bodyEl.querySelectorAll('.m-vps-test').forEach((b) => {
+            b.onclick = async () => {
+              const name = b.getAttribute('data-name');
+              b.disabled = true;
+              try {
+                const r = await api('POST', '/api/vps/test', { server: name }, 35000);
+                if (r.ok) showToast('Conexión SSH verificada con «' + name + '»');
+                else showVPSErr(extractErrMsg(r.data, 'Falló la conexión SSH'));
+              } finally { b.disabled = false; }
+            };
+          });
+          bodyEl.querySelectorAll('.m-vps-boot').forEach((b) => {
+            b.onclick = async () => {
+              const name = b.getAttribute('data-name');
+              const ok = await openModal({
+                title: 'Preparar Caddy en «' + name + '»',
+                html: '<p>Se ejecutará el script de preparación de Caddy y carpetas <code>/var/www</code> en tu VPS.</p>',
+                confirmLabel: 'Sí, preparar VPS',
+                cancelLabel: 'Cancelar',
+                variant: 'blue'
+              });
+              if (!ok) return;
+              b.disabled = true;
+              try {
+                const r = await api('POST', '/api/vps/bootstrap', { server: name, yes: true }, 310000);
+                if (r.ok) showToast('VPS «' + name + '» preparado correctamente');
+                else showVPSErr(extractErrMsg(r.data, 'Falló la preparación del VPS'));
+              } finally { b.disabled = false; }
+            };
+          });
+          bodyEl.querySelectorAll('.m-vps-deploy').forEach((b) => {
+            b.onclick = async () => {
+              const srvName = b.getAttribute('data-name');
+              closeCur();
+              await openModal({
+                title: 'Publicar en VPS «' + srvName + '»',
+                html:
+                  '<label class="aero-field"><span>Carpeta local a publicar</span><input id="m-vdep-folder" type="text" value="' + esc(selectedFolder || '') + '" placeholder="C:\\ruta\\a\\tu\\carpeta"></label>' +
+                  '<div class="two-col">' +
+                    '<label class="aero-field"><span>Nombre del sitio</span><input id="m-vdep-site" type="text" placeholder="mi-sitio"></label>' +
+                    '<label class="aero-field"><span>Dominio (apuntando al VPS)</span><input id="m-vdep-domain" type="text" placeholder="sitio.tudominio.com"></label>' +
+                  '</div>' +
+                  '<div id="m-vdep-out" class="muted-note"></div>',
+                confirmLabel: 'Publicar en VPS',
+                cancelLabel: 'Cancelar',
+                variant: 'blue',
+                onOpen: () => {},
+                onConfirm: async (mEl) => {
+                  const folder = mEl.querySelector('#m-vdep-folder').value.trim();
+                  const site = mEl.querySelector('#m-vdep-site').value.trim();
+                  const domain = mEl.querySelector('#m-vdep-domain').value.trim();
+                  const r = await api('POST', '/api/vps/deploy', { folder, server: srvName, site, domain, yes: true }, 310000);
+                  if (r.ok) showToast('Sitio «' + site + '» publicado en https://' + domain);
+                  else showAlert(extractErrMsg(r.data, 'No se pudo publicar en el VPS'));
+                }
+              });
             };
           });
         }

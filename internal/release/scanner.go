@@ -49,6 +49,10 @@ var tokenRules = []rule{
 	{"clave de API de Google", regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35,}`)},
 	{"clave live de Stripe", regexp.MustCompile(`\bsk_live_[0-9a-zA-Z]{24,}`)},
 	{"token de Slack", regexp.MustCompile(`\bxox[baprs]-[0-9A-Za-z-]{10,}`)},
+	{"token de Supabase", regexp.MustCompile(`\bsbp_[0-9a-f]{40}\b`)},
+	{"token de Netlify", regexp.MustCompile(`\bnfp_[A-Za-z0-9_-]{24,}\b`)},
+	{"token de Vercel", regexp.MustCompile(`\bvcp_[A-Za-z0-9_-]{24,}\b`)},
+	{"token JWT", regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b`)},
 }
 
 // assignRe detecta asignaciones de secretos incluyendo nombres con prefijo
@@ -140,13 +144,18 @@ func scanFilePath(path, rel string) ([]Finding, bool, error) {
 		return nil, false, err
 	}
 	sniff = sniff[:n]
+	base := filepath.Base(rel)
+	isEnvFile := strings.HasPrefix(strings.ToLower(base), ".env")
 	if bytes.IndexByte(sniff, 0) >= 0 {
+		// Archivos .env guardados en UTF-16 en Windows contienen bytes NUL: nunca omitirlos sin marcar hallazgo.
+		if isEnvFile {
+			return []Finding{{File: rel, Pattern: "archivo .env"}}, false, nil
+		}
 		return nil, true, nil // binario: sin revisar
 	}
 
 	var out []Finding
-	base := filepath.Base(rel)
-	if strings.HasPrefix(strings.ToLower(base), ".env") {
+	if isEnvFile {
 		out = append(out, Finding{File: rel, Pattern: "archivo .env"})
 	}
 
