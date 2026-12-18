@@ -337,3 +337,58 @@ func TestWindowStreamKeepaliveAndClosedSignal(t *testing.T) {
 		t.Fatalf("/window-closed falló: code=%d closedAt=%v", recClose.Code, srv.WindowClosedAt())
 	}
 }
+
+func TestLocationsDrivesAndPrimaryHome(t *testing.T) {
+	srv, err := NewServer(&bridge.Client{StateDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/locations", nil)
+	req.Header.Set("X-UI-Token", srv.Token())
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/locations = %d: %s", rec.Code, rec.Body.String())
+	}
+	var payload struct {
+		Home          string         `json:"home"`
+		PrimaryHome   string         `json:"primaryHome"`
+		PrimaryDrive  string         `json:"primaryDrive"`
+		PrimaryRelDir string         `json:"primaryRelDir"`
+		Drives        []UserLocation `json:"drives"`
+		UserRoots     []UserLocation `json:"userRoots"`
+		Locations     []UserLocation `json:"locations"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("json inválido: %v", err)
+	}
+	if payload.PrimaryHome == "" || payload.PrimaryDrive == "" {
+		t.Fatalf("esperaba primaryHome y primaryDrive no vacíos: %+v", payload)
+	}
+	if len(payload.Drives) == 0 {
+		t.Fatalf("esperaba al menos un disco en drives: %+v", payload)
+	}
+	if len(payload.UserRoots) == 0 {
+		t.Fatalf("esperaba al menos una raíz de usuario: %+v", payload)
+	}
+
+	// Verificar detectPrimaryUserHome cuando las carpetas conocidas están redirigidas a otra carpeta.
+	redirRoot := t.TempDir()
+	d1 := filepath.Join(redirRoot, "Desktop")
+	d2 := filepath.Join(redirRoot, "Documents")
+	_ = os.MkdirAll(d1, 0o755)
+	_ = os.MkdirAll(d2, 0o755)
+	gotPrimary := detectPrimaryUserHome(t.TempDir(), []UserLocation{
+		{ID: "desktop", Path: d1},
+		{ID: "documents", Path: d2},
+	})
+	if filepath.Clean(gotPrimary) != filepath.Clean(redirRoot) {
+		t.Fatalf("detectPrimaryUserHome=%q, esperaba %q", gotPrimary, redirRoot)
+	}
+
+	// Verificar splitPathFromDrive con el directorio temporal actual.
+	drv, rel := splitPathFromDrive(d1)
+	if drv == "" || !strings.HasSuffix(rel, "Desktop") {
+		t.Fatalf("splitPathFromDrive(%q) = (%q, %q)", d1, drv, rel)
+	}
+}

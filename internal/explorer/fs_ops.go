@@ -60,16 +60,32 @@ func (s *Store) List(relDir string, opts ListOptions) (ListResult, error) {
 		end = total
 	}
 
+	rootLabel := rootDisplayName(s.root)
 	return ListResult{
-		RootName:    filepath.Base(s.root),
+		RootName:    rootLabel,
 		RelDir:      cleanDir,
-		Breadcrumbs: buildBreadcrumbs(filepath.Base(s.root), cleanDir),
+		Breadcrumbs: buildBreadcrumbs(rootLabel, cleanDir),
 		Entries:     all[offset:end],
 		Total:       total,
 		Offset:      offset,
 		Limit:       limit,
 		HasMore:     end < total,
 	}, nil
+}
+
+func rootDisplayName(root string) string {
+	if strings.TrimSpace(root) == "/" {
+		return "/"
+	}
+	clean := filepath.Clean(root)
+	base := filepath.Base(clean)
+	if base == "" || base == "." || base == "/" || base == "\\" || base == string(filepath.Separator) {
+		if vol := filepath.VolumeName(clean); vol != "" {
+			return vol
+		}
+		return clean
+	}
+	return base
 }
 
 // Search busca archivos y carpetas recursivamente dentro de Root (FG-103 / H1-03).
@@ -202,7 +218,7 @@ func (s *Store) Stat(relPath string) (Entry, error) {
 	}
 	name := info.Name()
 	if cleanRel == "" {
-		name = filepath.Base(s.root)
+		name = rootDisplayName(s.root)
 	}
 	return buildEntry(name, cleanRel, info), nil
 }

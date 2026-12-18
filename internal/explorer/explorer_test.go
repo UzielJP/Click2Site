@@ -566,3 +566,33 @@ func TestExplorerSplitJoinEMLHashesAndStripMetadata(t *testing.T) {
 		t.Fatal("el archivo original nunca debe modificarse al limpiar metadatos")
 	}
 }
+
+func TestRootDisplayNameAndDriveRootListing(t *testing.T) {
+	if got := rootDisplayName("/"); got != "/" {
+		t.Fatalf("rootDisplayName('/') = %q, esperaba '/'", got)
+	}
+	sub := filepath.Join(t.TempDir(), "mi-carpeta")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := rootDisplayName(sub); got != "mi-carpeta" {
+		t.Fatalf("rootDisplayName(%q) = %q, esperaba 'mi-carpeta'", sub, got)
+	}
+	if vol := filepath.VolumeName(sub); vol != "" {
+		driveRoot := vol + string(filepath.Separator)
+		if got := rootDisplayName(driveRoot); got != vol {
+			t.Fatalf("rootDisplayName(%q) = %q, esperaba %q", driveRoot, got, vol)
+		}
+		st, err := Open(Options{Root: driveRoot, MetaDir: t.TempDir()})
+		if err != nil {
+			t.Fatalf("Open(%q) falló: %v", driveRoot, err)
+		}
+		res, err := st.List("", ListOptions{Limit: 50})
+		if err != nil {
+			t.Fatalf("List(%q) falló: %v", driveRoot, err)
+		}
+		if res.RootName != vol || len(res.Breadcrumbs) != 1 || res.Breadcrumbs[0].Name != vol {
+			t.Fatalf("breadcrumbs de disco inesperados: rootName=%q crumbs=%+v", res.RootName, res.Breadcrumbs)
+		}
+	}
+}

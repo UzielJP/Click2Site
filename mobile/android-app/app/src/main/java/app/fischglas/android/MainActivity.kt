@@ -184,15 +184,19 @@ class MainActivity : AppCompatActivity() {
             val path = uri.path ?: return null
 
             // Servir assets web locales empaquetados (carpeta mobile/www) sin red.
-            if (path == "/mobile.css" || path.startsWith("/shared/")) {
+            if (path == "/mobile.css" || path == "/icon-256.png" || path.startsWith("/shared/")) {
                 val assetRel = path.trimStart('/')
                 return try {
                     val mime = when {
                         assetRel.endsWith(".css") -> "text/css"
                         assetRel.endsWith(".js") -> "application/javascript"
+                        assetRel.endsWith(".png") -> "image/png"
+                        assetRel.endsWith(".svg") -> "image/svg+xml"
+                        assetRel.endsWith(".ico") -> "image/x-icon"
                         else -> "application/octet-stream"
                     }
-                    WebResourceResponse(mime, "utf-8", assets.open(assetRel))
+                    val enc = if (mime.startsWith("image/") && mime != "image/svg+xml") null else "utf-8"
+                    WebResourceResponse(mime, enc, assets.open(assetRel))
                 } catch (_: Exception) {
                     null
                 }

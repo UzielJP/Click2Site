@@ -13,6 +13,10 @@
   function openFile(e) { return C().openFile(e); }
   function loadCurrentDir(a) { return C().loadCurrentDir(a); }
   function getSt() { return C().st; }
+  function currentFolderPath() {
+    if (C().currentFolderPath) return C().currentFolderPath();
+    return getSt() ? getSt().root : '';
+  }
 
   async function askConfirm(title, msg, okLbl, danger) {
     if (global.SuisoShell && typeof global.SuisoShell.confirmDialog === 'function') {
@@ -69,9 +73,14 @@
     const roomsList = document.createElement('div');
 
     btnCreate.onclick = async () => {
-      if (!getSt().root) { toast('Abrí una carpeta primero.'); return; }
+      const targetRoot = currentFolderPath();
+      if (!targetRoot) { toast('Abrí una carpeta primero.'); return; }
+      if (/^[A-Za-z]:[\\/]?$/.test(targetRoot) || targetRoot === '/') {
+        toast('Entrá a una carpeta específica dentro del disco para compartir una sala.');
+        return;
+      }
       try {
-        const scan = await adapter().shareScan(getSt().root);
+        const scan = await adapter().shareScan(targetRoot);
         let allowSecrets = false;
         if ((scan.findings || []).length > 0) {
           const preview = scan.findings.slice(0, 3).map((f) => f.file + ' (' + f.pattern + ')').join('\n');
@@ -81,7 +90,7 @@
           allowSecrets = true;
         }
         const res = await adapter().shareCreate({
-          root: getSt().root,
+          root: targetRoot,
           allowDownload: chkDl.input.checked,
           allowEditLink: chkEdit.input.checked,
           forceFollow: chkForce.input.checked,
@@ -275,7 +284,7 @@
   async function renderMusicMode() {
     const host = $('ex-mode-panel');
     host.textContent = 'Buscando pistas de audio...';
-    const res = await adapter().search(getSt().root, { category: 'audio', limit: 500 });
+    const res = await adapter().search(getSt().root, { dir: getSt().dir, category: 'audio', limit: 500 });
     getSt().musicQueue = res.entries || [];
     host.textContent = '';
     const card = document.createElement('div');
@@ -291,8 +300,9 @@
     bM3U.onclick = async () => {
       if (!getSt().musicQueue.length) return;
       const m3u = '#EXTM3U\n' + getSt().musicQueue.map((e) => e.relPath).join('\n') + '\n';
-      await adapter().saveText(getSt().root, 'lista-musica.m3u', m3u, { note: 'lista M3U generada en Modo Música' });
-      toast('Lista guardada en lista-musica.m3u');
+      const rel = getSt().dir ? getSt().dir + '/lista-musica.m3u' : 'lista-musica.m3u';
+      await adapter().saveText(getSt().root, rel, m3u, { note: 'lista M3U generada en Modo Música' });
+      toast('Lista guardada en ' + rel);
       await loadCurrentDir(false);
     };
     bar.append(bPlayAll, bM3U);
@@ -313,7 +323,7 @@
   async function renderPhotosMode() {
     const host = $('ex-mode-panel');
     host.textContent = 'Cargando galería de fotos...';
-    const res = await adapter().search(getSt().root, { category: 'image', limit: 400 });
+    const res = await adapter().search(getSt().root, { dir: getSt().dir, category: 'image', limit: 400 });
     const photos = res.entries || [];
     host.textContent = '';
     const card = document.createElement('div');
@@ -358,7 +368,7 @@
     host.textContent = 'Buscando...';
     const list = [];
     for (const c of cat) {
-      const res = await adapter().search(getSt().root, { category: c, limit: 300 });
+      const res = await adapter().search(getSt().root, { dir: getSt().dir, category: c, limit: 300 });
       (res.entries || []).forEach((e) => list.push(e));
     }
     host.textContent = '';
@@ -505,8 +515,9 @@
     }
 
     async function loadSaved() {
-      if (!getSt().root || !adapter().builderList) return;
-      const res = await adapter().builderList(getSt().root);
+      const targetRoot = currentFolderPath();
+      if (!targetRoot || !adapter().builderList) return;
+      const res = await adapter().builderList(targetRoot);
       savedList.textContent = '';
       (res.templates || []).forEach((t) => {
         const row = document.createElement('div');
@@ -517,21 +528,23 @@
     }
 
     bSave.onclick = async () => {
-      if (!getSt().root) { toast('Abrí una carpeta primero.'); return; }
+      const targetRoot = currentFolderPath();
+      if (!targetRoot) { toast('Abrí una carpeta primero.'); return; }
       try {
         const tpl = buildPayload();
         const fileSlug = tpl.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'plantilla';
-        const out = await adapter().builderSave(getSt().root, tpl, fileSlug + '.fg-template.json');
+        const out = await adapter().builderSave(targetRoot, tpl, fileSlug + '.fg-template.json');
         toast('Plantilla guardada y exportada en ' + out.exportedPath);
         await loadSaved();
         await loadCurrentDir(false);
       } catch (e) { toast(e.message); }
     };
     bExport.onclick = async () => {
-      if (!getSt().root) { toast('Abrí una carpeta primero.'); return; }
+      const targetRoot = currentFolderPath();
+      if (!targetRoot) { toast('Abrí una carpeta primero.'); return; }
       try {
         const tpl = buildPayload();
-        const out = await adapter().builderExportHTML(getSt().root, tpl, 'pagina-modular.html');
+        const out = await adapter().builderExportHTML(targetRoot, tpl, 'pagina-modular.html');
         toast('Página HTML sin CDN exportada en ' + out.entry.relPath);
         await loadCurrentDir(false);
       } catch (e) { toast(e.message); }

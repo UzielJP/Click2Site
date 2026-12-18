@@ -3,6 +3,8 @@
 package installer
 
 import (
+	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf16"
 )
 
 const uninstallRegKey = `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Click2Site`
@@ -28,11 +31,28 @@ func DefaultInstallDir() string {
 func runHidden(name string, args ...string) error {
 	cmd := exec.Command(name, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	return cmd.Run()
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg != "" {
+			return fmt.Errorf("%w: %s", err, msg)
+		}
+		return err
+	}
+	return nil
+}
+
+func encodePowerShellUTF16LE(script string) string {
+	u16 := utf16.Encode([]rune(script))
+	raw := make([]byte, len(u16)*2)
+	for i, v := range u16 {
+		binary.LittleEndian.PutUint16(raw[i*2:], v)
+	}
+	return base64.StdEncoding.EncodeToString(raw)
 }
 
 func runHiddenPS(script string) error {
-	return runHidden("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script)
+	return runHidden("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encodePowerShellUTF16LE(script))
 }
 
 func psQuote(s string) string {
@@ -92,8 +112,10 @@ func CreateShortcuts(targetDir string, opts Options) error {
 
 	if opts.StartMenu {
 		legacyStartDir := filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Click2Site")
-		startDir := filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Suisō")
-		b.WriteString(fmt.Sprintf("Remove-Item -Recurse -Force -ErrorAction SilentlyContinue %s\n", psQuote(legacyStartDir)))
+		legacyMacronDir := filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Suisō")
+		// Usar nombre ASCII 'Suiso' para carpeta y .lnk porque WScript.Shell convierte 'ō' a 'o' en locales CP1252.
+		startDir := filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Suiso")
+		b.WriteString(fmt.Sprintf("Remove-Item -Recurse -Force -ErrorAction SilentlyContinue %s, %s\n", psQuote(legacyStartDir), psQuote(legacyMacronDir)))
 		b.WriteString(fmt.Sprintf("New-Item -ItemType Directory -Force -Path %s | Out-Null\n", psQuote(startDir)))
 		b.WriteString(fmt.Sprintf(`$s1 = $wsh.CreateShortcut(%s)
 $s1.TargetPath = %s
@@ -101,7 +123,7 @@ $s1.WorkingDirectory = %s
 $s1.IconLocation = %s
 $s1.Description = 'Suisō — Explorador local y publicación de carpetas'
 $s1.Save()
-`, psQuote(filepath.Join(startDir, "Suisō.lnk")), psQuote(uiExe), psQuote(targetDir), psQuote(icoLoc)))
+`, psQuote(filepath.Join(startDir, "Suiso.lnk")), psQuote(uiExe), psQuote(targetDir), psQuote(icoLoc)))
 
 		b.WriteString(fmt.Sprintf(`$s2 = $wsh.CreateShortcut(%s)
 $s2.TargetPath = %s
@@ -109,13 +131,13 @@ $s2.WorkingDirectory = %s
 $s2.IconLocation = %s
 $s2.Description = 'Desinstalar Suisō'
 $s2.Save()
-`, psQuote(filepath.Join(startDir, "Desinstalar Suisō.lnk")), psQuote(uninstExe), psQuote(targetDir), psQuote(uninstIcoLoc)))
+`, psQuote(filepath.Join(startDir, "Desinstalar Suiso.lnk")), psQuote(uninstExe), psQuote(targetDir), psQuote(uninstIcoLoc)))
 	}
 
 	if opts.DesktopShortcut {
 		b.WriteString(fmt.Sprintf(`$desk = [Environment]::GetFolderPath('Desktop')
-Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $desk 'Click2Site.lnk')
-$sd = $wsh.CreateShortcut((Join-Path $desk 'Suisō.lnk'))
+Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $desk 'Click2Site.lnk'), (Join-Path $desk 'Suisō.lnk')
+$sd = $wsh.CreateShortcut((Join-Path $desk 'Suiso.lnk'))
 $sd.TargetPath = %s
 $sd.WorkingDirectory = %s
 $sd.IconLocation = %s
@@ -203,12 +225,14 @@ func RunUninstall(targetDir string, removeUserData bool, skipOS bool) error {
 	}
 	if !skipOS {
 		StopRunningInDir(targetDir)
-		// Quitar accesos directos (Suisō y alias previo Click2Site)
+		// Quitar accesos directos (Suiso/Suisō y alias previo Click2Site)
+		_ = os.RemoveAll(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Suiso"))
 		_ = os.RemoveAll(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Suisō"))
 		_ = os.RemoveAll(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Click2Site"))
 		_ = os.Remove(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Click2Site.lnk"))
+		_ = os.Remove(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Suiso.lnk"))
 		_ = os.Remove(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Suisō.lnk"))
-		_ = runHiddenPS(`$desk = [Environment]::GetFolderPath('Desktop'); Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $desk 'Suisō.lnk'), (Join-Path $desk 'Click2Site.lnk')`)
+		_ = runHiddenPS(`$desk = [Environment]::GetFolderPath('Desktop'); Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $desk 'Suiso.lnk'), (Join-Path $desk 'Suisō.lnk'), (Join-Path $desk 'Click2Site.lnk')`)
 		// Quitar clave de "Aplicaciones instaladas" y asociaciones HKCU de "Abrir con" (Paso 4B-B)
 		_ = UnregisterOpenWith(targetDir)
 		_ = runHidden("reg.exe", "delete", uninstallRegKey, "/f")

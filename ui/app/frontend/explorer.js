@@ -178,14 +178,62 @@
     return chip;
   }
 
+  function joinRootAndRel(root, relPath) {
+    if (!root) return '';
+    const isWin = /^[A-Za-z]:/.test(root) || root.includes('\\');
+    const sep = isWin ? '\\' : '/';
+    const cleanRel = String(relPath || '').replace(/^[\\/]+/, '').replace(/[\\/]+/g, sep);
+    if (!cleanRel) {
+      if (isWin && /^[A-Za-z]:[\\/]?$/.test(root)) return root.slice(0, 2) + '\\';
+      if (!isWin && /^\/+$/.test(root)) return '/';
+      return root.replace(/[\\/]+$/, '') || sep;
+    }
+    if (isWin && /^[A-Za-z]:[\\/]?$/.test(root)) return root.slice(0, 2) + '\\' + cleanRel;
+    if (!isWin && /^\/+$/.test(root)) return '/' + cleanRel;
+    return root.replace(/[\\/]+$/, '') + sep + cleanRel;
+  }
+
+  function decomposeDiskPath(absPath) {
+    const raw = String(absPath || '').trim().replace(/^["']|["']$/g, '');
+    if (!raw) return { root: '', dir: '' };
+    const winMatch = raw.match(/^([A-Za-z]:)(?:[\\/](.*))?$/);
+    if (winMatch) {
+      const drive = winMatch[1].toUpperCase() + '\\';
+      const rel = (winMatch[2] || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+      return { root: drive, dir: rel };
+    }
+    if (raw.startsWith('/') && !raw.startsWith('//')) {
+      const rel = raw.replace(/^\/+|\/+$/g, '');
+      return { root: '/', dir: rel };
+    }
+    return { root: raw, dir: '' };
+  }
+
+  function currentFolderPath() {
+    if (!st.root) return '';
+    return joinRootAndRel(st.root, st.dir);
+  }
+
+  function isSystemNoise(name) {
+    if (!name) return false;
+    const low = name.toLowerCase();
+    if (low.startsWith('.') || low.startsWith('$')) return true;
+    return low === 'desktop.ini' || low === 'thumbs.db' || low === 'ntuser.dat' ||
+      low.startsWith('ntuser.dat.') || low === 'pagefile.sys' || low === 'hiberfil.sys' ||
+      low === 'swapfile.sys' || low === 'dumpstack.log.tmp' || low === 'system volume information' ||
+      low === 'config.msi' || low === 'recovery' || low === 'msocache';
+  }
+
+  function isWholeDrivePath(p) {
+    const s = String(p || '').trim();
+    return /^[A-Za-z]:[\\/]?$/.test(s) || s === '/';
+  }
+
   function fullPathOf(entry) {
-    if (!entry) return st.root;
+    if (!entry) return currentFolderPath();
     if (entry.absPath) return entry.absPath;
     if (!st.root) return '';
-    const sep = st.root.includes('\\') ? '\\' : '/';
-    const cleanRoot = st.root.replace(/[\\/]+$/, '');
-    if (!entry.relPath) return cleanRoot;
-    return cleanRoot + sep + entry.relPath.replace(/\//g, sep);
+    return joinRootAndRel(st.root, entry.relPath || '');
   }
 
   function openFolderOptionsFor(entry) {
@@ -208,16 +256,16 @@
             navigateToDir(entry.relPath);
           }
         },
-        onPublish: () => {
+        onPublish: !isWholeDrivePath(absPath) ? () => {
           if (typeof global.__FG_PUBLISH_FOLDER__ === 'function') {
             global.__FG_PUBLISH_FOLDER__(absPath);
           }
-        },
-        onShare: async () => {
+        } : null,
+        onShare: !isWholeDrivePath(absPath) ? async () => {
           await openFolder(absPath);
           st.mode = 'share';
           renderCurrentMode();
-        },
+        } : null,
         onRename: !entry._isLocation ? () => { st.selected.clear(); st.selected.add(entry.relPath); actionRename(); } : null,
         onZip: !entry._isLocation ? () => { st.selected.clear(); st.selected.add(entry.relPath); actionCreateZip(); } : null,
         onTrash: !entry._isLocation ? () => { st.selected.clear(); st.selected.add(entry.relPath); actionTrashSelected(); } : null
@@ -312,25 +360,43 @@
   }
 
   function renderThisPC() {
-    const locs = (shell() && shell().getLocations ? shell().getLocations() : []);
+    const s = shell();
+    const userRoots = (s && s.getUserRoots ? s.getUserRoots() : []);
+    const drives = (s && s.getDrives ? s.getDrives() : []);
+    const locs = (s && s.getLocations ? s.getLocations() : []);
     const q = ($('ex-search-input') && $('ex-search-input').value || '').trim().toLowerCase();
-    let items = locs.map((l) => ({
+
+    const seen = new Set();
+    const mapLoc = (l, defaultKind) => ({
       name: l.name,
       relPath: l.id,
       absPath: l.path,
       isDir: true,
-      tone: l.tone,
-      emoji: l.emoji,
+      tone: l.tone || 'blue',
+      emoji: l.emoji || '📁',
       entries: l.entries,
       files: l.files,
       date: 'Hoy',
+      kind: l.kind || defaultKind,
       _isLocation: true
-    }));
-    if (q) items = items.filter((x) => x.name.toLowerCase().includes(q));
-    items.sort((a, b) => {
-      const cmp = a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
-      return st.desc ? -cmp : cmp;
     });
+    const combined = [];
+    const pushUnique = (arr, kind) => {
+      arr.forEach((l) => {
+        if (!l || !l.path) return;
+        const key = String(l.path).toLowerCase().replace(/[\\/]+$/, '') || '/';
+        if (seen.has(key)) return;
+        seen.add(key);
+        combined.push(mapLoc(l, kind));
+      });
+    };
+    pushUnique(userRoots, 'home');
+    pushUnique(drives, 'drive');
+    pushUnique(locs, 'known');
+
+    let items = combined;
+    if (q) items = items.filter((x) => x.name.toLowerCase().includes(q) || String(x.absPath || '').toLowerCase().includes(q));
+    if (st.desc) items = items.slice().reverse();
 
     st.entries = items;
     st.total = items.length;
@@ -338,20 +404,20 @@
 
     const crumbs = $('ex-breadcrumbs');
     if (crumbs) crumbs.innerHTML = '<span class="crumb current">Esta PC</span>';
-    if ($('ex-search-input')) $('ex-search-input').placeholder = 'Buscar en Esta PC…';
+    if ($('ex-search-input')) $('ex-search-input').placeholder = 'Buscar discos o carpetas en Esta PC…';
     if ($('suiso-page-title')) $('suiso-page-title').textContent = 'Esta PC';
-    if ($('suiso-page-sub')) $('suiso-page-sub').textContent = 'Tus carpetas, organizadas en un solo lugar.';
-    if ($('suiso-page-meta')) $('suiso-page-meta').textContent = '🔒 Privado · ' + items.length + (items.length === 1 ? ' elemento' : ' elementos');
-    if ($('suiso-pane-title')) $('suiso-pane-title').textContent = 'Carpetas y ubicaciones';
+    if ($('suiso-page-sub')) $('suiso-page-sub').textContent = 'Tus unidades de disco y carpetas de usuario, accesibles para moverte libremente.';
+    if ($('suiso-page-meta')) $('suiso-page-meta').textContent = '🔒 Privado · ' + items.length + (items.length === 1 ? ' ubicación' : ' ubicaciones');
+    if ($('suiso-pane-title')) $('suiso-pane-title').textContent = 'Discos y carpetas del equipo';
     if ($('titleCaption')) $('titleCaption').textContent = '— Archivos · Esta PC';
-    if ($('statusLeft')) $('statusLeft').textContent = items.length + ' carpetas y ubicaciones · privado por defecto';
-    if ($('statusRight')) $('statusRight').textContent = 'Tocá el ícono de una carpeta para ver opciones';
+    if ($('statusLeft')) $('statusLeft').textContent = drives.length + ' disco(s) y ' + locs.length + ' carpetas estándar · privado por defecto';
+    if ($('statusRight')) $('statusRight').textContent = 'Tocá cualquier disco o carpeta para explorar';
 
     const totalFiles = locs.reduce((n, l) => n + (l.files || 0), 0);
-    if ($('suiso-m-folders')) $('suiso-m-folders').textContent = String(locs.length);
+    if ($('suiso-m-folders')) $('suiso-m-folders').textContent = String(items.length);
     if ($('suiso-m-files')) $('suiso-m-files').textContent = totalFiles.toLocaleString('es-AR');
     if ($('suiso-mobile-space-summary')) {
-      $('suiso-mobile-space-summary').textContent = locs.length + ' carpetas · ' + totalFiles + ' archivos · privado';
+      $('suiso-mobile-space-summary').textContent = drives.length + ' discos · ' + locs.length + ' carpetas · privado';
     }
     const mobileInfo = $('suiso-mobile-space-info');
     if (mobileInfo) mobileInfo.classList.remove('hidden');
@@ -389,26 +455,45 @@
     if (shell() && shell().syncSidebarLocation) shell().syncSidebarLocation('recent');
   }
 
-  async function openFolder(rootPath, recordHistory) {
+  async function openFolder(rootPath, recordHistory, opts) {
     const cleaned = (rootPath || '').trim().replace(/^["']|["']$/g, '');
     if (!cleaned) return;
     hideViewerDrawer();
+    const keepExact = !!(opts && opts.keepExactRoot);
+    const parts = keepExact ? { root: cleaned, dir: '' } : decomposeDiskPath(cleaned);
+
     st.virtualMode = 'folder';
-    st.root = cleaned;
-    st.dir = '';
+    st.root = parts.root || cleaned;
+    st.dir = parts.dir || '';
     st.selected.clear();
     st.focusedEntry = null;
     st.activeFile = null;
     saveLS(STORAGE_LAST_ROOT, cleaned);
     const inp = $('ex-root-input');
     if (inp) inp.value = cleaned;
-    if (recordHistory !== false) pushHistory({ virtualMode: 'folder', root: cleaned, dir: '' });
+
     const mobileInfo = $('suiso-mobile-space-info');
     if (mobileInfo) mobileInfo.classList.add('hidden');
-    await loadCurrentDir(false);
+
+    const ok = await loadCurrentDir(false, true);
+    if (!ok && parts.dir) {
+      // Respaldo si el disco padre tiene permisos restringidos: abrir la carpeta exacta como raíz.
+      st.root = cleaned;
+      st.dir = '';
+      await loadCurrentDir(false, false);
+    }
+    if (recordHistory === 'replace') {
+      st.history = [{ virtualMode: 'folder', root: st.root, dir: st.dir }];
+      st.historyIdx = 0;
+      syncNavButtons();
+    } else if (recordHistory !== false) {
+      pushHistory({ virtualMode: 'folder', root: st.root, dir: st.dir });
+    }
     if (st.mode !== 'files') renderCurrentMode();
-    logActivity('Abriste la carpeta “' + cleaned.split(/[\\/]/).filter(Boolean).pop() + '”', 'Archivos');
-    if (shell() && shell().syncSidebarPath) shell().syncSidebarPath(cleaned);
+    if (!(opts && opts.silentActivity)) {
+      logActivity('Abriste la carpeta “' + (cleaned.split(/[\\/]/).filter(Boolean).pop() || cleaned) + '”', 'Archivos');
+    }
+    if (shell() && shell().syncSidebarPath) shell().syncSidebarPath(currentFolderPath());
   }
 
   function navigateToDir(relDir) {
@@ -418,6 +503,7 @@
     st.focusedEntry = null;
     pushHistory({ virtualMode: 'folder', root: st.root, dir: st.dir });
     loadCurrentDir(false);
+    if (shell() && shell().syncSidebarPath) shell().syncSidebarPath(currentFolderPath());
   }
 
   async function goHistory(delta) {
@@ -435,8 +521,9 @@
       st.dir = snap.dir;
       st.selected.clear();
       st.focusedEntry = null;
-      if ($('ex-root-input')) $('ex-root-input').value = snap.root;
+      if ($('ex-root-input')) $('ex-root-input').value = currentFolderPath();
       await loadCurrentDir(false);
+      if (shell() && shell().syncSidebarPath) shell().syncSidebarPath(currentFolderPath());
     }
     syncNavButtons();
   }
@@ -452,10 +539,10 @@
     navigateToDir(parts.join('/'));
   }
 
-  async function loadCurrentDir(append) {
+  async function loadCurrentDir(append, silentOnError) {
     if (!st.root) {
       renderThisPC();
-      return;
+      return true;
     }
     try {
       const res = await adapter().list(st.root, {
@@ -467,22 +554,23 @@
       });
       let entries = res.entries || [];
       if (!uiSettings().showHidden) {
-        entries = entries.filter((e) => !e.name.startsWith('.'));
+        entries = entries.filter((e) => !isSystemNoise(e.name));
       }
       if (append) st.entries = st.entries.concat(entries);
       else st.entries = entries;
-      st.total = res.total || st.entries.length;
+      st.total = uiSettings().showHidden ? (res.total || st.entries.length) : st.entries.length;
       st.offset = st.entries.length;
       st.hasMore = !!res.hasMore;
 
       const folderLabel = st.dir
         ? st.dir.split('/').pop()
-        : (st.root.split(/[\\/]/).filter(Boolean).pop() || st.root);
+        : (res.rootName || st.root.split(/[\\/]/).filter(Boolean).pop() || st.root);
+      const fullPath = currentFolderPath();
 
       renderBreadcrumbs(res.breadcrumbs || []);
       if ($('ex-search-input')) $('ex-search-input').placeholder = 'Buscar en ' + folderLabel + '…';
       if ($('suiso-page-title')) $('suiso-page-title').textContent = folderLabel;
-      if ($('suiso-page-sub')) $('suiso-page-sub').textContent = 'Abrí archivos con los 21 visores integrados o tocá el ícono de una carpeta.';
+      if ($('suiso-page-sub')) $('suiso-page-sub').textContent = fullPath + ' · Usá ↑ o la ruta superior para moverte por tu disco.';
       if ($('suiso-page-meta')) $('suiso-page-meta').textContent = '🔒 Privado · ' + st.total + (st.total === 1 ? ' elemento' : ' elementos');
       if ($('suiso-pane-title')) $('suiso-pane-title').textContent = 'Elementos';
       if ($('titleCaption')) $('titleCaption').textContent = '— Archivos · ' + folderLabel;
@@ -493,8 +581,10 @@
       renderDetailPane();
       syncNavButtons();
       syncActiveRoomPresenter(st.dir, st.activeFile ? st.activeFile.relPath : '', '');
+      return true;
     } catch (err) {
-      toast('Error abriendo carpeta: ' + err.message);
+      if (!silentOnError) toast('Error abriendo carpeta: ' + err.message);
+      return false;
     }
   }
 
@@ -510,6 +600,7 @@
     }
     try {
       const res = await adapter().search(st.root, {
+        dir: st.dir,
         query,
         ext,
         sortBy: st.sortBy,
@@ -611,7 +702,7 @@
       const iconNode = isFolder ? buildFolderNode(entry, true) : buildFileChip(entry);
       const subText = isFolder
         ? (entry._isLocation && typeof entry.entries === 'number'
-            ? ('Carpeta · ' + entry.entries + ' elementos')
+            ? ((entry.kind === 'drive' ? 'Unidad' : entry.kind === 'home' ? 'Carpeta de usuario' : 'Carpeta') + ' · ' + entry.entries + ' elementos')
             : 'Carpeta')
         : (extBadge(entry) + ' · ' + fmtSize(entry.size || 0));
 
@@ -826,22 +917,25 @@
 
     if (target.isDir) {
       const absTarget = fullPathOf(target);
-      const btnPub = document.createElement('button');
-      btnPub.type = 'button';
-      btnPub.className = 'btn success';
-      btnPub.textContent = '▶ Preparar para publicar';
-      btnPub.onclick = () => {
-        if (typeof global.__FG_PUBLISH_FOLDER__ === 'function') global.__FG_PUBLISH_FOLDER__(absTarget);
-      };
-      const btnShare = document.createElement('button');
-      btnShare.type = 'button';
-      btnShare.className = 'btn';
-      btnShare.textContent = '🔗 Compartir sala (QR)';
-      btnShare.onclick = async () => {
-        await openFolder(absTarget);
-        st.mode = 'share';
-        renderCurrentMode();
-      };
+      if (!isWholeDrivePath(absTarget)) {
+        const btnPub = document.createElement('button');
+        btnPub.type = 'button';
+        btnPub.className = 'btn success';
+        btnPub.textContent = '▶ Preparar para publicar';
+        btnPub.onclick = () => {
+          if (typeof global.__FG_PUBLISH_FOLDER__ === 'function') global.__FG_PUBLISH_FOLDER__(absTarget);
+        };
+        const btnShare = document.createElement('button');
+        btnShare.type = 'button';
+        btnShare.className = 'btn';
+        btnShare.textContent = '🔗 Compartir sala (QR)';
+        btnShare.onclick = async () => {
+          await openFolder(absTarget);
+          st.mode = 'share';
+          renderCurrentMode();
+        };
+        actions.append(btnPub, btnShare);
+      }
       const btnDesigns = document.createElement('button');
       btnDesigns.type = 'button';
       btnDesigns.className = 'btn';
@@ -849,7 +943,7 @@
       btnDesigns.onclick = () => {
         if (global.__SUISO_APP__) global.__SUISO_APP__.showScreen('designs');
       };
-      actions.append(btnPub, btnShare, btnDesigns);
+      actions.append(btnDesigns);
     }
 
     const tip = document.createElement('div');
@@ -1109,8 +1203,12 @@
   }
 
   function actionPublishOpenFolder() {
-    const targetPath = (st.focusedEntry && st.focusedEntry.isDir) ? fullPathOf(st.focusedEntry) : st.root;
-    if (!targetPath) {
+    const targetPath = (st.focusedEntry && st.focusedEntry.isDir) ? fullPathOf(st.focusedEntry) : currentFolderPath();
+    if (!targetPath || isWholeDrivePath(targetPath)) {
+      if (isWholeDrivePath(targetPath)) {
+        toast('Abrí una carpeta específica dentro del disco antes de publicarla.');
+        return;
+      }
       if (typeof global.__FG_PUBLISH_FOLDER__ === 'function') global.__FG_PUBLISH_FOLDER__('');
       return;
     }
@@ -1372,7 +1470,8 @@
     renderEntries,
     renderCurrentMode,
     setMode: (m) => { st.mode = m; renderCurrentMode(); },
-    getCurrentRoot: () => st.root,
+    getCurrentRoot: () => currentFolderPath(),
+    getCurrentFolderPath: () => currentFolderPath(),
     actions: {
       newFolder: actionNewFolder,
       rename: actionRename,
@@ -1384,7 +1483,7 @@
       diff: actionCompareTwoFiles,
       publish: actionPublishOpenFolder
     },
-    _ctx: { st, $, adapter, toast, fmtSize, iconFor, openFile, loadCurrentDir }
+    _ctx: { st, $, adapter, toast, fmtSize, iconFor, openFile, loadCurrentDir, currentFolderPath }
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();

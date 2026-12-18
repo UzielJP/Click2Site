@@ -33,7 +33,12 @@
   };
 
   const state = {
+    home: '',
+    primaryHome: '',
+    drives: [],
+    userRoots: [],
     locations: [],
+    booted: false,
     activity: [],
     currentScreen: 'explorer',
     designFilter: 'all',
@@ -353,16 +358,16 @@
           '<span><b>Abrir carpeta</b><small>Entrar y explorar sus archivos con 21 visores.</small></span>' +
           '<span class="folder-choice-arrow">›</span>' +
         '</button>' +
-        '<button class="folder-choice publish-choice" type="button" data-fa-publish>' +
+        (info.onPublish ? '<button class="folder-choice publish-choice" type="button" data-fa-publish>' +
           '<span class="folder-choice-icon">✧</span>' +
           '<span><b>Preparar para publicar</b><small>Revisar privacidad, secretos y elegir uno de los 20 diseños.</small></span>' +
           '<span class="folder-choice-arrow">›</span>' +
-        '</button>' +
-        '<button class="folder-choice" type="button" data-fa-share>' +
+        '</button>' : '') +
+        (info.onShare ? '<button class="folder-choice" type="button" data-fa-share>' +
           '<span class="folder-choice-icon">🔗</span>' +
           '<span><b>Compartir sala en vivo (QR)</b><small>Crear enlaces separados de Ver / Editar en 127.0.0.1 o túnel.</small></span>' +
           '<span class="folder-choice-arrow">›</span>' +
-        '</button>' +
+        '</button>' : '') +
       '</div>' +
       (extraOps.length ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:11px">' + extraOps.join('') + '</div>' : '') +
       '<div class="folder-action-foot">✓ Se revisarán los archivos y secretos antes de compartir. La publicación siempre requiere tu confirmación final.</div>';
@@ -652,8 +657,13 @@
   }
 
   function syncSidebarPath(absPath) {
-    const clean = String(absPath || '').toLowerCase();
-    const match = state.locations.find((l) => l.path && l.path.toLowerCase() === clean);
+    const norm = (p) => String(p || '').toLowerCase().replace(/[\\/]+$/, '');
+    const clean = norm(absPath);
+    if (clean && (clean === norm(state.primaryHome) || clean === norm(state.home))) {
+      syncSidebarLocation('home');
+      return;
+    }
+    const match = state.locations.find((l) => l.path && norm(l.path) === clean);
     syncSidebarLocation(match ? match.id : '');
   }
 
@@ -663,11 +673,23 @@
       const res = await fetch('/api/locations', { headers: { 'X-UI-Token': token }, cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
+        state.home = data.home || '';
+        state.primaryHome = data.primaryHome || data.home || '';
+        state.drives = data.drives || [];
+        state.userRoots = data.userRoots || [];
         state.locations = data.locations || [];
       }
     } catch {}
-    if (global.FischglasExplorer && global.FischglasExplorer._ctx.st.virtualMode === 'thispc') {
-      global.FischglasExplorer.renderThisPC();
+    const ex = global.FischglasExplorer;
+    const hasStandalone = !!new URLSearchParams(global.location.search || '').get('open');
+    if (!state.booted && !hasStandalone && state.primaryHome && ex && ex._ctx && ex._ctx.st.virtualMode === 'thispc' && !ex._ctx.st.root) {
+      state.booted = true;
+      await ex.openFolder(state.primaryHome, 'replace', { silentActivity: true });
+      return;
+    }
+    state.booted = true;
+    if (ex && ex._ctx.st.virtualMode === 'thispc') {
+      ex.renderThisPC();
     }
   }
 
@@ -679,6 +701,15 @@
         if (global.__SUISO_APP__) global.__SUISO_APP__.showScreen('explorer');
         if (id === 'root') {
           if (global.FischglasExplorer) global.FischglasExplorer.showThisPC(true);
+          return;
+        }
+        if (id === 'home') {
+          const homeTarget = state.primaryHome || state.home;
+          if (homeTarget && global.FischglasExplorer) {
+            global.FischglasExplorer.openFolder(homeTarget, true);
+          } else if (global.FischglasExplorer) {
+            global.FischglasExplorer.showThisPC(true);
+          }
           return;
         }
         const found = state.locations.find((l) => l.id === id);
@@ -854,6 +885,9 @@
   global.SuisoShell = {
     settings: state.settings,
     getLocations: () => state.locations,
+    getDrives: () => state.drives,
+    getUserRoots: () => state.userRoots,
+    getPrimaryHome: () => state.primaryHome || state.home,
     logActivity,
     openFolderActions,
     openDialog,
@@ -866,7 +900,12 @@
     onScreenChanged,
     syncSidebarLocation,
     syncSidebarPath,
-    goToThisPC: () => global.FischglasExplorer && global.FischglasExplorer.showThisPC(true)
+    goToThisPC: () => {
+      if (!global.FischglasExplorer) return;
+      const homeTarget = state.primaryHome || state.home;
+      if (homeTarget) global.FischglasExplorer.openFolder(homeTarget, true);
+      else global.FischglasExplorer.showThisPC(true);
+    }
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
