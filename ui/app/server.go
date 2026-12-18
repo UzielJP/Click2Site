@@ -793,7 +793,7 @@ func buildPublishArgs(req uiPublishReq, confirm bool) ([]string, string, func())
 	}
 	if !isUIExternalProvider(mode) {
 		if req.SSHFallback {
-			args = append(args, "--fallback", mode+",ssh")
+			args = append(args, "--fallback", mode+",pinggy,tunnl,ssh")
 		} else {
 			args = append(args, "--fallback", "none")
 		}

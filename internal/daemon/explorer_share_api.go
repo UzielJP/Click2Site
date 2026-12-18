@@ -1427,7 +1427,7 @@ func (d *Daemon) handleShareTunnelStart(w http.ResponseWriter, r *http.Request) 
 	}
 	var req struct {
 		RoomID  string `json:"roomId"`
-		Mode    string `json:"mode"` // quick | ssh
+		Mode    string `json:"mode"` // quick | pinggy | tunnl | ssh
 		Confirm bool   `json:"confirm"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req); err != nil {
@@ -1447,20 +1447,36 @@ func (d *Daemon) handleShareTunnelStart(w http.ResponseWriter, r *http.Request) 
 	if mode == "" {
 		mode = "quick"
 	}
-	if mode != "quick" && mode != "ssh" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "modo inválido para túnel de sala (quick o ssh)"})
+	switch mode {
+	case "quick", "pinggy", "tunnl", "ssh":
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "modo inválido para túnel de sala (quick, pinggy, tunnl o ssh)"})
 		return
 	}
 
-	var tun tunnel.Tunnel
-	var err error
-	if d.opts.TunnelFactory != nil {
-		tun, err = d.opts.TunnelFactory(mode)
-	} else if mode == "ssh" {
-		tun = &tunnel.SSH{}
-	} else {
-		tun = &tunnel.Quick{}
+	buildShareTunnel := func(m string) (tunnel.Tunnel, error) {
+		if d.opts.TunnelFactory != nil {
+			return d.opts.TunnelFactory(m)
+		}
+		switch m {
+		case "pinggy":
+			return &tunnel.Pinggy{}, nil
+		case "tunnl":
+			return &tunnel.Tunnl{}, nil
+		case "ssh":
+			return &tunnel.SSH{}, nil
+		default:
+			return &tunnel.Quick{}, nil
+		}
 	}
+
+	modes := []string{mode}
+	if mode == "quick" && d.opts.TunnelFactory == nil {
+		modes = []string{"quick", "pinggy", "tunnl", "ssh"}
+	}
+
+	// Validar que el modo principal pueda construirse antes de lanzar goroutines.
+	firstTun, err := buildShareTunnel(modes[0])
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
@@ -1473,8 +1489,7 @@ func (d *Daemon) handleShareTunnelStart(w http.ResponseWriter, r *http.Request) 
 		parentCtx = context.Background()
 	}
 	tCtx, tCancel := context.WithCancel(parentCtx)
-	st := &shareTunnel{roomID: req.RoomID, mode: mode, cancel: tCancel, done: make(chan struct{})}
-	events := make(chan tunnel.Event, 16)
+	st := &shareTunnel{roomID: req.RoomID, mode: modes[0], cancel: tCancel, done: make(chan struct{})}
 	readyCh := make(chan string, 1)
 
 	d.mu.Lock()
@@ -1483,29 +1498,62 @@ func (d *Daemon) handleShareTunnelStart(w http.ResponseWriter, r *http.Request) 
 
 	go func() {
 		defer close(st.done)
-		defer close(events)
-		if err := tun.Run(tCtx, sum.GuestPort, events); err != nil && tCtx.Err() == nil {
-			st.mu.Lock()
-			st.lastErr = err.Error()
-			st.mu.Unlock()
-		}
-	}()
-	go func() {
 		sent := false
-		for ev := range events {
-			if ev.URL != "" {
-				st.mu.Lock()
-				st.publicURL = ev.URL
-				st.mu.Unlock()
-				if !sent {
-					sent = true
-					readyCh <- ev.URL
+		for i, m := range modes {
+			if tCtx.Err() != nil {
+				return
+			}
+			var tun tunnel.Tunnel
+			var bErr error
+			if i == 0 {
+				tun = firstTun
+			} else {
+				tun, bErr = buildShareTunnel(m)
+				if bErr != nil {
+					st.mu.Lock()
+					st.lastErr = bErr.Error()
+					st.mu.Unlock()
+					continue
 				}
 			}
-			if ev.Err != nil {
+			st.mu.Lock()
+			st.mode = m
+			st.mu.Unlock()
+
+			events := make(chan tunnel.Event, 16)
+			gotURL := false
+			evDone := make(chan struct{})
+			go func() {
+				defer close(evDone)
+				for ev := range events {
+					if ev.URL != "" {
+						gotURL = true
+						st.mu.Lock()
+						st.publicURL = ev.URL
+						st.lastErr = ""
+						st.mu.Unlock()
+						if !sent {
+							sent = true
+							readyCh <- ev.URL
+						}
+					}
+					if ev.Err != nil {
+						st.mu.Lock()
+						st.lastErr = ev.Err.Error()
+						st.mu.Unlock()
+					}
+				}
+			}()
+			runErr := tun.Run(tCtx, sum.GuestPort, events)
+			close(events)
+			<-evDone
+			if runErr != nil && tCtx.Err() == nil {
 				st.mu.Lock()
-				st.lastErr = ev.Err.Error()
+				st.lastErr = runErr.Error()
 				st.mu.Unlock()
+			}
+			if gotURL || tCtx.Err() != nil {
+				return
 			}
 		}
 	}()
@@ -1513,7 +1561,7 @@ func (d *Daemon) handleShareTunnelStart(w http.ResponseWriter, r *http.Request) 
 	var pubURL string
 	select {
 	case pubURL = <-readyCh:
-	case <-time.After(12 * time.Second):
+	case <-time.After(25 * time.Second):
 	case <-r.Context().Done():
 	}
 
@@ -1521,12 +1569,13 @@ func (d *Daemon) handleShareTunnelStart(w http.ResponseWriter, r *http.Request) 
 	if pubURL == "" {
 		pubURL = st.publicURL
 	}
+	activeMode := st.mode
 	lastErr := st.lastErr
 	st.mu.Unlock()
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"roomId":    req.RoomID,
-		"mode":      mode,
+		"mode":      activeMode,
 		"guestPort": sum.GuestPort,
 		"publicUrl": pubURL,
 		"error":     lastErr,

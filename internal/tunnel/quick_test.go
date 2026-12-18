@@ -47,23 +47,23 @@ func TestFakeCloudflared(t *testing.T) {
 	case "stuck-on-quic":
 		if protocol == "quic" {
 			fmt.Printf("Your quick Tunnel has been created! Visit it at: %s\n", os.Getenv("PROMPT2SITE_FAKE_BAD_URL"))
-			select {}
+			time.Sleep(time.Hour)
 		}
 	case "stuck-always":
 		fmt.Printf("Your quick Tunnel has been created! Visit it at: %s\n", os.Getenv("PROMPT2SITE_FAKE_BAD_URL"))
-		select {}
+		time.Sleep(time.Hour)
 	case "named":
-		select {} // el named no imprime URL (es fija)
+		time.Sleep(time.Hour) // el named no imprime URL (es fija)
 	case "ssh":
 		fmt.Println(os.Getenv("PROMPT2SITE_FAKE_URL"))
 		if u2 := os.Getenv("PROMPT2SITE_FAKE_URL2"); u2 != "" {
 			time.Sleep(300 * time.Millisecond)
 			fmt.Println(u2)
 		}
-		select {}
+		time.Sleep(time.Hour)
 	}
 	fmt.Printf("Your quick Tunnel has been created! Visit it at: %s\n", os.Getenv("PROMPT2SITE_FAKE_URL"))
-	select {}
+	time.Sleep(time.Hour)
 }
 
 // newFakeQuick arma un Quick que usa el proceso helper con el modo dado y
@@ -222,7 +222,7 @@ func TestQuickBothStuckEmitsEventExit(t *testing.T) {
 	t.Setenv("PROMPT2SITE_FAKE_BAD_URL", badSrv.URL)
 
 	q, _, events := newFakeQuick(t, "stuck-always")
-	q.ReadyTimeout = 300 * time.Millisecond
+	q.ReadyTimeout = 350 * time.Millisecond
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

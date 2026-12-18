@@ -1446,7 +1446,7 @@ func (d *Daemon) handleSiteFallback(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		switch m {
-		case "quick", "named", "ssh":
+		case "quick", "named", "pinggy", "tunnl", "ssh":
 			normModes = append(normModes, m)
 		default:
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "modo inválido: " + raw})

@@ -83,9 +83,9 @@ func (c *ctx) cmdPublish(args []string) int {
 	isExternal := provider.IsExternalProvider(opts.mode)
 	if !isExternal {
 		switch opts.mode {
-		case "quick", "named", "ssh":
+		case "quick", "named", "pinggy", "tunnl", "ssh":
 		default:
-			return c.publishFail(opts.jsonStream, "validate", "invalid_args", "click2site publish: modo inválido %q (quick, named, ssh, netlify, vercel o cloudflare-workers)", opts.mode)
+			return c.publishFail(opts.jsonStream, "validate", "invalid_args", "suiso publish: modo inválido %q (quick, named, pinggy, tunnl, ssh, cloudflare-workers, netlify, vercel o github-pages)", opts.mode)
 		}
 	}
 	wantsPassword := opts.passwordFile != "" || opts.passwordStdin
@@ -166,9 +166,9 @@ func (c *ctx) cmdPublish(args []string) int {
 			continue
 		}
 		switch m {
-		case "quick", "named", "ssh":
+		case "quick", "named", "pinggy", "tunnl", "ssh":
 		default:
-			return c.publishFail(opts.jsonStream, "validate", "invalid_args", "click2site publish: modo de respaldo inválido %q", m)
+			return c.publishFail(opts.jsonStream, "validate", "invalid_args", "suiso publish: modo de respaldo inválido %q", m)
 		}
 	}
 	if len(externalInModes) > 1 && !opts.confirmProviderSwitch {
@@ -270,7 +270,7 @@ func (c *ctx) cmdPublish(args []string) int {
 		}
 		if opts.mode == "named" && len(modes) > 1 {
 			for _, m := range modes[1:] {
-				if m == "ssh" || m == "quick" {
+				if m == "ssh" || m == "quick" || m == "pinggy" || m == "tunnl" {
 					sum.Warnings = append(sum.Warnings, fmt.Sprintf("aviso de respaldo: pasar de named a %s cambiará la URL pública mientras dure el respaldo (desactivalo con --fallback none)", m))
 					break
 				}
@@ -1101,13 +1101,17 @@ func (o *publishOpts) fallbackModes() []string {
 	}
 	switch o.mode {
 	case "named":
-		return []string{"named", "ssh"}
+		return []string{"named", "pinggy", "ssh"}
+	case "pinggy":
+		return []string{"pinggy", "tunnl", "ssh"}
+	case "tunnl":
+		return []string{"tunnl", "pinggy", "ssh"}
 	case "ssh":
 		return []string{"ssh"}
-	case "netlify", "vercel", "cloudflare-workers", "mock":
+	case "netlify", "vercel", "cloudflare-workers", "github-pages", "mock":
 		return []string{o.mode}
 	default:
-		return []string{"quick", "ssh"}
+		return []string{"quick", "pinggy", "tunnl", "ssh"}
 	}
 }
 

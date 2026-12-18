@@ -445,6 +445,10 @@ func (d *Daemon) tunnelFor(st *site, mode string) (tunnel.Tunnel, error) {
 			return nil, fmt.Errorf("named: falta la URL pública (--public-url)")
 		}
 		return &tunnel.Named{Token: tok, PublicURL: st.cfg.PublicURL}, nil
+	case "pinggy":
+		return &tunnel.Pinggy{}, nil
+	case "tunnl":
+		return &tunnel.Tunnl{}, nil
 	case "ssh":
 		return &tunnel.SSH{}, nil
 	}
@@ -726,11 +730,15 @@ func loadSiteConfig(siteDir string) (server.SiteConfig, error) {
 func defaultModes(mode string) []string {
 	switch mode {
 	case "named":
-		return []string{"named", "ssh"}
+		return []string{"named", "pinggy", "ssh"}
+	case "pinggy":
+		return []string{"pinggy", "tunnl", "ssh"}
+	case "tunnl":
+		return []string{"tunnl", "pinggy", "ssh"}
 	case "ssh":
 		return []string{"ssh"}
 	default:
-		return []string{"quick", "ssh"}
+		return []string{"quick", "pinggy", "tunnl", "ssh"}
 	}
 }
 

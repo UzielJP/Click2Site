@@ -2166,12 +2166,14 @@
         return;
       }
       const allModes = [
-        { id: 'quick', label: 'Enlace temporal (quick)' },
-        { id: 'named', label: 'Enlace propio (named)' },
+        { id: 'quick', label: 'Enlace temporal (Cloudflare Quick)' },
+        { id: 'named', label: 'Enlace propio (Cloudflare Named)' },
+        { id: 'pinggy', label: 'Respaldo rápido Pinggy (SSH 443)' },
+        { id: 'tunnl', label: 'Respaldo SSH open source (tunnl.gg)' },
         { id: 'ssh', label: 'Respaldo SSH (localhost.run)' },
+        { id: 'cloudflare-workers', label: 'Cloudflare Workers (Static Assets)' },
         { id: 'netlify', label: 'Netlify (hosting estático)' },
         { id: 'vercel', label: 'Vercel (hosting estático)' },
-        { id: 'cloudflare-workers', label: 'Cloudflare Workers (Static Assets)' },
         { id: 'github-pages', label: 'GitHub Pages (API sin Git)' }
       ];
       const optsHtml = sites.map((s) => '<option value="' + esc(s.name) + '">' + esc(s.name + ' (' + friendlyModeName(s.provider || s.mode) + ')') + '</option>').join('');
