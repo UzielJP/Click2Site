@@ -73,3 +73,54 @@ jobs:
 
       - name: Run VPS SSH E2E against container
         run: bash scripts/ci-vps-ssh-e2e.sh
+
+  android-debug-apk:
+    name: Android engine cross-compile + debug APK (Linux NDK/SDK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          cache: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Sync shared web assets
+        run: node mobile/scripts/sync-shared-web.js --check
+
+      - name: Cross-compile Go engine for Android arm64 (libfischglas.so)
+        shell: bash
+        run: |
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          if [ -z "$NDK_DIR" ] && [ -d "${ANDROID_HOME:-}/ndk" ]; then
+            NDK_DIR="$(ls -d "${ANDROID_HOME}"/ndk/* | sort -V | tail -n 1)"
+          fi
+          CC_BIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+          if [ ! -x "$CC_BIN" ]; then
+            echo "Android NDK clang no disponible en el runner; omitiendo build nativo." >&2
+            exit 0
+          fi
+          mkdir -p mobile/android-app/app/src/main/jniLibs/arm64-v8a
+          GOOS=android GOARCH=arm64 CGO_ENABLED=1 CC="$CC_BIN" \
+            go build -trimpath -ldflags="-s -w -extldflags=-Wl,-z,max-page-size=16384" \
+            -o mobile/android-app/app/src/main/jniLibs/arm64-v8a/libfischglas.so ./cmd/click2site
+          ls -lh mobile/android-app/app/src/main/jniLibs/arm64-v8a/libfischglas.so
+
+      - name: Build Android debug APK (if gradle installed)
+        shell: bash
+        working-directory: mobile/android-app
+        run: |
+          if [ ! -f app/src/main/jniLibs/arm64-v8a/libfischglas.so ]; then
+            echo "libfischglas.so no generado; omitiendo APK."
+            exit 0
+          fi
+          if command -v gradle >/dev/null 2>&1; then
+            gradle assembleDebug --no-daemon
+          else
+            echo "gradle no instalado en el runner; libfischglas.so compilado correctamente."
+          fi

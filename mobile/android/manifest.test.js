@@ -59,3 +59,39 @@ test('iOS Info.plist.additions.xml declara CFBundleDocumentTypes con LSHandlerRa
     assert.ok(plist.includes(`<string>${uti}</string>`), 'falta UTI iOS: ' + uti);
   }
 });
+
+test('Paso 7: mobile-adapter.js (SAF) fue eliminado y mobile/www/index.html usa el adaptador HTTP compartido', () => {
+  const safPath = path.join(__dirname, '../www/mobile-adapter.js');
+  assert.equal(fs.existsSync(safPath), false, 'mobile-adapter.js (SAF) debía eliminarse al unificar FileAdapter');
+
+  const html = fs.readFileSync(path.join(__dirname, '../www/index.html'), 'utf8');
+  assert.ok(!html.includes('mobile-adapter.js'), 'index.html móvil no debe referenciar mobile-adapter.js');
+  assert.ok(html.includes('./shared/file-adapter.js'), 'index.html móvil debe usar ./shared/file-adapter.js');
+  assert.ok(html.includes('Las salas compartidas se crean desde PC'), 'index.html móvil debe explicar el rol invitado');
+  assert.ok(html.includes('modo reducido'), 'index.html móvil debe ofrecer modo reducido si se niega permiso');
+  assert.ok(html.includes('__FG_OPEN_STANDALONE__'), 'index.html móvil debe manejar content:// suelto');
+  assert.ok(html.includes('__FG_ON_BACK__'), 'index.html móvil debe manejar botón atrás');
+});
+
+test('Paso 7: mobile/android-app AndroidManifest.xml y network_security_config.xml cumplen seguridad y 21 visores', () => {
+  const manifestPath = path.join(__dirname, '../android-app/app/src/main/AndroidManifest.xml');
+  const xml = fs.readFileSync(manifestPath, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+
+  assert.match(xml, /android:extractNativeLibs="true"/);
+  assert.match(xml, /android:name="\.FischglasEngineService"[\s\S]*?android:exported="false"/);
+  assert.match(xml, /android:networkSecurityConfig="@xml\/network_security_config"/);
+  assert.match(xml, /android:configChanges="[^"]*orientation[^"]*screenSize/);
+
+  const viewBlockMatch = xml.match(/<intent-filter>[\s\S]*?action\.VIEW[\s\S]*?<\/intent-filter>/);
+  assert.ok(viewBlockMatch, 'falta ACTION_VIEW en android-app AndroidManifest.xml');
+  const mimes = [];
+  const re = /android:mimeType="([^"]+)"/g;
+  let m;
+  while ((m = re.exec(viewBlockMatch[0])) !== null) mimes.push(m[1]);
+  assert.equal(new Set(mimes).size, mimes.length, 'mimeTypes duplicados en android-app AndroidManifest.xml');
+  assert.ok(mimes.includes('application/pdf') && mimes.includes('application/vnd.android.package-archive') && mimes.includes('application/gpx+xml'));
+
+  const netSec = fs.readFileSync(path.join(__dirname, '../android-app/app/src/main/res/xml/network_security_config.xml'), 'utf8');
+  assert.match(netSec, /<base-config\s+cleartextTrafficPermitted="false"\s*\/>/);
+  assert.match(netSec, /<domain\s+includeSubdomains="false">127\.0\.0\.1<\/domain>/);
+});

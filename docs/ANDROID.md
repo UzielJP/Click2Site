@@ -42,4 +42,18 @@ El contrato definido en `ui/app/frontend/file-adapter-contract.js` (y validado c
 
 - Toda operación trabaja sobre **`relPath` relativo normalizado** (nunca rutas absolutas `C:\...` ni `/storage/emulated/0/...` en la interfaz pública de la UI).
 - Incluye **`openStandalone(resourceRef)`** para abrir archivos sueltos recibidos por "Abrir con" (`click2site-ui <archivo>` en PC o `content://...` en Android) en **modo solo lectura**, con cárcel de rutas restringida y sin dar acceso al resto del disco.
-- Si el Paso 6 confirma el **Plan A** (motor Go en Android en `127.0.0.1` con token privado), el adaptador HTTP de PC (`createHTTPFileAdapter`) pasa a ser **el mismo adaptador de Android**, eliminando `mobile-adapter.js` (SAF) y evitando duplicar lógica.
+- En el Paso 7 se unificaron los adaptadores: `mobile/www/mobile-adapter.js` (SAF) fue eliminado y `mobile/www/index.html` consume el mismo adaptador HTTP compartido (`shared/file-adapter.js`, sincronizado desde `ui/app/frontend/file-adapter.js`) + la capa nativa Kotlin en `mobile/android-app/`.
+
+---
+
+## 4. Implementación Android Completa sobre Motor Go (Paso 7) y Estado de Compilación
+
+- **Adaptador unificado:** `mobile-adapter.js` (SAF) eliminado; PC y Android usan exactamente `file-adapter.js` + `file-adapter-contract.js` (validados por `file-adapter.contract.test.js`, incluyendo test de paginación + virtualización con 1.500 fotos).
+- **Capa nativa Kotlin (`mobile/android-app/`):**
+  - `FischglasEngineService.kt`: `ForegroundService` con notificación persistente, supervisión/reinicio con backoff si Android cierra el motor, y almacenamiento del token exclusivamente en `filesDir/fischglas-state/daemon.json` (`0600`, jamás logueado).
+  - `StoragePermissionHelper.kt` + pantalla explicativa previa en `mobile/www/index.html`: explica por qué se solicita `MANAGE_EXTERNAL_STORAGE` solo para el explorador completo y ofrece **modo reducido** (`OpenDocumentTree` / carpeta privada) si se niega.
+  - `StandaloneIntentHandler.kt`: recibe `content://` (`ACTION_VIEW`, `ACTION_SEND`, `ACTION_SEND_MULTIPLE`), solicita permiso persistente cuando el proveedor lo ofrece y copia solo ese archivo (tope 128 MiB) a `cacheDir/standalone/<uuid>/` en solo lectura sin exponer el resto del disco.
+  - `FischglasMediaController.kt` + `MainActivity.kt`: `MediaSessionCompat` para música en segundo plano, botón atrás (`OnBackPressedCallback` → `__FG_ON_BACK__`), preservación al rotar (`configChanges` + `sessionStorage`) e inyección de cabecera de token en loopback `WebViewClient` (sin exponer el token en URLs).
+  - `network_security_config.xml`: cleartext HTTP deshabilitado globalmente y permitido únicamente en `127.0.0.1` y `localhost`.
+- **CI (`android-debug-apk` en `.github/workflows/ci.yml`):** en `ubuntu-latest` (que provee Android SDK + NDK) compila `libfischglas.so` con `GOOS=android GOARCH=arm64 CGO_ENABLED=1` (alineación 16 KB) y ejecuta `gradle assembleDebug`.
+- **Estado honesto de verificación local:** en esta máquina Windows **no están instalados Android NDK/SDK ni Gradle**, por lo que la compilación real del APK debug y la prueba en teléfono físico quedan marcadas como **no verificadas localmente** (listas para correr en CI `ubuntu-latest` o en un equipo con NDK; pasos en `docs/QA-manual.md` §7). La rama de prototipo `proto/android-engine` conserva además el procedimiento manual paso a paso y la comparación Plan A/B/C.

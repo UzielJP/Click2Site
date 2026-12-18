@@ -162,3 +162,27 @@ function runFileAdapterContractSuite(label, factory) {
 
 runFileAdapterContractSuite('memory', async (files) => ({ adapter: createMemoryFileAdapter(files) }));
 runFileAdapterContractSuite('http-pc-and-android', startFakePCServer);
+
+test('Rendimiento Paso 7: paginación y virtualización en carpeta de 1.500 fotos mantiene <= 30 filas activas', async () => {
+  const core = require('./explorer-core.js');
+  const bulk = {};
+  for (let i = 0; i < 1500; i++) {
+    bulk[`camara/IMG_${String(i).padStart(4, '0')}.jpg`] = 'jpg';
+  }
+  const { adapter, close } = await startFakePCServer(bulk);
+  try {
+    const p1 = await adapter.list({ dir: 'camara', offset: 0, limit: 200 });
+    assert.equal(p1.total, 1500);
+    assert.equal(p1.entries.length, 200);
+    assert.equal(p1.hasMore, true);
+
+    const p2 = await adapter.list({ dir: 'camara', offset: 200, limit: 200 });
+    assert.equal(p2.entries.length, 200);
+    assert.equal(p2.entries[0].name, 'IMG_0200.jpg');
+
+    const win = core.computeVisibleWindow(1500, 56 * 500, 56, 640, 8);
+    assert.ok((win.end - win.start) <= 30, 'la ventana virtualizada excede el presupuesto de 30 filas DOM: ' + (win.end - win.start));
+  } finally {
+    await close();
+  }
+});
