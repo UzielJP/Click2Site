@@ -1,11 +1,17 @@
 package daemon
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -157,8 +163,62 @@ func TestDaemonBlocksForeignOriginAndHostOnWrites(t *testing.T) {
 	reqOK.Header.Set("Origin", "http://127.0.0.1:51234")
 	recOK := httptest.NewRecorder()
 	h.ServeHTTP(recOK, reqOK)
-	if recOK.Code != http.StatusOK {
-		t.Fatalf("GET /health con Origin loopback válido devolvió %d, esperaba 200", recOK.Code)
+	if recOK.Code != http.StatusOK || recOK.Header().Get("Access-Control-Allow-Origin") != "http://127.0.0.1:51234" {
+		t.Fatalf("GET /health con Origin loopback válido devolvió %d (ACAO=%q)", recOK.Code, recOK.Header().Get("Access-Control-Allow-Origin"))
+	}
+
+	// Preflight OPTIONS entre puertos loopback (reconexión Android WebView) devuelve 204;
+	// desde un origen externo sigue bloqueado con 403.
+	reqOptOK := httptest.NewRequest(http.MethodOptions, "http://127.0.0.1:43210/explorer/list", nil)
+	reqOptOK.Header.Set("Origin", "http://127.0.0.1:51234")
+	recOptOK := httptest.NewRecorder()
+	h.ServeHTTP(recOptOK, reqOptOK)
+	if recOptOK.Code != http.StatusNoContent {
+		t.Fatalf("OPTIONS loopback devolvió %d, esperaba 204", recOptOK.Code)
+	}
+	reqOptBad := httptest.NewRequest(http.MethodOptions, "http://127.0.0.1:43210/explorer/list", nil)
+	reqOptBad.Header.Set("Origin", "https://evil.example")
+	recOptBad := httptest.NewRecorder()
+	h.ServeHTTP(recOptBad, reqOptBad)
+	if recOptBad.Code != http.StatusForbidden {
+		t.Fatalf("OPTIONS origen ajeno devolvió %d, esperaba 403", recOptBad.Code)
+	}
+}
+
+func TestDaemonExplorerFileThumbnailDownscalesImage(t *testing.T) {
+	dir := t.TempDir()
+	img := image.NewRGBA(image.Rect(0, 0, 800, 600))
+	for y := 0; y < 600; y++ {
+		for x := 0; x < 800; x++ {
+			img.Set(x, y, color.RGBA{R: 30, G: 140, B: 220, A: 255})
+		}
+	}
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "foto.png"), pngBuf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	d := &Daemon{token: "tok-thumb", stateDir: t.TempDir()}
+	h := d.api()
+
+	u := "http://127.0.0.1:43210/explorer/file?root=" + url.QueryEscape(dir) + "&path=foto.png&thumb=1"
+	req := httptest.NewRequest(http.MethodGet, u, nil)
+	req.Header.Set("X-Fischglas-Token", d.token)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/jpeg" {
+		t.Fatalf("GET thumb=1 code=%d ct=%q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	decoded, err := jpeg.Decode(bytes.NewReader(rec.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("miniatura JPEG inválida: %v", err)
+	}
+	b := decoded.Bounds()
+	if b.Dx() > thumbMaxEdge || b.Dy() > thumbMaxEdge || b.Dx() != 160 || b.Dy() != 120 {
+		t.Fatalf("dimensiones inesperadas de miniatura: %dx%d (esperaba 160x120)", b.Dx(), b.Dy())
 	}
 }
 

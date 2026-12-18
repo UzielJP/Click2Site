@@ -192,8 +192,10 @@
       reducedMode: !!saved.reducedMode,
       entries: [],
       recent: [],
-      activeHandle: null
+      activeHandle: null,
+      listSeq: 0
     };
+    let searchTimer = null;
 
     function persistState() {
       try {
@@ -217,10 +219,37 @@
       toast._t = setTimeout(() => { $('m-toast').hidden = true; }, 3200);
     }
 
-    function showBanner(text) {
+    function showBanner(text, withReconnect) {
       const b = $('m-banner');
       if (!text) { b.hidden = true; b.textContent = ''; return; }
-      b.textContent = text;
+      b.textContent = '';
+      const span = document.createElement('span');
+      span.textContent = text;
+      b.appendChild(span);
+      if (withReconnect && nativeBridge && typeof nativeBridge.ensureEngine === 'function') {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'm-btn primary';
+        btn.style.marginLeft = '10px';
+        btn.style.marginTop = '6px';
+        btn.textContent = 'Reconectar motor';
+        btn.onclick = () => {
+          btn.disabled = true;
+          btn.textContent = 'Reconectando…';
+          try {
+            const raw = nativeBridge.ensureEngine();
+            const parsed = raw ? JSON.parse(raw) : null;
+            if (parsed && parsed.baseURL && parsed.token) {
+              window.__FG_UPDATE_ENGINE__(parsed);
+              return;
+            }
+          } catch {}
+          btn.disabled = false;
+          btn.textContent = 'Reconectar motor';
+          toast('El motor local sigue iniciando, reintentá en un segundo.');
+        };
+        b.appendChild(btn);
+      }
       b.hidden = false;
     }
 
@@ -351,7 +380,7 @@
       chip.className = 'file-chip ' + tone;
       if (e.category === 'image' && state.root) {
         const img = document.createElement('img');
-        img.src = ad.fileURL(state.root, e.relPath, false);
+        img.src = ad.thumbURL ? ad.thumbURL(state.root, e.relPath) : ad.fileURL(state.root, e.relPath, false);
         img.loading = 'lazy';
         img.decoding = 'async';
         img.alt = '';
@@ -481,7 +510,18 @@
       $('m-pane-title').textContent = state.dir ? 'Elementos' : 'Carpetas y ubicaciones';
 
       if (!window.__FG_ENGINE__ || !window.__FG_ENGINE__.baseURL) {
-        showBanner('Motor Go local no conectado (abrí la app Android o el servidor de escritorio en 127.0.0.1).');
+        if (nativeBridge && typeof nativeBridge.ensureEngine === 'function') {
+          try {
+            const raw = nativeBridge.ensureEngine();
+            const parsed = raw ? JSON.parse(raw) : null;
+            if (parsed && parsed.baseURL && parsed.token) {
+              window.__FG_ENGINE__ = Object.assign({}, window.__FG_ENGINE__ || {}, parsed);
+            }
+          } catch {}
+        }
+      }
+      if (!window.__FG_ENGINE__ || !window.__FG_ENGINE__.baseURL) {
+        showBanner('Motor Go local iniciando en 127.0.0.1…', true);
         $('m-load-more-wrap').hidden = true;
         renderVirtualizedRows($('m-list-view'), []);
         return;
@@ -497,11 +537,13 @@
         showBanner('');
       }
 
+      const seq = ++state.listSeq;
       try {
         const q = ($('m-search').value || '').trim();
         const res = q
-          ? await ad.search(state.root, { query: q, sortBy: state.sortBy, limit: PAGE_LIMIT })
+          ? await ad.search(state.root, { dir: state.dir, query: q, sortBy: state.sortBy, limit: PAGE_LIMIT })
           : await ad.list(state.root, { dir: state.dir, sortBy: state.sortBy, offset: append ? state.offset : 0, limit: PAGE_LIMIT });
+        if (seq !== state.listSeq) return;
         if (append) state.entries = state.entries.concat(res.entries || []);
         else state.entries = res.entries || [];
         state.total = res.total || state.entries.length;
@@ -517,6 +559,8 @@
         renderVirtualizedRows($('m-list-view'), state.entries);
         persistState();
       } catch (err) {
+        if (seq !== state.listSeq) return;
+        showBanner('Error conectando con el motor local en 127.0.0.1: ' + err.message, true);
         toast('Error listando carpeta: ' + err.message);
       }
     }
@@ -590,19 +634,38 @@
     }
     window.__FG_ON_BACK__ = goBack;
 
+    // Actualización en vivo del puerto/token cuando Android reinicia el motor Go.
+    window.__FG_UPDATE_ENGINE__ = function (cfg) {
+      if (!cfg || !cfg.baseURL || !cfg.token) return;
+      const hadEngine = !!(window.__FG_ENGINE__ && window.__FG_ENGINE__.baseURL);
+      window.__FG_ENGINE__ = Object.assign({}, window.__FG_ENGINE__ || {}, cfg);
+      if (!state.root && cfg.defaultRoot) {
+        state.root = cfg.defaultRoot;
+        $('m-perm-explainer').hidden = true;
+      }
+      if (!state.viewing && (!hadEngine || !state.entries.length || !$('m-banner').hidden)) {
+        renderList(false);
+      }
+    };
+
     // Notificación de permiso concedido / modo reducido desde MainActivity.kt.
     window.__FG_SET_ROOT__ = function (rootPath, isReduced) {
-      state.root = rootPath || '';
-      state.dir = '';
+      const nextRoot = rootPath || '';
+      const changed = nextRoot !== state.root || !!isReduced !== state.reducedMode;
+      state.root = nextRoot;
+      if (changed) state.dir = '';
       state.reducedMode = !!isReduced;
       $('m-perm-explainer').hidden = true;
       persistState();
-      renderList(false);
+      if (changed || !state.entries.length) renderList(false);
     };
 
     $('m-back').onclick = goBack;
     $('m-up').onclick = () => { if (state.dir) goBack(); };
-    $('m-search').oninput = () => renderList(false);
+    $('m-search').oninput = () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => renderList(false), 350);
+    };
     $('m-sort').onchange = (ev) => { state.sortBy = ev.target.value; persistState(); renderList(false); };
     $('m-load-more').onclick = () => renderList(true);
     $('m-sheet-close').onclick = closeSheet;
@@ -677,7 +740,7 @@
             });
             return;
           }
-          const res = await ad.search(state.root, { category: kind, limit: 150 });
+          const res = await ad.search(state.root, { dir: state.dir, category: kind, limit: 150 });
           const items = res.entries || [];
           out.textContent = '';
           if (!items.length) { out.innerHTML = '<p class="m-empty">No encontramos archivos de esa categoría.</p>'; return; }

@@ -170,7 +170,9 @@
       thumb.loading = 'lazy';
       thumb.decoding = 'async';
       thumb.alt = entry.name;
-      thumb.src = adapter().fileURL(entry._root || st.root, entry.relPath, false);
+      thumb.src = adapter().thumbURL
+        ? adapter().thumbURL(entry._root || st.root, entry.relPath)
+        : adapter().fileURL(entry._root || st.root, entry.relPath, false);
       chip.appendChild(thumb);
     } else {
       chip.textContent = extBadge(entry);

@@ -5,9 +5,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -17,15 +19,18 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
+import java.io.FilterInputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Actividad principal Android sobre el motor Go empaquetado (Paso 7).
+ * Actividad principal Android sobre el motor Go empaquetado (Suisō Móvil):
  * - Usa el mismo FileAdapter HTTP de PC contra 127.0.0.1:<puerto> con token privado.
- * - Inyecta el token en cabeceras HTTP para recursos <img>/<audio>/<video> sin ponerlo en URLs ni logs.
- * - Soporta pantalla explicativa de permisos + modo reducido, content:// en caché de solo lectura,
- *   botón atrás navegando carpetas/visores, rotación y MediaSession en segundo plano.
+ * - Actualiza en vivo puerto/token en la WebView si Android reinicia libfischglas.so.
+ * - Reescribe peticiones de medios/miniaturas al puerto vivo actual, reenvía cabeceras Range
+ *   para audio/video y cierra siempre cada HttpURLConnection sin fugas de sockets.
+ * - Recupera el renderizador WebView ante OOM (onRenderProcessGone) y conserva la carpeta actual al volver.
  */
 class MainActivity : AppCompatActivity() {
 
@@ -33,12 +38,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var mediaController: FischglasMediaController
     private var engineService: FischglasEngineService? = null
     private var bound = false
+    private var uiLoaded = false
+    private var hadAllFilesAccess = false
     private var pendingIntent: Intent? = null
 
     private val pickReducedFolderLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             val fallback = (getExternalFilesDir(null) ?: filesDir).absolutePath
-            val rootToUse = if (uri != null) {
+            if (uri != null) {
                 try {
                     contentResolver.takePersistableUriPermission(
                         uri,
@@ -46,12 +53,9 @@ class MainActivity : AppCompatActivity() {
                     )
                 } catch (_: SecurityException) {
                 }
-                fallback
-            } else {
-                fallback
             }
             runOnUiThread {
-                val q = JSONObject.quote(rootToUse)
+                val q = JSONObject.quote(fallback)
                 webView.evaluateJavascript("window.__FG_SET_ROOT__ && window.__FG_SET_ROOT__($q, true);", null)
             }
         }
@@ -61,10 +65,21 @@ class MainActivity : AppCompatActivity() {
             val svc = (service as FischglasEngineService.LocalBinder).service()
             engineService = svc
             bound = true
-            Thread {
-                val ep = svc.waitForEndpoint(6000L)
+            svc.setEndpointListener { ep ->
                 runOnUiThread {
-                    loadExplorerUI(ep)
+                    if (uiLoaded) {
+                        pushEngineConfigToWebView(ep)
+                    }
+                }
+            }
+            Thread {
+                val ep = svc.waitForEndpoint(12000L)
+                runOnUiThread {
+                    if (!uiLoaded) {
+                        loadExplorerUI(ep)
+                    } else if (ep != null) {
+                        pushEngineConfigToWebView(ep)
+                    }
                     pendingIntent?.let {
                         handleIncomingIntent(it)
                         pendingIntent = null
@@ -79,21 +94,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         mediaController = FischglasMediaController(this)
+        hadAllFilesAccess = StoragePermissionHelper.hasAllFilesAccess()
         pendingIntent = intent
 
-        webView = WebView(this).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.allowFileAccess = false
-            settings.allowContentAccess = false
-            addJavascriptInterface(NativeBridge(), "FischglasNative")
-            webViewClient = LoopbackAuthWebViewClient()
-        }
-        setContentView(webView)
+        createAndAttachWebView()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -107,8 +114,29 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
+        startAndBindEngineService()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createAndAttachWebView() {
+        webView = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            addJavascriptInterface(NativeBridge(), "FischglasNative")
+            webViewClient = LoopbackAuthWebViewClient()
+        }
+        setContentView(webView)
+    }
+
+    private fun startAndBindEngineService() {
         val svcIntent = Intent(this, FischglasEngineService::class.java)
-        ContextCompat.startForegroundService(this, svcIntent)
+        try {
+            ContextCompat.startForegroundService(this, svcIntent)
+        } catch (_: Exception) {
+            try { startService(svcIntent) } catch (_: Exception) {}
+        }
         bindService(svcIntent, connection, Context.BIND_AUTO_CREATE)
     }
 
@@ -120,7 +148,26 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (StoragePermissionHelper.hasAllFilesAccess()) {
+        val nowHasAccess = StoragePermissionHelper.hasAllFilesAccess()
+        val newlyGranted = nowHasAccess && !hadAllFilesAccess
+        hadAllFilesAccess = nowHasAccess
+
+        // Al volver del segundo plano, verificar que el motor siga vivo y actualizar puerto/token si cambió.
+        val svc = engineService
+        if (svc != null && uiLoaded) {
+            Thread {
+                val ep = svc.ensureHealthyEndpoint(6000L)
+                runOnUiThread {
+                    if (ep != null) {
+                        pushEngineConfigToWebView(ep)
+                    }
+                    if (newlyGranted) {
+                        val root = JSONObject.quote(StoragePermissionHelper.defaultExplorerRoot(this))
+                        webView.evaluateJavascript("window.__FG_SET_ROOT__ && window.__FG_SET_ROOT__($root, false);", null)
+                    }
+                }
+            }.start()
+        } else if (newlyGranted && uiLoaded) {
             val root = JSONObject.quote(StoragePermissionHelper.defaultExplorerRoot(this))
             webView.evaluateJavascript("window.__FG_SET_ROOT__ && window.__FG_SET_ROOT__($root, false);", null)
         }
@@ -128,6 +175,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         mediaController.release()
+        engineService?.setEndpointListener(null)
         if (bound) {
             unbindService(connection)
             bound = false
@@ -135,21 +183,31 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    private fun loadExplorerUI(ep: FischglasEngineService.EngineEndpoint?) {
-        val rawHtml = assets.open("index.html").bufferedReader().use { it.readText() }
+    private fun buildEngineConfigJson(ep: FischglasEngineService.EngineEndpoint?): JSONObject {
         val defaultRoot = StoragePermissionHelper.defaultExplorerRoot(this)
-        val cfgObj = JSONObject().apply {
+        return JSONObject().apply {
             put("baseURL", ep?.baseUrl ?: "")
             put("token", ep?.token ?: "")
             put("tokenHeader", "X-Fischglas-Token")
             put("platform", "android")
             put("defaultRoot", if (StoragePermissionHelper.hasAllFilesAccess()) defaultRoot else "")
         }
+    }
+
+    private fun pushEngineConfigToWebView(ep: FischglasEngineService.EngineEndpoint) {
+        val cfgObj = buildEngineConfigJson(ep)
+        webView.evaluateJavascript("window.__FG_UPDATE_ENGINE__ && window.__FG_UPDATE_ENGINE__($cfgObj);", null)
+    }
+
+    private fun loadExplorerUI(ep: FischglasEngineService.EngineEndpoint?) {
+        val rawHtml = assets.open("index.html").bufferedReader().use { it.readText() }
+        val cfgObj = buildEngineConfigJson(ep)
         val injected = rawHtml.replace(
             "<head>",
             "<head><script>window.__FG_ENGINE__=${cfgObj};</script>"
         )
         val base = ep?.baseUrl?.plus("/") ?: "http://127.0.0.1/"
+        uiLoaded = true
         webView.loadDataWithBaseURL(base, injected, "text/html", "utf-8", null)
     }
 
@@ -170,8 +228,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Inyecta el token del demonio en peticiones de medios hacia 127.0.0.1
-     * y sirve los assets estáticos locales (carpeta shared y mobile.css) desde APK assets.
+     * Cierra siempre la conexión HttpURLConnection cuando WebView termina de leer el stream.
+     */
+    private class ClosingHttpStream(
+        input: InputStream,
+        private val conn: HttpURLConnection
+    ) : FilterInputStream(input) {
+        override fun close() {
+            try {
+                super.close()
+            } finally {
+                try { conn.disconnect() } catch (_: Exception) {}
+            }
+        }
+    }
+
+    /**
+     * Inyecta el token del demonio en peticiones de medios/miniaturas hacia 127.0.0.1
+     * reescribiendo siempre al puerto vivo actual, y sirve los assets estáticos locales
+     * (carpeta mobile/www) desde APK assets sin red.
      */
     private inner class LoopbackAuthWebViewClient : WebViewClient() {
         override fun shouldInterceptRequest(
@@ -202,28 +277,89 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            // Reenviar lecturas multimedia GET hacia el motor Go adjuntando cabecera de token privada.
+            // Reenviar lecturas multimedia/miniaturas GET hacia el puerto vivo actual del motor Go.
             if (req.method == "GET" && (path == "/explorer/file" || path == "/explorer/ebook/cbz/page" || path == "/qr")) {
-                val ep = engineService?.getEndpoint() ?: return null
-                return try {
-                    val conn = URL(uri.toString()).openConnection() as HttpURLConnection
-                    conn.requestMethod = "GET"
-                    conn.setRequestProperty("X-Fischglas-Token", ep.token)
-                    conn.connectTimeout = 3000
-                    conn.readTimeout = 15000
-                    val ct = conn.contentType ?: "application/octet-stream"
-                    val mime = ct.substringBefore(';').trim()
-                    val enc = if (ct.contains("charset=")) ct.substringAfter("charset=").trim() else "utf-8"
-                    WebResourceResponse(mime, enc, conn.inputStream)
-                } catch (_: Exception) {
-                    null
-                }
+                val svc = engineService ?: return null
+                val ep = svc.getEndpoint() ?: svc.ensureHealthyEndpoint(4000L) ?: return null
+                val query = uri.encodedQuery
+                val liveUrl = ep.baseUrl + path + (if (!query.isNullOrEmpty()) "?$query" else "")
+                return proxyLoopbackGet(liveUrl, ep.token, req.requestHeaders)
+                    ?: run {
+                        // Si falló porque el motor justo se reinició, reintentar una vez con el nuevo endpoint.
+                        val fresh = svc.ensureHealthyEndpoint(4000L) ?: return@run null
+                        val retryUrl = fresh.baseUrl + path + (if (!query.isNullOrEmpty()) "?$query" else "")
+                        proxyLoopbackGet(retryUrl, fresh.token, req.requestHeaders)
+                    }
             }
             return null
+        }
+
+        private fun proxyLoopbackGet(
+            liveUrl: String,
+            token: String,
+            reqHeaders: Map<String, String>?
+        ): WebResourceResponse? {
+            var conn: HttpURLConnection? = null
+            return try {
+                conn = (URL(liveUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    setRequestProperty("X-Fischglas-Token", token)
+                    reqHeaders?.get("Range")?.let { setRequestProperty("Range", it) }
+                    connectTimeout = 3000
+                    readTimeout = 20000
+                    useCaches = false
+                }
+                val code = conn.responseCode
+                val reason = conn.responseMessage?.takeIf { it.isNotBlank() } ?: "OK"
+                val ct = conn.contentType ?: "application/octet-stream"
+                val mime = ct.substringBefore(';').trim()
+                val enc = when {
+                    ct.contains("charset=") -> ct.substringAfter("charset=").substringBefore(';').trim()
+                    mime.startsWith("text/") || mime == "image/svg+xml" || mime == "application/json" -> "utf-8"
+                    else -> null
+                }
+                val rawStream = if (code >= 400) conn.errorStream else conn.inputStream
+                val wrapped = if (rawStream != null) ClosingHttpStream(rawStream, conn) else {
+                    conn.disconnect()
+                    null
+                }
+                val respHeaders = mutableMapOf<String, String>()
+                listOf("Accept-Ranges", "Content-Range", "Content-Length", "Cache-Control", "Content-Security-Policy")
+                    .forEach { h -> conn.getHeaderField(h)?.let { respHeaders[h] = it } }
+                WebResourceResponse(mime, enc, code, reason, respHeaders, wrapped)
+            } catch (_: Exception) {
+                try { conn?.disconnect() } catch (_: Exception) {}
+                null
+            }
+        }
+
+        override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                uiLoaded = false
+                try { view?.destroy() } catch (_: Exception) {}
+                createAndAttachWebView()
+                Thread {
+                    val ep = engineService?.ensureHealthyEndpoint(6000L)
+                    runOnUiThread { loadExplorerUI(ep) }
+                }.start()
+                return true
+            }
+            return false
         }
     }
 
     private inner class NativeBridge {
+        @JavascriptInterface
+        fun getEngineConfig(): String {
+            return buildEngineConfigJson(engineService?.getEndpoint()).toString()
+        }
+
+        @JavascriptInterface
+        fun ensureEngine(): String {
+            val ep = engineService?.ensureHealthyEndpoint(8000L)
+            return buildEngineConfigJson(ep).toString()
+        }
+
         @JavascriptInterface
         fun requestAllFilesAccess() {
             runOnUiThread {

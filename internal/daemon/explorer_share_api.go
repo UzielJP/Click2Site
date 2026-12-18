@@ -215,6 +215,10 @@ func (d *Daemon) handleExplorerFile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "error leyendo archivo", http.StatusInternalServerError)
 		return
 	}
+	if r.URL.Query().Get("thumb") == "1" && entry.Category == "image" {
+		serveImageThumbnail(w, r, f, fi.Size())
+		return
+	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Cache-Control", "no-store")

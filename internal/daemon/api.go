@@ -138,9 +138,22 @@ func (d *Daemon) auth(next http.Handler) http.Handler {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "host no permitido"})
 			return
 		}
-		if !isAllowedOrigin(r.Header.Get("Origin")) {
+		origin := strings.TrimSpace(r.Header.Get("Origin"))
+		if !isAllowedOrigin(origin) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "origen no permitido"})
 			return
+		}
+		// Permitir CORS estrictamente entre orígenes loopback (p. ej. Android WebView
+		// reconectando si el motor Go se reinició en otro puerto de 127.0.0.1).
+		if origin != "" {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "X-Fischglas-Token, X-Click2Site-Token, X-Prompt2site-Token, Authorization, Content-Type")
+			if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
 		}
 		tok := r.Header.Get("X-Fischglas-Token")
 		if tok == "" {

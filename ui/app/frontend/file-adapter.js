@@ -38,31 +38,63 @@
     return base + path;
   }
 
-  async function apiFetch(url, opts) {
-    const cfg = engineCfg();
-    const tokenHeader = (cfg && cfg.tokenHeader) || 'X-UI-Token';
-    const o = Object.assign({ headers: {} }, opts || {});
-    o.headers = Object.assign({ [tokenHeader]: getUIToken() }, o.headers || {});
-    if (o.body && typeof o.body === 'object' && !(o.body instanceof FormData) && !(o.body instanceof Blob)) {
-      o.headers['Content-Type'] = 'application/json';
-      o.body = JSON.stringify(o.body);
-    }
-    const target = resolvePath(url);
-    const canRetry = !o.method || o.method.toUpperCase() === 'GET' || o.method.toUpperCase() === 'HEAD';
-    let res;
+  function refreshAndroidEngine(forceRestart) {
+    const nb = global.FischglasNative;
+    if (!nb) return false;
     try {
-      res = await fetch(target, o);
-    } catch (firstErr) {
-      if (canRetry) {
-        await new Promise((r) => setTimeout(r, 350));
-        try {
-          res = await fetch(target, o);
-        } catch (_retryErr) {
-          throw new Error('No pudimos conectar con el motor local en 127.0.0.1. Revisá que Suisō siga abierto.');
+      const fn = forceRestart && typeof nb.ensureEngine === 'function'
+        ? nb.ensureEngine.bind(nb)
+        : (typeof nb.getEngineConfig === 'function' ? nb.getEngineConfig.bind(nb) : (typeof nb.ensureEngine === 'function' ? nb.ensureEngine.bind(nb) : null));
+      if (!fn) return false;
+      const raw = fn();
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.baseURL && parsed.token) {
+        global.__FG_ENGINE__ = Object.assign({}, global.__FG_ENGINE__ || {}, parsed);
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  async function apiFetch(url, opts) {
+    if (global.FischglasNative && (!engineCfg() || !engineCfg().baseURL)) {
+      refreshAndroidEngine(true);
+    }
+    const baseOpts = opts || {};
+    const canRetry = !baseOpts.method || baseOpts.method.toUpperCase() === 'GET' || baseOpts.method.toUpperCase() === 'HEAD';
+    const maxAttempts = global.FischglasNative ? 3 : (canRetry ? 2 : 1);
+
+    let res;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const cfg = engineCfg();
+      const tokenHeader = (cfg && cfg.tokenHeader) || 'X-UI-Token';
+      const o = Object.assign({ headers: {} }, baseOpts);
+      o.headers = Object.assign({ [tokenHeader]: getUIToken() }, baseOpts.headers || {});
+      if (o.body && typeof o.body === 'object' && !(o.body instanceof FormData) && !(o.body instanceof Blob)) {
+        o.headers['Content-Type'] = 'application/json';
+        o.body = JSON.stringify(o.body);
+      }
+      const target = resolvePath(url);
+      try {
+        res = await fetch(target, o);
+      } catch (_netErr) {
+        if (attempt + 1 < maxAttempts) {
+          if (global.FischglasNative) {
+            refreshAndroidEngine(true);
+          }
+          await new Promise((r) => setTimeout(r, 400));
+          continue;
         }
-      } else {
         throw new Error('No pudimos conectar con el motor local en 127.0.0.1. Revisá que Suisō siga abierto.');
       }
+      // Si el motor Go en Android se reinició con un token nuevo, refrescar y reintentar una vez.
+      if (res.status === 401 && global.FischglasNative && attempt + 1 < maxAttempts) {
+        if (refreshAndroidEngine(true)) {
+          continue;
+        }
+      }
+      break;
     }
     const ct = res.headers.get('content-type') || '';
     const payload = ct.includes('application/json') ? await res.json().catch(() => ({})) : await res.text();
@@ -122,22 +154,24 @@
       return apiFetch('/api/explorer/stat?' + qs({ root, path: relPath }));
     },
 
-    fileURL(root, relPath, download) {
+    fileURL(root, relPath, download, thumb) {
       const cfg = engineCfg();
-      if (cfg && cfg.baseURL) {
-        // En Android, WebViewClient inyecta el token en cabecera sin exponerlo en la URL.
-        return resolvePath('/explorer-file?' + qs({
-          root,
-          path: relPath,
-          download: download ? '1' : ''
-        }));
-      }
-      return '/explorer-file?' + qs({
+      const params = {
         root,
         path: relPath,
         download: download ? '1' : '',
-        t: getUIToken()
-      });
+        thumb: thumb ? '1' : ''
+      };
+      if (cfg && cfg.baseURL) {
+        // En Android, WebViewClient inyecta el token en cabecera sin exponerlo en la URL.
+        return resolvePath('/explorer-file?' + qs(params));
+      }
+      params.t = getUIToken();
+      return '/explorer-file?' + qs(params);
+    },
+
+    thumbURL(root, relPath) {
+      return this.fileURL(root, relPath, false, true);
     },
 
     async readText(root, relPath) {
