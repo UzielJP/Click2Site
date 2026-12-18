@@ -52,41 +52,68 @@ type File struct {
 	path string
 }
 
-// Dir devuelve el directorio de estado de Click2Site: ~/.click2site en Unix y
-// %APPDATA%\click2site en Windows. CLICK2SITE_DIR (o el alias heredado
-// PROMPT2SITE_DIR) lo sobrescribe para entornos aislados y pruebas.
-// Si existe un estado heredado de prompt2site y aún no se migró, lo migra
-// automáticamente sin perder sitios ni conexiones (EX-1).
+// Dir devuelve el directorio de estado de Fischglas: ~/.fischglas en Unix y
+// %APPDATA%\fischglas en Windows. FISCHGLAS_DIR (o los alias heredados
+// CLICK2SITE_DIR / PROMPT2SITE_DIR) lo sobrescriben para entornos aislados y pruebas.
+// Si existe un estado heredado de click2site o prompt2site y aún no se migró, lo
+// migra automáticamente sin perder sitios, releases ni credenciales (Paso 8 / NOTAS.md).
 func Dir() (string, error) {
+	if d := os.Getenv("FISCHGLAS_DIR"); d != "" {
+		return d, nil
+	}
 	if d := os.Getenv("CLICK2SITE_DIR"); d != "" {
 		return d, nil
 	}
 	if d := os.Getenv("PROMPT2SITE_DIR"); d != "" {
 		return d, nil
 	}
-	target, legacy, err := DefaultDirs()
+	target, legacies, err := DefaultDirsAll()
 	if err != nil {
 		return "", err
 	}
-	_, _ = MigrateLegacyDir(legacy, target)
+	for _, legacy := range legacies {
+		migrated, _ := MigrateLegacyDir(legacy, target)
+		if migrated {
+			break
+		}
+	}
 	return target, nil
 }
 
-// DefaultDirs devuelve el directorio de estado canónico (click2site) y el
-// heredado (prompt2site) para el usuario actual.
+// DefaultDirs devuelve el directorio de estado canónico (fischglas) y el
+// heredado principal (click2site) para compatibilidad de firma.
 func DefaultDirs() (target, legacy string, err error) {
-	if runtime.GOOS == "windows" {
-		base, err := os.UserConfigDir()
-		if err != nil {
-			return "", "", err
-		}
-		return filepath.Join(base, "click2site"), filepath.Join(base, "prompt2site"), nil
-	}
-	home, err := os.UserHomeDir()
+	t, legs, err := DefaultDirsAll()
 	if err != nil {
 		return "", "", err
 	}
-	return filepath.Join(home, ".click2site"), filepath.Join(home, ".prompt2site"), nil
+	if len(legs) > 0 {
+		return t, legs[0], nil
+	}
+	return t, "", nil
+}
+
+// DefaultDirsAll devuelve el directorio canónico (fischglas) y la lista ordenada
+// de directorios heredados a migrar (click2site, luego prompt2site).
+func DefaultDirsAll() (target string, legacies []string, err error) {
+	if runtime.GOOS == "windows" {
+		base, err := os.UserConfigDir()
+		if err != nil {
+			return "", nil, err
+		}
+		return filepath.Join(base, "fischglas"), []string{
+			filepath.Join(base, "click2site"),
+			filepath.Join(base, "prompt2site"),
+		}, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", nil, err
+	}
+	return filepath.Join(home, ".fischglas"), []string{
+		filepath.Join(home, ".click2site"),
+		filepath.Join(home, ".prompt2site"),
+	}, nil
 }
 
 // Ensure crea dir con permisos restrictivos (0700 en Unix).

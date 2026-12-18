@@ -142,7 +142,10 @@ func (d *Daemon) auth(next http.Handler) http.Handler {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "origen no permitido"})
 			return
 		}
-		tok := r.Header.Get("X-Click2Site-Token")
+		tok := r.Header.Get("X-Fischglas-Token")
+		if tok == "" {
+			tok = r.Header.Get("X-Click2Site-Token")
+		}
 		if tok == "" {
 			tok = r.Header.Get("X-Prompt2site-Token")
 		}

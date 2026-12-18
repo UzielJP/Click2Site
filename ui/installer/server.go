@@ -391,7 +391,7 @@ const wizardHTML = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Instalación de Click2Site</title>
+<title>Instalación de Fischglas (Click2Site)</title>
 <link rel="icon" type="image/x-icon" href="/icon.ico">
 <link rel="icon" type="image/png" href="/icon-256.png">
 <style>
@@ -553,7 +553,7 @@ const wizardHTML = `<!doctype html>
   <header class="hdr">
     <div class="hdr-left">
       <img id="hdr-icon" src="/app-icon-256.png" alt="">
-      <span id="hdr-title" class="hdr-title">Instalación de Click2Site</span>
+      <span id="hdr-title" class="hdr-title">Instalación de Fischglas (Click2Site)</span>
     </div>
     <button id="btn-win-close" class="win-x" type="button" title="Cerrar">✕</button>
   </header>

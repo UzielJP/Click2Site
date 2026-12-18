@@ -85,11 +85,11 @@ func New(opts Options) *Store {
 	}
 }
 
-// OpenForStateDir abre el Store estándar para stateDir. Si CLICK2SITE_DIR o el
-// alias heredado PROMPT2SITE_DIR están definidos (entorno de pruebas aislado),
+// OpenForStateDir abre el Store estándar para stateDir. Si FISCHGLAS_DIR,
+// CLICK2SITE_DIR o PROMPT2SITE_DIR están definidos (entorno de pruebas aislado),
 // utiliza el archivo 0600 dentro de stateDir para no contaminar el llavero real.
 func OpenForStateDir(stateDir string) *Store {
-	if os.Getenv("CLICK2SITE_DIR") != "" || os.Getenv("PROMPT2SITE_DIR") != "" {
+	if os.Getenv("FISCHGLAS_DIR") != "" || os.Getenv("CLICK2SITE_DIR") != "" || os.Getenv("PROMPT2SITE_DIR") != "" {
 		unavail := NewMemoryBackend()
 		unavail.Unavailable = true
 		return New(Options{
