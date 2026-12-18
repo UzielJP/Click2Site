@@ -1,10 +1,17 @@
 package daemon
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"click2site/internal/packs"
 )
 
 // allExplorerShareEndpoints lista los 56 endpoints del bloque explorador/compartir/QR
@@ -152,5 +159,72 @@ func TestDaemonBlocksForeignOriginAndHostOnWrites(t *testing.T) {
 	h.ServeHTTP(recOK, reqOK)
 	if recOK.Code != http.StatusOK {
 		t.Fatalf("GET /health con Origin loopback válido devolvió %d, esperaba 200", recOK.Code)
+	}
+}
+
+func TestDaemonOptionalPacksEndpointsRequireTokenAndServeVerifiedOnly(t *testing.T) {
+	stateDir := t.TempDir()
+	d := &Daemon{token: "tok-packs-fischglas", stateDir: stateDir}
+	h := d.api()
+
+	// 1. Sin token ambos endpoints rechazan con 401.
+	for _, p := range []string{"/explorer/packs", "/explorer/packs/file?id=pdfjs&path=pdf.min.mjs"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:43210"+p, nil))
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("GET %s sin token dio %d, esperaba 401", p, rec.Code)
+		}
+	}
+
+	// 2. Con X-Fischglas-Token devuelve los 4 paquetes en orden (pdfjs -> sheetjs -> tesseractjs -> ffmpegwasm).
+	reqList := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:43210/explorer/packs", nil)
+	reqList.Header.Set("X-Fischglas-Token", d.token)
+	recList := httptest.NewRecorder()
+	h.ServeHTTP(recList, reqList)
+	if recList.Code != http.StatusOK {
+		t.Fatalf("GET /explorer/packs dio %d (%s)", recList.Code, recList.Body.String())
+	}
+	var listed struct {
+		Packs []packs.PackStatus `json:"packs"`
+	}
+	if err := json.Unmarshal(recList.Body.Bytes(), &listed); err != nil || len(listed.Packs) != 4 {
+		t.Fatalf("respuesta /explorer/packs inesperada: err=%v len=%d", err, len(listed.Packs))
+	}
+
+	// 3. Instalar un paquete pdfjs verificado localmente con SHA-256 y comprobar que se sirve con nosniff.
+	spec := listed.Packs[0].OfficialPackSpec
+	packDir := packs.PackDirPath(stateDir, spec)
+	if err := os.MkdirAll(packDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	jsBody := []byte("export const pdfjsSmoke = '4.8.69';\n")
+	if err := os.WriteFile(filepath.Join(packDir, spec.EntryFile), jsBody, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(jsBody)
+	manifestRaw, _ := json.Marshal(packs.Manifest{
+		ID:          spec.ID,
+		Version:     spec.PinnedVersion,
+		License:     spec.License,
+		Attribution: spec.Attribution,
+		Optional:    true,
+		Files:       []packs.FileDigest{{Path: spec.EntryFile, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(jsBody))}},
+	})
+	_ = os.WriteFile(filepath.Join(packDir, "pack.json"), manifestRaw, 0o644)
+
+	reqFile := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:43210/explorer/packs/file?id=pdfjs&path=pdf.min.mjs", nil)
+	reqFile.Header.Set("X-Fischglas-Token", d.token)
+	recFile := httptest.NewRecorder()
+	h.ServeHTTP(recFile, reqFile)
+	if recFile.Code != http.StatusOK || recFile.Header().Get("X-Content-Type-Options") != "nosniff" || !strings.Contains(recFile.Body.String(), "pdfjsSmoke") {
+		t.Fatalf("GET /explorer/packs/file verificado falló: code=%d hdr=%q body=%q", recFile.Code, recFile.Header().Get("X-Content-Type-Options"), recFile.Body.String())
+	}
+
+	// 4. Si se altera el archivo en disco, el demonio bloquea inmediatamente con 403.
+	_ = os.WriteFile(filepath.Join(packDir, spec.EntryFile), []byte("alterado"), 0o644)
+	recTamper := httptest.NewRecorder()
+	h.ServeHTTP(recTamper, reqFile)
+	if recTamper.Code != http.StatusForbidden {
+		t.Fatalf("GET /explorer/packs/file alterado debía devolver 403, obtuve %d", recTamper.Code)
 	}
 }

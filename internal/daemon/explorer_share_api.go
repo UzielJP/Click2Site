@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"click2site/internal/explorer"
+	"click2site/internal/packs"
 	"click2site/internal/share"
 	"click2site/internal/tunnel"
 )
@@ -75,6 +76,8 @@ func (d *Daemon) registerExplorerAndShareRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/explorer/builder/list", d.handleExplorerBuilderList)
 	mux.HandleFunc("/explorer/builder/save", d.handleExplorerBuilderSave)
 	mux.HandleFunc("/explorer/builder/export-html", d.handleExplorerBuilderExportHTML)
+	mux.HandleFunc("/explorer/packs", d.handleExplorerPacksList)
+	mux.HandleFunc("/explorer/packs/file", d.handleExplorerPacksFile)
 
 	// Compartir carpetas (H3 y H4) + generador QR (H3-02, H8-02)
 	mux.HandleFunc("/share/scan", d.handleShareScan)
@@ -1593,4 +1596,41 @@ func (d *Daemon) stopAllShareTunnels() {
 		case <-time.After(2 * time.Second):
 		}
 	}
+}
+
+// handleExplorerPacksList informa el estado verificado en disco de los 4 paquetes
+// opcionales PL-13 (pdf.js, SheetJS, Tesseract.js, ffmpeg.wasm) sin usar CDN (Paso 9).
+func (d *Daemon) handleExplorerPacksList(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"packs": packs.InspectInstalledPacks(d.stateDir),
+	})
+}
+
+// handleExplorerPacksFile sirve únicamente un archivo perteneciente a un paquete
+// opcional verificado criptográficamente por SHA-256 en <stateDir>/packs/ (Paso 9).
+func (d *Daemon) handleExplorerPacksFile(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	packID := r.URL.Query().Get("id")
+	relFile := r.URL.Query().Get("path")
+	abs, err := packs.ResolveVerifiedPackFile(d.stateDir, packID, relFile)
+	if err != nil {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "code": "pack_unverified"})
+		return
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
+	switch strings.ToLower(filepath.Ext(abs)) {
+	case ".js", ".mjs":
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	case ".wasm":
+		w.Header().Set("Content-Type", "application/wasm")
+	}
+	http.ServeFile(w, r, abs)
 }

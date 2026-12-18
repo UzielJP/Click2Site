@@ -14,7 +14,8 @@ Este documento reúne **todo lo que no puede verificarse automáticamente en mod
 | **Publicación real** | Publicación real en Cloudflare Quick/Named, Netlify, Vercel, Cloudflare Workers y VPS real con HTTPS Let's Encrypt | Prohibido publicar o abrir túneles sin confirmación | Prueba manual en §5 |
 | **UI Desktop interactiva** | QA visual clic-por-clic de la pestaña **Explorador**, los 21 visores, Modos, Pizarra y Constructor Modular en Edge/Chrome real | Sin suite E2E de navegador sobre la nueva UI Explorador | Prueba manual en §2 |
 | **Instaladores 3 SO** | Instalación limpia y desinstalación en Windows (SmartScreen / `HKCU`), Linux y macOS (`Click2Site.app` / Gatekeeper) | Requiere máquinas limpias de cada SO | Prueba manual en §6 |
-| **Android físico (H6)** | Compilación APK, ejecución de motor Go / WebView, permisos, rendimiento con 1.000+ fotos, rotación, botón atrás, `MediaSession` y "Abrir con" | Requiere Android NDK/SDK y teléfono físico | Prueba manual en §7 (tras Pasos 6 y 7) |
+| **Android físico (H6 / Paso 7)** | Compilación APK (`mobile/android-app/`, job CI `android-debug-apk`), ejecución real de `libfischglas.so` en Android 10–15, permisos/modo reducido, 1.000+ fotos, rotación, botón atrás, `MediaSession` y "Abrir con" `content://` | Requiere Android NDK/SDK (no instalados localmente) y teléfono físico | Prueba manual en §7 + runner `ubuntu-latest` en CI |
+| **Paquetes opcionales Paso 9** | Descarga de binarios upstream (`pdf.js` 4.8.69, `SheetJS` 0.20.3, `Tesseract.js` 5.1.1, `ffmpeg.wasm` 0.12.10), cálculo de SHA-256 reales y medición de RAM en Android físico | Trabajo en modo estrictamente offline sin descargas de internet | Al autorizar descarga offline siguiendo `docs/THIRD-PARTY-PACKS.md` §3 |
 | **iPhone físico (H8-03)** | Compilación Xcode, `Files` / Document Picker, `CFBundleDocumentTypes` y audio en segundo plano | Requiere macOS + Xcode + iPhone físico | Prueba manual en §8 |
 
 ---

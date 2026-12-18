@@ -1,4 +1,4 @@
-# Matriz de Estado Real — Fischglas (Actualizada tras Paso 5)
+# Matriz de Estado Real — Fischglas (Actualizada tras Pasos 7, 8 y 9)
 
 > **Regla de honestidad:** ninguna fila se marca `ok` sin test automatizado real que verifique el comportamiento completo. Lo que no se puede verificar offline queda registrado en [docs/QA-manual.md](./QA-manual.md).
 >
@@ -96,7 +96,7 @@
 | Limpieza de metadatos EXIF/PNG sin pisar original (`PEC-807`) | Go + daemon + CLI + UI | Con motor Go | `TestExplorerSplitJoinEMLHashesAndStripMetadata`, `TestCLIExploreAllSubcommandsAndExitCodes` | `ok` |
 | Diff de dos archivos de texto (`H7-07`) | Go + daemon + UI | Con motor Go | `TestExplorerDiffTextsAndEndpoint` (`extra_features_test.go`, `explorer_share_coverage_test.go`) | `ok` |
 | CLI `click2site explore` (12 subcomandos + contrato JSON + códigos `0/1/2`) (Paso 1) | Implementado (`explore.go`) | No aplica | `TestCLIExploreListSearchHashAndQR`, `TestCLIExplorePDFOps`, `TestCLIExploreAllSubcommandsAndExitCodes` | `ok` |
-| OCR local (`Tesseract.js`) y conversión video/audio (`ffmpeg.wasm`) | Postergado al Paso 9 | Postergado al Paso 9 | — | `no soportada` |
+| Paquetes opcionales PL-13 (`pdf.js` → `SheetJS` → `Tesseract.js` → `ffmpeg.wasm`) (Paso 9) | Framework verificado SHA-256 + `NOTICE` + `/explorer/packs` cero-CDN; **binarios upstream no descargados en modo offline** | Mismo contrato local + presupuestos RAM en `docs/THIRD-PARTY-PACKS.md` | `internal/packs/catalog_test.go`, `TestDaemonOptionalPacksEndpointsRequireTokenAndServeVerifiedOnly` | `parcial` |
 
 ---
 
@@ -137,3 +137,4 @@
 | Manifest Android 21 MIME types + `content://` sin `MANAGE_EXTERNAL_STORAGE` + iOS UTI (Paso 4B-E/F) | No aplica | `AndroidManifest.intents.xml` + `Info.plist.additions.xml` validados; prueba real en teléfono pendiente | `mobile/android/manifest.test.js` (`node --test`), `file-adapter.contract.test.js` (`openStandalone`) | `parcial` |
 | UI táctil móvil (≥ 44 px, responsive, botón atrás, rotación, listas virtualizadas) (Paso 4) | Responsive CSS compartido | `style.css` + `mobile/www/index.html` (`sessionStorage`, `computeVisibleWindow`); falta prueba táctil física | `explorer-core.test.js` | `parcial` |
 | Motor Go + app Android nativa (`mobile/android-app/`, Paso 7) | No aplica | Adaptador HTTP unificado (`mobile-adapter.js` eliminado), `FischglasEngineService`, pantalla previa de permisos + modo reducido, `content://` en caché de solo lectura, `MediaSession`, botón atrás/rotación, `network_security_config.xml` y job CI `android-debug-apk`. **Compilación APK y prueba en teléfono físico pendientes de NDK/dispositivo** | `mobile/android/manifest.test.js`, `file-adapter.contract.test.js` (incl. 1.500 fotos) | `parcial` |
+| Renombre a Fischglas + migración 4 pasos (`fischglas` → `click2site` → `prompt2site`) + alias `click2site` + README (Paso 8) | Implementado (`cmd/fischglas`, `cmd/click2site`, `state`, `secrets`, `daemon`, `README*`) | Hereda migración `FISCHGLAS_DIR` y `X-Fischglas-Token` | `TestCleanMachineLegacyStateMigration` (`from-prompt2site` + `from-click2site`), `TestCleanMachineMigrationAndLegacyBinaryWarning` | `ok` |

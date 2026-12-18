@@ -44,3 +44,30 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+---------------------------------------------------------------------------
+
+Optional External Third-Party Packs (PL-13 / Step 9 — NOT bundled in the
+core Go binary, zero CDN, verified locally via SHA-256 when installed by
+the user in <stateDir>/packs/<id>@<version>/):
+
+1. pdf.js (pinned version 4.8.69)
+   License: Apache License 2.0
+   Attribution: Copyright Mozilla Foundation and PDF.js contributors
+   https://github.com/mozilla/pdf.js
+
+2. SheetJS Community Edition (pinned version 0.20.3)
+   License: Apache License 2.0
+   Attribution: Copyright (C) 2012-present SheetJS LLC
+   https://sheetjs.com/
+
+3. Tesseract.js (pinned version 5.1.1)
+   License: Apache License 2.0
+   Attribution: Copyright Tesseract.js & Tesseract OCR contributors
+   https://github.com/naptha/tesseract.js
+
+4. ffmpeg.wasm (pinned version 0.12.10)
+   License: MIT (JS wrapper) / LGPL-2.1 (FFmpeg WebAssembly core, strictly
+   external optional pack — never linked into the Apache-2.0 binary)
+   Attribution: Copyright ffmpeg.wasm & FFmpeg contributors
+   https://github.com/ffmpegwasm/ffmpeg.wasm
