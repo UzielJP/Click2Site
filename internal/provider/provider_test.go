@@ -851,7 +851,7 @@ func TestCapabilitiesMatrixAndPasswordBlockingPV3(t *testing.T) {
 			t.Fatalf("modo %q debería soportar contraseña básica: %v", allowed, err)
 		}
 	}
-	for _, blocked := range []string{"netlify", "vercel", "cloudflare-workers", "cloudflare-pages"} {
+	for _, blocked := range []string{"netlify", "vercel", "cloudflare-workers", "cloudflare-pages", "github-pages"} {
 		err := CheckPasswordSupport(blocked)
 		if err == nil {
 			t.Fatalf("modo %q NO soporta contraseña en plan gratuito y debía bloquearse (PV-3)", blocked)
@@ -950,5 +950,113 @@ func TestCloudflareTokenTemplateURLAndMultiProviderOAuth(t *testing.T) {
 	}
 	if full.AccessToken != "cf_oauth_access_1234567890" || full.RefreshToken != "cf_oauth_refresh_9876543210" {
 		t.Fatalf("tokens OAuth inesperados: %+v", full)
+	}
+}
+
+func TestGitHubPagesSimulatedAPIWithoutGitBinary(t *testing.T) {
+	validToken := "ghp_1234567890abcdefghijklmnop123456"
+	var mu sync.Mutex
+	repoCreated := false
+	blobCount := 0
+	sawTree := false
+	sawCommit := false
+	sawRef := false
+	sawPages := false
+	sawRollback := false
+	hasNoJekyll := false
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Header.Get("Authorization") != "Bearer "+validToken {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/user":
+			_ = json.NewEncoder(w).Encode(map[string]any{"login": "uziel", "name": "Uziel"})
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/uziel/mi-portfolio":
+			if !repoCreated {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"name": "mi-portfolio", "full_name": "uziel/mi-portfolio"})
+		case r.Method == http.MethodPost && r.URL.Path == "/user/repos":
+			repoCreated = true
+			_ = json.NewEncoder(w).Encode(map[string]any{"name": "mi-portfolio", "full_name": "uziel/mi-portfolio"})
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/uziel/mi-portfolio/git/ref/heads/gh-pages":
+			w.WriteHeader(http.StatusNotFound)
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/uziel/mi-portfolio/git/blobs":
+			blobCount++
+			_ = json.NewEncoder(w).Encode(map[string]any{"sha": "blob-sha-" + string(rune('0'+blobCount))})
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/uziel/mi-portfolio/git/trees":
+			var body struct {
+				Tree []struct {
+					Path string `json:"path"`
+				} `json:"tree"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			for _, e := range body.Tree {
+				if e.Path == ".nojekyll" {
+					hasNoJekyll = true
+				}
+			}
+			sawTree = true
+			_ = json.NewEncoder(w).Encode(map[string]any{"sha": "tree-sha-1"})
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/uziel/mi-portfolio/git/commits":
+			sawCommit = true
+			_ = json.NewEncoder(w).Encode(map[string]any{"sha": "commit-sha-1"})
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/uziel/mi-portfolio/git/refs":
+			sawRef = true
+			_ = json.NewEncoder(w).Encode(map[string]any{"ref": "refs/heads/gh-pages"})
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/uziel/mi-portfolio/pages":
+			sawPages = true
+			_ = json.NewEncoder(w).Encode(map[string]any{"html_url": "https://uziel.github.io/mi-portfolio/"})
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/uziel/mi-portfolio/commits":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"sha": "commit-sha-2", "commit": map[string]any{"author": map[string]any{"date": "2026-12-18T10:00:00Z"}}},
+				{"sha": "commit-sha-1", "commit": map[string]any{"author": map[string]any{"date": "2026-12-18T09:00:00Z"}}},
+			})
+		case r.Method == http.MethodPatch && r.URL.Path == "/repos/uziel/mi-portfolio/git/refs/heads/gh-pages":
+			sawRollback = true
+			_ = json.NewEncoder(w).Encode(map[string]any{"object": map[string]any{"sha": "commit-sha-1"}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	gh := NewGitHubPages(srv.URL)
+	ctx := context.Background()
+	cred, err := gh.ValidateCredential(ctx, validToken)
+	if err != nil || !cred.Verified || cred.AccountID != "uziel" {
+		t.Fatalf("ValidateCredential github-pages: %+v err=%v", cred, err)
+	}
+
+	store, src := makeTestReleaseStore(t, map[string]string{
+		"index.html": "<h1>GitHub Pages</h1>",
+		"app.js":     "console.log('ok')",
+	})
+	sum, err := PrepareForProvider(gh, store, src, "mi-portfolio", "", release.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, site, err := DeployPrepared(ctx, gh, store, validToken, sum.Release.ReleaseID, SiteRequest{Name: "mi-portfolio"})
+	if err != nil {
+		t.Fatalf("DeployPrepared github-pages: %v", err)
+	}
+	if !repoCreated || !sawTree || !sawCommit || !sawRef || !sawPages || !hasNoJekyll {
+		t.Fatalf("faltó paso GitHub Pages: repo=%v tree=%v commit=%v ref=%v pages=%v nojekyll=%v",
+			repoCreated, sawTree, sawCommit, sawRef, sawPages, hasNoJekyll)
+	}
+	if res.URL != "https://uziel.github.io/mi-portfolio/" || res.DeployID != "commit-sha-1" {
+		t.Fatalf("resultado inesperado: %+v", res)
+	}
+	deploys, err := gh.ListDeploys(ctx, validToken, *site)
+	if err != nil || len(deploys) != 2 {
+		t.Fatalf("ListDeploys: %+v err=%v", deploys, err)
+	}
+	if _, err := gh.ActivateDeploy(ctx, validToken, *site, "commit-sha-1"); err != nil || !sawRollback {
+		t.Fatalf("rollback github-pages falló: %v", err)
 	}
 }

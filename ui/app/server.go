@@ -648,7 +648,7 @@ func (s *Server) handleScaffold(w http.ResponseWriter, r *http.Request) {
 	if b := parseHumanBytes(req.MaxFileSize); b > 0 {
 		args = append(args, "--max-file-size", strconv.FormatInt(b, 10))
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 180*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
 	out, code, err := s.Client.RunCLI(ctx, args...)
 	if err != nil {
@@ -771,7 +771,7 @@ type uiPublishReq struct {
 
 func isUIExternalProvider(mode string) bool {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case "netlify", "vercel", "cloudflare-workers", "cloudflare-pages":
+	case "netlify", "vercel", "cloudflare-workers", "cloudflare-pages", "github-pages":
 		return true
 	default:
 		return false
@@ -1107,7 +1107,7 @@ func (s *Server) handleSiteUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 180*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
 
 	if eng := s.Client.CheckAndEnsureDaemon(ctx); !eng.OK {

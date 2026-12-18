@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
@@ -762,6 +763,79 @@ func (d *Daemon) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
+	// 2b. Si el sitio está publicado en un proveedor externo (Netlify, Vercel,
+	// Cloudflare Workers, GitHub Pages), volver a subir la release congelada
+	// al proveedor remoto conservando la misma URL.
+	if provider.IsExternalProvider(cfg.Provider) {
+		lookup := d.opts.ProviderLookup
+		if lookup == nil {
+			lookup = provider.Lookup
+		}
+		p, lErr := lookup(cfg.Provider)
+		if lErr != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": lErr.Error(), "code": provider.ErrorCode(lErr)})
+			return
+		}
+		tok, tErr := d.secrets.Get(provider.SecretName(p.Name()))
+		if tErr != nil || strings.TrimSpace(tok) == "" {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{
+				"error": fmt.Sprintf("no hay token guardado para %s; reconectalo antes de actualizar", p.DisplayName()),
+				"code":  provider.ErrCodeAuthInvalid,
+			})
+			return
+		}
+		depCtx, depCancel := context.WithTimeout(r.Context(), 5*time.Minute)
+		defer depCancel()
+		depRes, siteInfo, dErr := provider.DeployPrepared(depCtx, p, store, tok, prep.ReleaseID, provider.SiteRequest{
+			Name:      name,
+			SiteID:    cfg.ProviderSiteID,
+			AccountID: cfg.ProviderAccountID,
+			TeamID:    cfg.ProviderTeamID,
+		})
+		if dErr != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]any{"error": dErr.Error(), "code": provider.ErrorCode(dErr)})
+			return
+		}
+		d.mu.Lock()
+		updated := d.currentSite(name)
+		updated.SiteDir = siteDir
+		updated.ReleaseDir = store.ActiveDir()
+		updated.PublicURL = depRes.URL
+		updated.Status = "published"
+		updated.Provider = p.Name()
+		if siteInfo != nil {
+			updated.ProviderSiteID = siteInfo.ID
+			updated.ProviderAccountID = siteInfo.AccountID
+			updated.ProviderTeamID = siteInfo.TeamID
+		}
+		updated.ProviderDeployID = depRes.DeployID
+		if maxSize > 0 {
+			updated.MaxFileSize = maxSize
+		}
+		d.st.Upsert(updated)
+		_ = d.st.Save()
+		d.mu.Unlock()
+
+		d.logs.add(name, fmt.Sprintf("actualizado en %s (%d/%d archivos subidos, +%d ~%d -%d)", p.DisplayName(), depRes.UploadedFiles, depRes.TotalFiles, len(added), len(modified), len(removed)))
+		writeJSON(w, http.StatusOK, map[string]any{
+			"site":          updated.Name,
+			"releaseId":     prep.ReleaseID,
+			"deployId":      depRes.DeployID,
+			"provider":      p.Name(),
+			"status":        updated.Status,
+			"mode":          updated.Mode,
+			"publicUrl":     updated.PublicURL,
+			"files":         prep.Files,
+			"bytes":         prep.Bytes,
+			"uploadedFiles": depRes.UploadedFiles,
+			"added":         added,
+			"modified":      modified,
+			"removed":       removed,
+			"hotUpdated":    true,
+		})
+		return
+	}
+
 	sum, err := store.Activate(prep.ReleaseID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})

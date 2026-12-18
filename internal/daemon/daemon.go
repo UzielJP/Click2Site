@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"click2site/internal/provider"
 	"click2site/internal/release"
 	"click2site/internal/secrets"
 	"click2site/internal/server"
@@ -35,10 +36,11 @@ const APIVersion = 1
 
 // Options configura el demonio (tests inyectan fábricas falsas).
 type Options struct {
-	TunnelFactory func(mode string) (tunnel.Tunnel, error) // nil => túneles reales
-	ProbePublic   func(ctx context.Context, url string) bool
-	SupervisorCfg supervisor.Config // cero => DefaultConfig
-	Secrets       *secrets.Store    // nil => llavero del SO (o aislado en PROMPT2SITE_DIR)
+	TunnelFactory  func(mode string) (tunnel.Tunnel, error) // nil => túneles reales
+	ProbePublic    func(ctx context.Context, url string) bool
+	SupervisorCfg  supervisor.Config                            // cero => DefaultConfig
+	Secrets        *secrets.Store                               // nil => llavero del SO (o aislado en SUISO_DIR)
+	ProviderLookup func(name string) (provider.Provider, error) // nil => provider.Lookup
 }
 
 // Daemon es el proceso de larga vida.

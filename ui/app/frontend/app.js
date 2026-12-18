@@ -1024,17 +1024,20 @@
 
   /* ================= PROVEEDORES, CAPACIDADES (HE-1..HE-6, PV-1/PV-3) ================= */
   function isExternalProviderMode(mode) {
-    return mode === 'netlify' || mode === 'vercel' || mode === 'cloudflare-workers';
+    return mode === 'netlify' || mode === 'vercel' || mode === 'cloudflare-workers' || mode === 'github-pages';
   }
 
   function friendlyModeName(mode) {
     switch (mode) {
       case 'named': return 'Enlace propio';
-      case 'ssh': return 'Respaldo SSH';
+      case 'pinggy': return 'Respaldo Pinggy (443)';
+      case 'tunnl': return 'Respaldo tunnl.gg';
+      case 'ssh': return 'Respaldo SSH (localhost.run)';
       case 'vps': return 'Servidor propio (VPS)';
       case 'netlify': return 'Netlify';
       case 'vercel': return 'Vercel';
       case 'cloudflare-workers': return 'Cloudflare Workers';
+      case 'github-pages': return 'GitHub Pages';
       default: return 'Enlace temporal';
     }
   }
@@ -1866,7 +1869,7 @@
           try {
             const payload = Object.assign({ name: s.name }, extraOpts || {});
             // Si había archivos grandes excluidos y el usuario no pidió otro límite, incluir hasta 1 GiB si confirma.
-            const res = await api('POST', '/api/sites/update', payload, 190000);
+            const res = await api('POST', '/api/sites/update', payload, 310000);
             if (!res.ok && res.data && res.data.code === 'secrets_found') {
               const finds = res.data.findings || [];
               const items = finds.map((f) =>
@@ -2168,7 +2171,8 @@
         { id: 'ssh', label: 'Respaldo SSH (localhost.run)' },
         { id: 'netlify', label: 'Netlify (hosting estático)' },
         { id: 'vercel', label: 'Vercel (hosting estático)' },
-        { id: 'cloudflare-workers', label: 'Cloudflare Workers (Static Assets)' }
+        { id: 'cloudflare-workers', label: 'Cloudflare Workers (Static Assets)' },
+        { id: 'github-pages', label: 'GitHub Pages (API sin Git)' }
       ];
       const optsHtml = sites.map((s) => '<option value="' + esc(s.name) + '">' + esc(s.name + ' (' + friendlyModeName(s.provider || s.mode) + ')') + '</option>').join('');
       const checksHtml = allModes.map((m) =>

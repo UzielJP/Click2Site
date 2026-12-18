@@ -192,6 +192,8 @@ func CanonicalName(name string) string {
 		return "vercel"
 	case "cloudflare-workers", "cloudflare-pages", "cf-pages", "cloudflare":
 		return "cloudflare-workers"
+	case "github-pages", "gh-pages", "github":
+		return "github-pages"
 	case "mock":
 		return "mock"
 	default:
@@ -202,7 +204,7 @@ func CanonicalName(name string) string {
 // IsExternalProvider indica si el modo corresponde a un proveedor de hosting estático.
 func IsExternalProvider(mode string) bool {
 	switch CanonicalName(mode) {
-	case "netlify", "vercel", "cloudflare-workers", "mock":
+	case "netlify", "vercel", "cloudflare-workers", "github-pages", "mock":
 		return true
 	default:
 		return false
@@ -269,7 +271,7 @@ func DeployPrepared(ctx context.Context, p Provider, store *release.Store, token
 	return res, site, nil
 }
 
-// Registry construye los proveedores integrados (tope estricto de 3 proveedores reales).
+// Lookup construye el proveedor de hosting estático integrado.
 func Lookup(name string) (Provider, error) {
 	switch CanonicalName(name) {
 	case "netlify":
@@ -278,20 +280,23 @@ func Lookup(name string) (Provider, error) {
 		return NewVercel(""), nil
 	case "cloudflare-workers":
 		return NewCloudflareWorkers(""), nil
+	case "github-pages":
+		return NewGitHubPages(""), nil
 	default:
 		return nil, &ProviderError{
 			Provider: name,
 			Code:     ErrCodeNotFound,
-			Message:  fmt.Sprintf("proveedor %q no soportado (disponibles: netlify, vercel, cloudflare-workers)", name),
+			Message:  fmt.Sprintf("proveedor %q no soportado (disponibles: netlify, vercel, cloudflare-workers, github-pages)", name),
 		}
 	}
 }
 
-// All lista los 3 proveedores de hosting estático integrados.
+// All lista los proveedores de hosting estático integrados.
 func All() []Provider {
 	return []Provider{
+		NewCloudflareWorkers(""),
 		NewNetlify(""),
 		NewVercel(""),
-		NewCloudflareWorkers(""),
+		NewGitHubPages(""),
 	}
 }
