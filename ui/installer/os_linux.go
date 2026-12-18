@@ -25,8 +25,11 @@ func CreateShortcuts(targetDir string, opts Options) error {
 	_ = os.MkdirAll(appDir, 0o755)
 	_ = os.MkdirAll(iconDir, 0o755)
 
-	for _, name := range []string{"click2site", "click2site-ui", "click2site-uninstall"} {
+	for _, name := range []string{"fischglas", "click2site", "click2site-ui", "click2site-uninstall"} {
 		src := filepath.Join(targetDir, name)
+		if _, err := os.Stat(src); err != nil {
+			continue
+		}
 		_ = os.Chmod(src, 0o755)
 		dst := filepath.Join(binDir, name)
 		_ = os.Remove(dst)
@@ -83,6 +86,7 @@ func RunUninstall(targetDir string, removeUserData bool, skipOS bool) error {
 		_ = exec.Command(engine, "autostart", "off").Run()
 		home, _ := os.UserHomeDir()
 		for _, p := range []string{
+			filepath.Join(home, ".local", "bin", "fischglas"),
 			filepath.Join(home, ".local", "bin", "click2site"),
 			filepath.Join(home, ".local", "bin", "click2site-ui"),
 			filepath.Join(home, ".local", "bin", "click2site-uninstall"),

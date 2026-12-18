@@ -36,3 +36,41 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  release-installers-and-apk:
+    name: Attach Windows, Linux, macOS & Android APK installers
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          cache: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Build desktop visual installers (Windows, Linux, macOS)
+        run: go run scripts/build-packages.go -version "${GITHUB_REF_NAME#v}"
+
+      - name: Build Android APK installer (arm64-v8a)
+        run: bash scripts/build-android-apk.sh
+
+      - name: Upload installers to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" \
+            dist/Fischglas-setup-windows-amd64.exe \
+            dist/Fischglas-setup-linux-amd64 \
+            dist/Fischglas-app_windows_amd64.zip \
+            dist/Fischglas-app_linux_amd64.tar.gz \
+            dist/Fischglas-app_macos_arm64.tar.gz \
+            dist/Fischglas-android-arm64-debug.apk \
+            dist/checksums.txt \
+            dist/android-checksums.txt \
+            --clobber

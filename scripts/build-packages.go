@@ -50,30 +50,32 @@ func main() {
 	// 2. Windows (amd64): instalador visual en 1 archivo .exe + carpeta portable + .zip
 	fmt.Println("==> Construyendo instalador visual y paquete Windows (amd64)...")
 	winDir := filepath.Join(distDir, "windows-amd64")
-	winSetupStandalone := filepath.Join(distDir, "Click2Site-setup-windows-amd64.exe")
+	winSetupStandalone := filepath.Join(distDir, "Fischglas-setup-windows-amd64.exe")
 	buildWindows(rootDir, winDir, winSetupStandalone, setupPayloadPath, version)
-	winZip := filepath.Join(distDir, "Click2Site-app_windows_amd64.zip")
+	winZip := filepath.Join(distDir, "Fischglas-app_windows_amd64.zip")
 	must(createZip(winDir, winZip))
 
 	// 3. Linux (amd64): instalador visual en 1 archivo + paquete .tar.gz
 	fmt.Println("==> Construyendo instalador visual y paquete Linux (amd64)...")
 	linuxDir := filepath.Join(distDir, "linux-amd64")
-	linuxSetupStandalone := filepath.Join(distDir, "Click2Site-setup-linux-amd64")
+	linuxSetupStandalone := filepath.Join(distDir, "Fischglas-setup-linux-amd64")
 	buildLinux(rootDir, linuxDir, linuxSetupStandalone, setupPayloadPath, version)
-	linuxTar := filepath.Join(distDir, "Click2Site-app_linux_amd64.tar.gz")
+	linuxTar := filepath.Join(distDir, "Fischglas-app_linux_amd64.tar.gz")
 	must(createTarGz(linuxDir, linuxTar, map[string]bool{
+		"fischglas":            true,
 		"click2site":           true,
 		"click2site-ui":        true,
 		"click2site-uninstall": true,
-		"click2site-setup":     true,
+		"fischglas-setup":      true,
 	}))
 
 	// 4. macOS (arm64): Instalar Click2Site.app + Click2Site.app + .tar.gz
 	fmt.Println("==> Construyendo instalador visual y paquete macOS (arm64)...")
 	macDir := filepath.Join(distDir, "macos-arm64")
 	buildMacOS(rootDir, macDir, setupPayloadPath, version)
-	macTar := filepath.Join(distDir, "Click2Site-app_macos_arm64.tar.gz")
+	macTar := filepath.Join(distDir, "Fischglas-app_macos_arm64.tar.gz")
 	must(createTarGz(macDir, macTar, map[string]bool{
+		"Click2Site.app/Contents/MacOS/fischglas":                 true,
 		"Click2Site.app/Contents/MacOS/click2site":                true,
 		"Click2Site.app/Contents/MacOS/click2site-ui":             true,
 		"Click2Site.app/Contents/MacOS/click2site-uninstall":      true,
@@ -90,11 +92,14 @@ func main() {
 		winZip,
 		linuxTar,
 		macTar,
+		filepath.Join(winDir, "fischglas.exe"),
 		filepath.Join(winDir, "click2site-ui.exe"),
 		filepath.Join(winDir, "click2site.exe"),
 		filepath.Join(winDir, "click2site-uninstall.exe"),
+		filepath.Join(linuxDir, "fischglas"),
 		filepath.Join(linuxDir, "click2site-ui"),
 		filepath.Join(linuxDir, "click2site"),
+		filepath.Join(macDir, "Click2Site.app", "Contents", "MacOS", "fischglas"),
 		filepath.Join(macDir, "Click2Site.app", "Contents", "MacOS", "click2site-ui"),
 		filepath.Join(macDir, "Click2Site.app", "Contents", "MacOS", "click2site"),
 	}))
@@ -182,6 +187,7 @@ func buildWindows(rootDir, outDir, standaloneSetup, setupPayloadPath, version st
 	uiLD := fmt.Sprintf("-s -w -H=windowsgui -X click2site-ui/app.Version=%s", version)
 	setupLD := fmt.Sprintf("-s -w -H=windowsgui -X main.Version=%s", version)
 
+	fischOut := filepath.Join(outDir, "fischglas.exe")
 	engineOut := filepath.Join(outDir, "click2site.exe")
 	uiOut := filepath.Join(outDir, "click2site-ui.exe")
 	uninstOut := filepath.Join(outDir, "click2site-uninstall.exe")
@@ -189,6 +195,7 @@ func buildWindows(rootDir, outDir, standaloneSetup, setupPayloadPath, version st
 	uninstIcoSrc := filepath.Join(rootDir, "ui", "cmd", "click2site-uninstall", "icon.ico")
 	pngSrc := filepath.Join(rootDir, "ui", "app", "frontend", "icon-256.png")
 
+	goBuild(rootDir, "windows", "amd64", fischOut, engineLD, "./cmd/fischglas")
 	goBuild(rootDir, "windows", "amd64", engineOut, engineLD, "./cmd/click2site")
 	goBuild(filepath.Join(rootDir, "ui"), "windows", "amd64", uiOut, uiLD, "./cmd/click2site-ui")
 	goBuild(filepath.Join(rootDir, "ui"), "windows", "amd64", uninstOut, setupLD, "./cmd/click2site-uninstall")
@@ -198,6 +205,7 @@ func buildWindows(rootDir, outDir, standaloneSetup, setupPayloadPath, version st
 
 	// Empaquetar payload comprimido y compilar instalador visual en 1 archivo .exe (sin CMD).
 	payload := buildPayloadTarGz(map[string]string{
+		"fischglas.exe":            fischOut,
 		"click2site.exe":           engineOut,
 		"click2site-ui.exe":        uiOut,
 		"click2site-uninstall.exe": uninstOut,
@@ -205,13 +213,14 @@ func buildWindows(rootDir, outDir, standaloneSetup, setupPayloadPath, version st
 		"uninstall-icon.ico":       uninstIcoSrc,
 		"icon-256.png":             pngSrc,
 	}, map[string]bool{
+		"fischglas.exe":            true,
 		"click2site.exe":           true,
 		"click2site-ui.exe":        true,
 		"click2site-uninstall.exe": true,
 	})
 	must(os.WriteFile(setupPayloadPath, payload, 0o644))
 	goBuild(filepath.Join(rootDir, "ui"), "windows", "amd64", standaloneSetup, setupLD, "./cmd/click2site-setup")
-	copyFile(standaloneSetup, filepath.Join(outDir, "Instalar-Click2Site.exe"), 0o755)
+	copyFile(standaloneSetup, filepath.Join(outDir, "Instalar-Fischglas.exe"), 0o755)
 	must(os.WriteFile(filepath.Join(outDir, "LEEME.txt"), []byte(winReadme), 0o644))
 }
 
@@ -221,11 +230,13 @@ func buildLinux(rootDir, outDir, standaloneSetup, setupPayloadPath, version stri
 	uiLD := fmt.Sprintf("-s -w -X click2site-ui/app.Version=%s", version)
 	setupLD := fmt.Sprintf("-s -w -X main.Version=%s", version)
 
+	fischOut := filepath.Join(outDir, "fischglas")
 	engineOut := filepath.Join(outDir, "click2site")
 	uiOut := filepath.Join(outDir, "click2site-ui")
 	uninstOut := filepath.Join(outDir, "click2site-uninstall")
 	pngSrc := filepath.Join(rootDir, "ui", "app", "frontend", "icon-256.png")
 
+	goBuild(rootDir, "linux", "amd64", fischOut, engineLD, "./cmd/fischglas")
 	goBuild(rootDir, "linux", "amd64", engineOut, engineLD, "./cmd/click2site")
 	goBuild(filepath.Join(rootDir, "ui"), "linux", "amd64", uiOut, uiLD, "./cmd/click2site-ui")
 	goBuild(filepath.Join(rootDir, "ui"), "linux", "amd64", uninstOut, setupLD, "./cmd/click2site-uninstall")
@@ -233,18 +244,20 @@ func buildLinux(rootDir, outDir, standaloneSetup, setupPayloadPath, version stri
 	copyLegalDocs(rootDir, outDir)
 
 	payload := buildPayloadTarGz(map[string]string{
+		"fischglas":            fischOut,
 		"click2site":           engineOut,
 		"click2site-ui":        uiOut,
 		"click2site-uninstall": uninstOut,
 		"icon-256.png":         pngSrc,
 	}, map[string]bool{
+		"fischglas":            true,
 		"click2site":           true,
 		"click2site-ui":        true,
 		"click2site-uninstall": true,
 	})
 	must(os.WriteFile(setupPayloadPath, payload, 0o644))
 	goBuild(filepath.Join(rootDir, "ui"), "linux", "amd64", standaloneSetup, setupLD, "./cmd/click2site-setup")
-	copyFile(standaloneSetup, filepath.Join(outDir, "click2site-setup"), 0o755)
+	copyFile(standaloneSetup, filepath.Join(outDir, "fischglas-setup"), 0o755)
 	must(os.WriteFile(filepath.Join(outDir, "LEEME.txt"), []byte(linuxReadme), 0o644))
 }
 
@@ -259,11 +272,13 @@ func buildMacOS(rootDir, outDir, setupPayloadPath, version string) {
 	uiLD := fmt.Sprintf("-s -w -X click2site-ui/app.Version=%s", version)
 	setupLD := fmt.Sprintf("-s -w -X main.Version=%s", version)
 
+	fischOut := filepath.Join(macOSBinDir, "fischglas")
 	engineOut := filepath.Join(macOSBinDir, "click2site")
 	uiOut := filepath.Join(macOSBinDir, "click2site-ui")
 	uninstOut := filepath.Join(macOSBinDir, "click2site-uninstall")
 	pngSrc := filepath.Join(rootDir, "ui", "app", "frontend", "icon-256.png")
 
+	goBuild(rootDir, "darwin", "arm64", fischOut, engineLD, "./cmd/fischglas")
 	goBuild(rootDir, "darwin", "arm64", engineOut, engineLD, "./cmd/click2site")
 	goBuild(filepath.Join(rootDir, "ui"), "darwin", "arm64", uiOut, uiLD, "./cmd/click2site-ui")
 	goBuild(filepath.Join(rootDir, "ui"), "darwin", "arm64", uninstOut, setupLD, "./cmd/click2site-uninstall")
@@ -275,11 +290,13 @@ func buildMacOS(rootDir, outDir, setupPayloadPath, version string) {
 	setupMacOS := filepath.Join(setupContents, "MacOS")
 	must(os.MkdirAll(setupMacOS, 0o755))
 	payload := buildPayloadTarGz(map[string]string{
+		"fischglas":            fischOut,
 		"click2site":           engineOut,
 		"click2site-ui":        uiOut,
 		"click2site-uninstall": uninstOut,
 		"icon-256.png":         pngSrc,
 	}, map[string]bool{
+		"fischglas":            true,
 		"click2site":           true,
 		"click2site-ui":        true,
 		"click2site-uninstall": true,
