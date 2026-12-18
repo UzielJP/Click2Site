@@ -335,18 +335,13 @@ func (d *Daemon) startSiteWithConfig(cfg state.Site, serverCfg server.SiteConfig
 		OnURL: func(url string) {
 			d.mu.Lock()
 			updated := d.updateSite(st, url)
-			if st.sup != nil {
-				if activeMode := st.sup.Mode(); activeMode != "" && updated.Mode != "named" && !updated.FixedURL {
-					updated.Mode = activeMode
-					st.mu.Lock()
-					st.cfg.Mode = activeMode
-					st.mu.Unlock()
-				}
-			}
 			d.st.Upsert(updated)
 			d.st.Save()
 			d.mu.Unlock()
 			d.logs.add(cfg.Name, "URL pública: "+url)
+			if st.sup != nil && st.sup.Mode() == "ssh" {
+				d.logs.add(cfg.Name, "aviso: el respaldo gratuito localhost.run limita descargas grandes (APK/ZIP/video) a pocos KB/s; si querés velocidad completa reintentá con Cloudflare (quick/named)")
+			}
 		},
 		OnPID: func(pid int) {
 			d.mu.Lock()

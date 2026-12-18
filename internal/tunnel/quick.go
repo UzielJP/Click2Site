@@ -19,8 +19,8 @@ import (
 var quickURLRe = regexp.MustCompile(`https://[a-z0-9-]+\.trycloudflare\.com`)
 
 const (
-	defaultQuickReadyTimeout = 15 * time.Second
-	defaultQuickURLTimeout   = 15 * time.Second
+	defaultQuickReadyTimeout = 22 * time.Second
+	defaultQuickURLTimeout   = 18 * time.Second
 )
 
 // isCloudflareRateLimit detecta cuando Cloudflare rechaza temporalmente la

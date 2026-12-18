@@ -408,6 +408,9 @@ func (r *Room) handleFile(w http.ResponseWriter, req *http.Request, gs *guestSes
 	} else if entry.Mime != "" {
 		w.Header().Set("Content-Type", entry.Mime)
 	}
+	// Evitar que WriteTimeout (60 s) corte descargas grandes (.apk/.zip/video) en salas compartidas.
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Time{})
 	http.ServeContent(w, req, entry.Name, fi.ModTime(), f)
 }
 

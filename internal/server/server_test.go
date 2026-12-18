@@ -37,6 +37,7 @@ func newTestRoot(t *testing.T) string {
 	write(".prompt2site.json", `{"spa":true}`)
 	write("sub/.hidden.txt", "oculto")
 	write("big.bin", strings.Repeat("x", 100))
+	write("app.apk", "PK\x03\x04fakeapk")
 	return root
 }
 
@@ -144,6 +145,7 @@ func TestMIME(t *testing.T) {
 		"/app.js":    "text/javascript",
 		"/style.css": "text/css",
 		"/data.json": "application/json",
+		"/app.apk":   "application/vnd.android.package-archive",
 	}
 	for p, want := range cases {
 		rr := do(t, s.Handler(), "GET", p, nil)

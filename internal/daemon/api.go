@@ -542,6 +542,9 @@ func (d *Daemon) handleStatus(w http.ResponseWriter, r *http.Request) {
 		if s.Status == "running" {
 			if rs, ok := running[s.Name]; ok && rs.sup != nil {
 				st.Healthy = rs.sup.Healthy()
+				if activeMode := rs.sup.Mode(); activeMode != "" {
+					st.Mode = activeMode
+				}
 			}
 		} else if s.Provider != "" && s.Status == "published" && s.PublicURL != "" {
 			st.Healthy = true

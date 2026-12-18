@@ -353,7 +353,9 @@
     grid.className = 'ex-photo-grid';
     photos.forEach((ph) => {
       const img = document.createElement('img');
-      img.src = adapter().fileURL(getSt().root, ph.relPath, false);
+      img.src = adapter().thumbURL
+        ? adapter().thumbURL(getSt().root, ph.relPath)
+        : adapter().fileURL(getSt().root, ph.relPath, false);
       img.alt = ph.name;
       img.loading = 'lazy';
       img.onclick = () => openFile(ph);

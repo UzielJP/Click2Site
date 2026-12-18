@@ -37,7 +37,8 @@
     musicShuffle: false,
     musicRepeat: false,
     // Modo Fotos diapositivas (H9-04)
-    slideTimer: null
+    slideTimer: null,
+    listSeq: 0
   };
 
   function loadLS(k, def) {
@@ -546,6 +547,7 @@
       renderThisPC();
       return true;
     }
+    const seq = ++st.listSeq;
     try {
       const res = await adapter().list(st.root, {
         dir: st.dir,
@@ -554,6 +556,7 @@
         offset: append ? st.offset : 0,
         limit: 200
       });
+      if (seq !== st.listSeq) return true;
       let entries = res.entries || [];
       if (!uiSettings().showHidden) {
         entries = entries.filter((e) => !isSystemNoise(e.name));

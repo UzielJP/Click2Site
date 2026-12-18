@@ -336,6 +336,10 @@ func (h *staticHandler) serveFile(w http.ResponseWriter, r *http.Request, root, 
 	}
 	// ServeContent maneja Range (206/416), If-Modified-Since, HEAD y
 	// Content-Length, respetando el Content-Type ya fijado.
+	// Quitamos el límite fijo de escritura para transferencias de archivos
+	// grandes (.apk, .zip, video) sobre redes móviles o túneles lentos.
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Time{})
 	http.ServeContent(w, r, filepath.Base(resolved), fi.ModTime(), f)
 	return true
 }

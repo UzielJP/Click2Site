@@ -312,20 +312,40 @@ func (c *Client) resolveBinary() string {
 	return "click2site" + suffix
 }
 
+// proxyHTTPClient mantiene conexiones pooled en 127.0.0.1 sin cortar streaming
+// ni descargas grandes a los 60 s (solo acota la espera inicial de cabeceras).
+var proxyHTTPClient = &http.Client{
+	Timeout: 0,
+	Transport: &http.Transport{
+		MaxIdleConns:          32,
+		MaxIdleConnsPerHost:   16,
+		IdleConnTimeout:       60 * time.Second,
+		ResponseHeaderTimeout: 30 * time.Second,
+	},
+}
+
 // CallDaemon invoca un endpoint HTTP del demonio en 127.0.0.1 usando el token
-// de daemon.json.
+// de daemon.json. Si el demonio no está activo o rotó de puerto/token, lo
+// asegura y reintenta automáticamente una vez.
 func (c *Client) CallDaemon(ctx context.Context, method, path string, reqBody, respBody any) (int, error) {
+	return c.callDaemonOnce(ctx, method, path, reqBody, respBody, true)
+}
+
+func (c *Client) callDaemonOnce(ctx context.Context, method, path string, reqBody, respBody any, allowRecover bool) (int, error) {
 	info, err := c.loadDaemonInfo()
 	if err != nil {
 		return 0, err
 	}
-	var body io.Reader
+	var rawBody []byte
 	if reqBody != nil {
-		raw, err := json.Marshal(reqBody)
+		rawBody, err = json.Marshal(reqBody)
 		if err != nil {
 			return 0, err
 		}
-		body = bytes.NewReader(raw)
+	}
+	var body io.Reader
+	if rawBody != nil {
+		body = bytes.NewReader(rawBody)
 	}
 	url := fmt.Sprintf("http://127.0.0.1:%d%s", info.Port, path)
 	req, err := http.NewRequestWithContext(ctx, method, url, body)
@@ -348,9 +368,19 @@ func (c *Client) CallDaemon(ctx context.Context, method, path string, reqBody, r
 	}
 	res, err := hc.Do(req)
 	if err != nil {
+		if allowRecover && path != "/version" {
+			if ver := c.CheckAndEnsureDaemon(ctx); ver.OK {
+				return c.callDaemonOnce(ctx, method, path, reqBody, respBody, false)
+			}
+		}
 		return 0, err
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusUnauthorized && allowRecover && path != "/version" {
+		if ver := c.CheckAndEnsureDaemon(ctx); ver.OK {
+			return c.callDaemonOnce(ctx, method, path, reqBody, respBody, false)
+		}
+	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, 2<<20))
 	if err != nil {
 		return res.StatusCode, err
@@ -421,7 +451,7 @@ func (c *Client) ProxyDaemon(ctx context.Context, w http.ResponseWriter, r *http
 		}
 		hc := c.HTTPClient
 		if hc == nil {
-			hc = &http.Client{Timeout: 60 * time.Second}
+			hc = proxyHTTPClient
 		}
 		return hc.Do(req)
 	}

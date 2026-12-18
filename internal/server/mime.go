@@ -18,6 +18,10 @@ var extraMIME = map[string]string{
 	".webmanifest": "application/manifest+json",
 	".md":          "text/markdown; charset=utf-8",
 	".woff2":       "font/woff2",
+	".apk":         "application/vnd.android.package-archive",
+	".zip":         "application/zip",
+	".epub":        "application/epub+zip",
+	".cbz":         "application/vnd.comicbook+zip",
 }
 
 // contentTypeFor devuelve el Content-Type para un nombre de archivo.
