@@ -2267,12 +2267,14 @@
   // Helper reutilizable para poblar selector de archivos de la carpeta activa en cada suite
   function populateFolderFileSelect(doc, selectEl, opts, allowedExts) {
     const adapter = getFileAdapter(opts);
-    const root = resolveActiveRoot(opts);
+    const st = global.FischglasExplorer && global.FischglasExplorer._ctx && global.FischglasExplorer._ctx.st;
+    const hasExplicitRoot = Boolean(opts && opts.root);
+    const root = hasExplicitRoot ? String(opts.root) : ((st && st.root) ? String(st.root) : resolveActiveRoot(opts));
     if (!adapter || typeof adapter.list !== 'function' || !root) return;
     const extSet = new Set((allowedExts || []).map((e) => e.toLowerCase()));
-    const dir = (opts && opts.dir) ||
-      (global.FischglasExplorer && global.FischglasExplorer._ctx && global.FischglasExplorer._ctx.st && global.FischglasExplorer._ctx.st.dir) ||
-      '';
+    const dir = (opts && opts.dir !== undefined)
+      ? String(opts.dir || '')
+      : ((!hasExplicitRoot && st && st.root && st.dir) ? String(st.dir) : '');
     adapter.list(root, { dir: dir, limit: 200 }).then((res) => {
       const entries = (res && res.entries) || [];
       const matching = entries.filter((e) => {
@@ -3472,6 +3474,14 @@
           return;
         }
         clearNode(canvasHost);
+        // Bloquear telemetría incorporada de GrapesJS en 127.0.0.1 (regla estricta: cero telemetría / cero red externa).
+        try {
+          if (global.sessionStorage) {
+            const ver = String(gjs.version || (pack && pack.pinnedVersion) || '0.22.5');
+            global.sessionStorage.setItem('gjs_telemetry_sent_' + ver, '1');
+            global.sessionStorage.setItem('gjs_telemetry_sent_0.22.5', '1');
+          }
+        } catch (_) {}
         editor = gjs.init({
           container: canvasHost,
           height: '540px',
@@ -3479,6 +3489,7 @@
           fromElement: false,
           storageManager: false,
           noticeOnUnload: false,
+          telemetry: false,
           canvas: { styles: [], scripts: [] },
           deviceManager: {
             devices: [
@@ -3493,7 +3504,7 @@
         });
         if (opts.initialHtml) {
           loadHtmlIntoEditor(opts.initialHtml);
-        } else {
+        } else if (opts.relPath) {
           const adapter = getFileAdapter(opts);
           const root = resolveActiveRoot(opts);
           if (adapter && typeof adapter.readText === 'function' && root) {
@@ -3506,6 +3517,8 @@
           } else {
             editor.setComponents(SUISO_GRAPES_BLOCKS[0].content + SUISO_GRAPES_BLOCKS[1].content);
           }
+        } else {
+          editor.setComponents(SUISO_GRAPES_BLOCKS[0].content + SUISO_GRAPES_BLOCKS[1].content);
         }
         status.textContent = 'Web Studio Nivel 2 (GrapesJS) listo: arrastrá bloques desde el panel derecho.';
       } catch (err) {

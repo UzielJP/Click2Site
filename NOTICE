@@ -145,8 +145,9 @@ against packs/factory-pubkey.txt + exact SHA-256 of every file):
 
 2. media-studio — @ffmpeg/ffmpeg (pinned version 0.12.10) + @ffmpeg/util (0.12.1)
    + @ffmpeg/core (0.12.6, single-threaded WebAssembly build)
-   License: MIT (JS wrapper & util) AND LGPL-2.1 (FFmpeg WebAssembly core,
-   strictly external optional pack — never linked into the Apache-2.0 binary)
+   License: MIT (JS wrapper & util) AND LGPL-2.1 / GPL-2.0 (FFmpeg WebAssembly
+   core components in @ffmpeg/core@0.12.6, strictly external optional pack in
+   packs/ — never linked into the Apache-2.0 Go binary)
    Attribution: Copyright ffmpeg.wasm & FFmpeg contributors
    https://github.com/ffmpegwasm/ffmpeg.wasm
    (Bundled for offline browser execution with default unpkg.com CDN fallback removed.)

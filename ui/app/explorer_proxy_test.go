@@ -132,6 +132,20 @@ func TestExplorerAndShareProxyRespectsAuthAndLoopback(t *testing.T) {
 	}
 	h := srv.Handler()
 
+	// 0. / expone COOP/COEP/CORP para window.crossOriginIsolated === true (SharedArrayBuffer en office-wasm).
+	recRoot := httptest.NewRecorder()
+	h.ServeHTTP(recRoot, httptest.NewRequest(http.MethodGet, "http://127.0.0.1/", nil))
+	if recRoot.Code != http.StatusOK ||
+		recRoot.Header().Get("Cross-Origin-Opener-Policy") != "same-origin" ||
+		recRoot.Header().Get("Cross-Origin-Embedder-Policy") != "credentialless" ||
+		recRoot.Header().Get("Cross-Origin-Resource-Policy") != "same-origin" {
+		t.Fatalf("/ debe exponer COOP/COEP/CORP: code=%d coop=%q coep=%q corp=%q",
+			recRoot.Code,
+			recRoot.Header().Get("Cross-Origin-Opener-Policy"),
+			recRoot.Header().Get("Cross-Origin-Embedder-Policy"),
+			recRoot.Header().Get("Cross-Origin-Resource-Policy"))
+	}
+
 	// 1. /api/explorer/list sin token UI -> 401.
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/explorer/list?root=/tmp", nil)

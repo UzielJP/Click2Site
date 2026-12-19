@@ -400,6 +400,11 @@ func (s *Server) requireLoopbackHost(next http.Handler) http.Handler {
 			http.Error(w, "origen no permitido", http.StatusForbidden)
 			return
 		}
+		// Habilita aislamiento cross-origin en 127.0.0.1 para SharedArrayBuffer
+		// (packs WASM como office-wasm) sin romper visores ni vistas previas locales.
+		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+		w.Header().Set("Cross-Origin-Embedder-Policy", "credentialless")
+		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 		next.ServeHTTP(w, r)
 	})
 }
