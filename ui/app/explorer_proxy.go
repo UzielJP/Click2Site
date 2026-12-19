@@ -96,4 +96,25 @@ func (s *Server) registerExplorerAndShareProxy(mux, apiMux *http.ServeMux) {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 		}
 	})
+
+	// /explorer-office-pdf sirve el PDF cacheado del puente local LibreOffice con token UI.
+	mux.HandleFunc("/explorer-office-pdf", func(w http.ResponseWriter, r *http.Request) {
+		tok := r.Header.Get("X-UI-Token")
+		if tok == "" {
+			tok = r.URL.Query().Get("t")
+		}
+		if subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) != 1 {
+			http.Error(w, "token inválido", http.StatusUnauthorized)
+			return
+		}
+		q := r.URL.Query()
+		q.Del("t")
+		clone := r.Clone(r.Context())
+		u := *r.URL
+		u.RawQuery = q.Encode()
+		clone.URL = &u
+		if err := s.Client.ProxyDaemon(r.Context(), w, clone, "/explorer/docs/office-pdf"); err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+		}
+	})
 }

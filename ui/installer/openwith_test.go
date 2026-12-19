@@ -21,8 +21,10 @@ func TestOpenWithGroupsDefaultOffAndCoverAll21Viewers(t *testing.T) {
 		}
 	}
 	required := []string{
-		".png", ".txt", ".md", ".json", ".csv", ".pdf", ".mp3", ".mp4",
-		".html", ".svg", ".zip", ".apk", ".epub", ".cbz", ".xlsx", ".docx",
+		".png", ".heic", ".heif", ".tif", ".tiff", ".psd",
+		".txt", ".md", ".json", ".csv", ".pdf", ".mp3", ".mp4",
+		".html", ".svg", ".zip", ".rar", ".7z", ".xz", ".apk",
+		".epub", ".cbz", ".cbr", ".cb7", ".xlsx", ".docx",
 		".pptx", ".vcf", ".ics", ".eml", ".ttf", ".gpx",
 	}
 	for _, ext := range required {

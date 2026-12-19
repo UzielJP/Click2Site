@@ -72,10 +72,10 @@ func RenderWindowsRegFile(plan WindowsRegPlan) string {
 func OpenWithGroups() []OpenWithGroup {
 	return []OpenWithGroup{
 		{
-			ID: "images", Label: "Imágenes (PNG, JPG, WebP, GIF, BMP, ICO, AVIF)", DefaultSelected: false,
-			Extensions: []string{".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".ico", ".avif"},
-			MIMETypes:  []string{"image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp", "image/x-icon", "image/avif"},
-			UTIs:       []string{"public.png", "public.jpeg", "org.webmproject.webp", "com.compuserve.gif", "com.microsoft.bmp"},
+			ID: "images", Label: "Imágenes (PNG, JPG, WebP, GIF, BMP, ICO, AVIF, HEIC, TIFF, PSD)", DefaultSelected: false,
+			Extensions: []string{".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".ico", ".avif", ".heic", ".heif", ".tif", ".tiff", ".psd"},
+			MIMETypes:  []string{"image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp", "image/x-icon", "image/avif", "image/heic", "image/heif", "image/tiff", "image/vnd.adobe.photoshop"},
+			UTIs:       []string{"public.png", "public.jpeg", "org.webmproject.webp", "com.compuserve.gif", "com.microsoft.bmp", "public.heic", "public.heif", "public.tiff", "com.adobe.photoshop-image"},
 		},
 		{
 			ID: "documents", Label: "Documentos PDF, Markdown y Texto", DefaultSelected: false,
@@ -122,16 +122,16 @@ func OpenWithGroups() []OpenWithGroup {
 			UTIs:       []string{"public.mpeg-4", "com.apple.quicktime-movie", "org.matroska.mkv"},
 		},
 		{
-			ID: "archives", Label: "Comprimidos y APK (ZIP, TAR, GZ, TGZ, APK)", DefaultSelected: false,
-			Extensions: []string{".zip", ".tar", ".gz", ".tgz", ".apk"},
-			MIMETypes:  []string{"application/zip", "application/x-tar", "application/gzip", "application/vnd.android.package-archive"},
-			UTIs:       []string{"public.zip-archive", "public.tar-archive", "org.gnu.gnu-zip-archive"},
+			ID: "archives", Label: "Comprimidos y APK (ZIP, TAR, GZ, TGZ, RAR, 7Z, XZ, APK)", DefaultSelected: false,
+			Extensions: []string{".zip", ".tar", ".gz", ".tgz", ".rar", ".7z", ".xz", ".apk"},
+			MIMETypes:  []string{"application/zip", "application/x-tar", "application/gzip", "application/vnd.rar", "application/x-rar-compressed", "application/x-7z-compressed", "application/x-xz", "application/vnd.android.package-archive"},
+			UTIs:       []string{"public.zip-archive", "public.tar-archive", "org.gnu.gnu-zip-archive", "com.rarlab.rar-archive", "org.7-zip.7-zip-archive", "org.tukaani.xz-archive"},
 		},
 		{
-			ID: "ebooks", Label: "Libros y Cómics (EPUB, CBZ, CBR)", DefaultSelected: false,
-			Extensions: []string{".epub", ".cbz", ".cbr"},
-			MIMETypes:  []string{"application/epub+zip", "application/vnd.comicbook+zip", "application/vnd.comicbook-rar"},
-			UTIs:       []string{"org.idpf.epub-container", "public.zip-archive"},
+			ID: "ebooks", Label: "Libros y Cómics (EPUB, CBZ, CBR, CB7)", DefaultSelected: false,
+			Extensions: []string{".epub", ".cbz", ".cbr", ".cb7"},
+			MIMETypes:  []string{"application/epub+zip", "application/vnd.comicbook+zip", "application/vnd.comicbook-rar", "application/x-cb7", "application/vnd.comicbook+7z"},
+			UTIs:       []string{"org.idpf.epub-container", "public.zip-archive", "org.7-zip.7-zip-archive"},
 		},
 		{
 			ID: "data", Label: "Datos, Notebooks, SQLite y Código", DefaultSelected: false,

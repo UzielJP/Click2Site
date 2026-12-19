@@ -78,6 +78,57 @@ SHA-256 in ui/app/frontend/vendor/MANIFEST.json; core Go motor remains
    Attribution: Copyright (c) 2012-2024 Alon Zakai, Ophir Lojkine and sql.js contributors
    https://github.com/sql-js/sql.js
 
+6. Chart.js (pinned version 4.6.3)
+   License: MIT License
+   Attribution: Copyright (c) 2014-2026 Chart.js Contributors
+   https://github.com/chartjs/Chart.js
+
+7. PptxViewJS (pinned version 1.2.0)
+   License: MIT License
+   Attribution: Copyright (c) 2025 gptsci.com / PptxViewJS contributors
+   https://www.npmjs.com/package/pptxviewjs
+   (Modified to remove the unused cdnjs.cloudflare.com JSZip fallback for strict offline/zero-CDN operation.)
+
+8. libarchive.js (pinned version 2.0.2, bundling libarchive WebAssembly)
+   License: MIT License (JS wrapper) / BSD-2-Clause License (libarchive) / Apache-2.0 (Comlink)
+   Attribution: Copyright (c) 2018 Nika Begiashvili and libarchive.js contributors; libarchive contributors; Google LLC (Comlink)
+   https://github.com/nika-begiashvili/libarchivejs
+
+9. pdf-lib (pinned version 1.17.1)
+   License: MIT License
+   Attribution: Copyright (c) 2019 Andrew Dillon and pdf-lib contributors
+   https://github.com/Hopding/pdf-lib
+
+10. epub.js / epubjs (pinned version 0.3.93)
+    License: BSD-2-Clause License
+    Attribution: Copyright (c) 2013 FuturePress and epub.js contributors
+    https://github.com/futurepress/epub.js
+
+11. Three.js (pinned version 0.147.0, including OrbitControls, GLTFLoader, STLLoader, OBJLoader)
+    License: MIT License
+    Attribution: Copyright (c) 2010-2026 three.js authors
+    https://github.com/mrdoob/three.js
+
+12. heic2any (pinned version 0.0.4)
+    License: MIT License
+    Attribution: Copyright (c) 2020 Alex Corvi and heic2any contributors
+    https://github.com/alexcorvi/heic2any
+
+13. pako (pinned version 2.1.0, inflate build used by utif2 for Deflate TIFF decoding)
+    License: MIT AND Zlib License
+    Attribution: Copyright (c) 2014-2022 Vitaly Puzrin, Andrei Tuputcyn and pako contributors
+    https://github.com/nodeca/pako
+
+14. utif2 / UTIF.js (pinned version 4.1.0)
+    License: MIT License
+    Attribution: Copyright (c) 2017 Photopea / UTIF.js contributors
+    https://github.com/photopea/UTIF.js
+
+15. ag-psd (pinned version 34.2.8)
+    License: MIT License
+    Attribution: Copyright (c) 2016 Agamnentzar and ag-psd contributors
+    https://github.com/Agamnentzar/ag-psd
+
 ---------------------------------------------------------------------------
 
 Optional External Third-Party Packs (PL-13 / Step 9 — NOT bundled in the

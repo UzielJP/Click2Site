@@ -25,7 +25,23 @@ const VENDOR_FILES = [
   'vendor/docx-preview.min.js',
   'vendor/xlsx.full.min.js',
   'vendor/sql-wasm.js',
-  'vendor/sql-wasm.wasm'
+  'vendor/sql-wasm.wasm',
+  'vendor/chart.umd.min.js',
+  'vendor/PptxViewJS.min.js',
+  'vendor/libarchive.js',
+  'vendor/worker-bundle.js',
+  'vendor/libarchive.wasm',
+  'vendor/pdf-lib.min.js',
+  'vendor/epub.min.js',
+  'vendor/three.min.js',
+  'vendor/three-orbit-controls.js',
+  'vendor/three-gltf-loader.js',
+  'vendor/three-stl-loader.js',
+  'vendor/three-obj-loader.js',
+  'vendor/heic2any.min.js',
+  'vendor/pako_inflate.min.js',
+  'vendor/utif.js',
+  'vendor/ag-psd.bundle.js'
 ];
 
 const ALL_FILES = SHARED_FILES.concat(VENDOR_FILES);
@@ -50,7 +66,7 @@ const diffs = [];
 for (const file of ALL_FILES) {
   const src = path.join(srcDir, file);
   const dst = path.join(dstDir, file);
-  const isBinary = file.endsWith('.wasm');
+  const isBinary = file.endsWith('.wasm') || file.startsWith('vendor/');
   if (!fs.existsSync(src)) {
     console.error('Falta fuente compartida:', src);
     process.exit(1);
