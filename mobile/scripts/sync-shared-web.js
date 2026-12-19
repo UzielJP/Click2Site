@@ -1,23 +1,55 @@
 #!/usr/bin/env node
 'use strict';
-// Copia (o verifica con --check) los módulos compartidos desde ui/app/frontend
-// hacia mobile/www/shared para garantizar un único motor de visualización en PC y móvil.
+// Copia (o verifica con --check) los módulos compartidos y las librerías vendoreadas
+// offline desde ui/app/frontend hacia mobile/www/shared para garantizar un único
+// motor de visualización en PC y móvil (cero CDN).
 const fs = require('fs');
 const path = require('path');
 
-const SHARED_FILES = ['explorer-core.js', 'file-adapter.js', 'file-adapter-contract.js', 'viewers.js', 'viewers-docs.js', 'icons.js'];
+const SHARED_FILES = [
+  'explorer-core.js',
+  'file-adapter.js',
+  'file-adapter-contract.js',
+  'vendor-loader.js',
+  'viewers.js',
+  'viewers-docs.js',
+  'icons.js'
+];
+
+const VENDOR_FILES = [
+  'vendor/MANIFEST.json',
+  'vendor/pdf.min.js',
+  'vendor/pdf.worker.min.js',
+  'vendor/jszip.min.js',
+  'vendor/docx-preview.min.js',
+  'vendor/xlsx.full.min.js',
+  'vendor/sql-wasm.js',
+  'vendor/sql-wasm.wasm'
+];
+
+const ALL_FILES = SHARED_FILES.concat(VENDOR_FILES);
 const checkOnly = process.argv.includes('--check');
 const srcDir = path.resolve(__dirname, '../../ui/app/frontend');
 const dstDir = path.resolve(__dirname, '../www/shared');
 
 if (!checkOnly) {
-  fs.mkdirSync(dstDir, { recursive: true });
+  fs.mkdirSync(path.join(dstDir, 'vendor'), { recursive: true });
+}
+
+function filesEqual(aPath, bPath, isBinary) {
+  if (isBinary) {
+    return fs.readFileSync(aPath).equals(fs.readFileSync(bPath));
+  }
+  const a = fs.readFileSync(aPath, 'utf8').replace(/\r\n/g, '\n');
+  const b = fs.readFileSync(bPath, 'utf8').replace(/\r\n/g, '\n');
+  return a === b;
 }
 
 const diffs = [];
-for (const file of SHARED_FILES) {
+for (const file of ALL_FILES) {
   const src = path.join(srcDir, file);
   const dst = path.join(dstDir, file);
+  const isBinary = file.endsWith('.wasm');
   if (!fs.existsSync(src)) {
     console.error('Falta fuente compartida:', src);
     process.exit(1);
@@ -27,12 +59,11 @@ for (const file of SHARED_FILES) {
       diffs.push(file + ' (falta en mobile/www/shared)');
       continue;
     }
-    const a = fs.readFileSync(src, 'utf8').replace(/\r\n/g, '\n');
-    const b = fs.readFileSync(dst, 'utf8').replace(/\r\n/g, '\n');
-    if (a !== b) {
+    if (!filesEqual(src, dst, isBinary)) {
       diffs.push(file + ' (contenido desincronizado)');
     }
   } else {
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
     fs.copyFileSync(src, dst);
     console.log('Synced', file, '->', dst);
   }
@@ -45,5 +76,5 @@ if (checkOnly) {
     console.error('Ejecutá: node mobile/scripts/sync-shared-web.js');
     process.exit(1);
   }
-  console.log('mobile/www/shared OK (' + SHARED_FILES.length + ' archivos sincronizados)');
+  console.log('mobile/www/shared OK (' + ALL_FILES.length + ' archivos sincronizados)');
 }

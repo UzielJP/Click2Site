@@ -1,0 +1,69 @@
+﻿{
+    "schemaVersion":  1,
+    "files":  [
+                  {
+                      "file":  "pdf.min.js",
+                      "package":  "pdfjs-dist",
+                      "version":  "3.11.174",
+                      "license":  "Apache-2.0",
+                      "origin":  "https://github.com/mozilla/pdf.js",
+                      "bytes":  320004,
+                      "sha256":  "5b5799e6f8c680663207ac5b42ee14eed2a406fa7af48f50c154f0c0b1566946"
+                  },
+                  {
+                      "file":  "pdf.worker.min.js",
+                      "package":  "pdfjs-dist",
+                      "version":  "3.11.174",
+                      "license":  "Apache-2.0",
+                      "origin":  "https://github.com/mozilla/pdf.js",
+                      "bytes":  1087212,
+                      "sha256":  "feabdf309770ed24bba31a5467836cdc8cf639c705af27d52b585b041bb8527b"
+                  },
+                  {
+                      "file":  "jszip.min.js",
+                      "package":  "jszip",
+                      "version":  "3.10.1",
+                      "license":  "MIT",
+                      "origin":  "https://github.com/Stuk/jszip",
+                      "bytes":  97630,
+                      "sha256":  "acc7e41455a80765b5fd9c7ee1b8078a6d160bbbca455aeae854de65c947d59e"
+                  },
+                  {
+                      "file":  "docx-preview.min.js",
+                      "package":  "docx-preview",
+                      "version":  "0.3.3",
+                      "license":  "Apache-2.0",
+                      "origin":  "https://github.com/VolodymyrBaydalka/docxjs",
+                      "bytes":  72265,
+                      "sha256":  "a94a542f2d2180bca47c2d11df9590cc23825b8190b0052255e1280c61f7f76d"
+                  },
+                  {
+                      "file":  "xlsx.full.min.js",
+                      "package":  "xlsx (SheetJS Community)",
+                      "version":  "0.20.3",
+                      "license":  "Apache-2.0",
+                      "origin":  "https://sheetjs.com/",
+                      "bytes":  951904,
+                      "sha256":  "cc015130aa8521e7f088f88898eba949ccdcbfb38df0bd129b44b7273c3a6f41"
+                  },
+                  {
+                      "file":  "sql-wasm.js",
+                      "package":  "sql.js",
+                      "version":  "1.12.0",
+                      "license":  "MIT",
+                      "origin":  "https://github.com/sql-js/sql.js",
+                      "bytes":  48863,
+                      "sha256":  "43a1f4a4e43a3869ae290c55e67ffe166652bdc5aba5561e0e04eed7bf9651ee"
+                  },
+                  {
+                      "file":  "sql-wasm.wasm",
+                      "package":  "sql.js",
+                      "version":  "1.12.0",
+                      "license":  "MIT",
+                      "origin":  "https://github.com/sql-js/sql.js",
+                      "bytes":  652953,
+                      "sha256":  "083460b3e9d428ebbbbaa03918ba55da33d810e0fb3470d4b5d8677b462b2c2b"
+                  }
+              ],
+    "offlineOnly":  true
+}

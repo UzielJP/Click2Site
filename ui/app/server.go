@@ -277,6 +277,9 @@ func (s *Server) Handler() http.Handler {
 		// Evitar caché vieja en el perfil persistente de Edge/Chrome tras actualizar la app.
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if strings.HasSuffix(strings.ToLower(r.URL.Path), ".wasm") {
+			w.Header().Set("Content-Type", "application/wasm")
+		}
 		staticFS.ServeHTTP(w, r)
 	})
 

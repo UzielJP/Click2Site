@@ -47,26 +47,49 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ---------------------------------------------------------------------------
 
-Optional External Third-Party Packs (PL-13 / Step 9 — NOT bundled in the
-core Go binary, zero CDN, verified locally via SHA-256 when installed by
-the user in <stateDir>/packs/<id>@<version>/):
+Bundled Offline Frontend Viewer Libraries (zero CDN, lazy-loaded on demand
+from ui/app/frontend/vendor/ and mobile/www/shared/vendor/; verified with
+SHA-256 in ui/app/frontend/vendor/MANIFEST.json; core Go motor remains
+100% Go standard library):
 
-1. pdf.js (pinned version 4.8.69)
+1. pdfjs-dist (PDF.js, pinned version 3.11.174)
    License: Apache License 2.0
    Attribution: Copyright Mozilla Foundation and PDF.js contributors
    https://github.com/mozilla/pdf.js
 
-2. SheetJS Community Edition (pinned version 0.20.3)
+2. JSZip (pinned version 3.10.1)
+   License: MIT License (dual-licensed MIT or GPLv3; used under MIT)
+   Attribution: Copyright (c) 2009-2016 Stuart Knightley, David Duponchel,
+   Franz Buchinger, António Afonso
+   https://github.com/Stuk/jszip
+
+3. docx-preview (pinned version 0.3.3)
+   License: Apache License 2.0
+   Attribution: Copyright Volodymyr Baydalka and docx-preview contributors
+   https://github.com/VolodymyrBaydalka/docxjs
+
+4. SheetJS Community Edition / xlsx (pinned version 0.20.3)
    License: Apache License 2.0
    Attribution: Copyright (C) 2012-present SheetJS LLC
    https://sheetjs.com/
 
-3. Tesseract.js (pinned version 5.1.1)
+5. sql.js (pinned version 1.12.0)
+   License: MIT License (includes SQLite public domain WebAssembly build)
+   Attribution: Copyright (c) 2012-2024 Alon Zakai, Ophir Lojkine and sql.js contributors
+   https://github.com/sql-js/sql.js
+
+---------------------------------------------------------------------------
+
+Optional External Third-Party Packs (PL-13 / Step 9 — NOT bundled in the
+core Go binary, zero CDN, verified locally via SHA-256 when installed by
+the user in <stateDir>/packs/<id>@<version>/):
+
+1. Tesseract.js (pinned version 5.1.1)
    License: Apache License 2.0
    Attribution: Copyright Tesseract.js & Tesseract OCR contributors
    https://github.com/naptha/tesseract.js
 
-4. ffmpeg.wasm (pinned version 0.12.10)
+2. ffmpeg.wasm (pinned version 0.12.10)
    License: MIT (JS wrapper) / LGPL-2.1 (FFmpeg WebAssembly core, strictly
    external optional pack — never linked into the Apache-2.0 binary)
    Attribution: Copyright ffmpeg.wasm & FFmpeg contributors
