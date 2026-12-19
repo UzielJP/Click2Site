@@ -977,13 +977,14 @@
       };
       actions.append(btnDesigns);
     } else if (global.SuisoSendTo && typeof global.SuisoSendTo.openMenu === 'function' && (target._root || st.root)) {
+      const targetRoot = target._root || st.root;
       const btnSendTo = document.createElement('button');
       btnSendTo.type = 'button';
       btnSendTo.className = 'btn';
       btnSendTo.textContent = '↗ Enviar a…';
       btnSendTo.onclick = () => {
         global.SuisoSendTo.openMenu({
-          root: target._root || st.root,
+          root: targetRoot,
           relPath: target.relPath,
           name: target.name,
           mime: target.mime || '',
@@ -991,6 +992,39 @@
         });
       };
       actions.appendChild(btnSendTo);
+
+      if (global.SuisoPacksUI && typeof global.SuisoPacksUI.openSuiteOverlay === 'function') {
+        const extLow = String(target.ext || (String(target.name || '').match(/\.[^.]+$/) || [''])[0] || '').toLowerCase();
+        const catLow = String(target.category || '').toLowerCase();
+        let quickSuite = null;
+        if (catLow === 'image' || extLow === '.pdf') quickSuite = ['ocr-studio', '🔎 OCR Studio'];
+        else if (catLow === 'audio') quickSuite = ['audio-studio', '🎵 Audio Studio'];
+        else if (catLow === 'video') quickSuite = ['media-studio', '🎬 Media Studio'];
+        else if (extLow === '.mmd' || extLow === '.mermaid' || extLow === '.excalidraw') quickSuite = ['diagram-studio', '📐 Diagram Studio'];
+        else if (catLow === 'text' || catLow === 'markdown' || catLow === 'data' || catLow === 'web' || ['.js', '.ts', '.go', '.py', '.html', '.css', '.json', '.md', '.sql', '.xml', '.cpp', '.txt'].includes(extLow)) {
+          quickSuite = ['code-studio', '💻 CodeMirror 6'];
+        } else if (['.pub', '.doc', '.ppt', '.odt', '.odp'].includes(extLow)) {
+          quickSuite = ['office-wasm', '📄 Office WASM'];
+        }
+        if (quickSuite) {
+          const btnPack = document.createElement('button');
+          btnPack.type = 'button';
+          btnPack.className = 'btn';
+          btnPack.setAttribute('data-pack-launch', quickSuite[0]);
+          btnPack.textContent = quickSuite[1];
+          btnPack.onclick = () => global.SuisoPacksUI.openSuiteOverlay(quickSuite[0], {
+            root: targetRoot,
+            relPath: target.relPath,
+            inputRel: target.relPath,
+            fileName: target.name,
+            fileUrl: adapter().fileURL(targetRoot, target.relPath, false),
+            adapter: adapter(),
+            onRefresh: () => loadCurrentDir(false),
+            toast
+          });
+          actions.appendChild(btnPack);
+        }
+      }
     }
 
     const tip = document.createElement('div');

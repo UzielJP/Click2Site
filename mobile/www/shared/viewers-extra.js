@@ -198,11 +198,28 @@
 
     async function showOffline(canSwitchBackToLO) {
       if (activeHandle && activeHandle.cerrar) { try { activeHandle.cerrar(); } catch {} activeHandle = null; }
-      const backBtn = canSwitchBackToLO
-        ? el('button', { className: 'pill-btn blue sm', type: 'button' }, 'Vista fiel (LibreOffice)')
-        : null;
-      if (backBtn) backBtn.onclick = () => { showLibreOffice(); };
-      activeHandle = await renderOfflineFn(backBtn);
+      let actionBtn = null;
+      if (canSwitchBackToLO) {
+        actionBtn = el('button', { className: 'pill-btn blue sm', type: 'button' }, 'Vista fiel (LibreOffice)');
+        actionBtn.onclick = () => { showLibreOffice(); };
+      } else if (global.SuisoPacksUI && typeof global.SuisoPacksUI.openSuiteOverlay === 'function') {
+        actionBtn = el('button', {
+          className: 'pill-btn blue sm',
+          type: 'button',
+          'data-pack-launch': 'office-wasm',
+          title: 'Abrir con renderizado completo LibreOffice WebAssembly sin instalar LibreOffice en el equipo'
+        }, 'Abrir con Office WASM');
+        actionBtn.onclick = () => global.SuisoPacksUI.openSuiteOverlay('office-wasm', {
+          root: ctx.root,
+          relPath: archivo.relPath,
+          fileName: archivo.name,
+          fileUrl: archivo.url,
+          adapter: ctx.adapter,
+          onRefresh: ctx.onRefresh,
+          toast: ctx.notificar
+        });
+      }
+      activeHandle = await renderOfflineFn(actionBtn);
     }
 
     async function showLibreOffice() {
@@ -1073,6 +1090,50 @@
         irA() {},
         cerrar() {
           if (db) { try { db.close(); } catch {} db = null; }
+        }
+      };
+    }
+  });
+
+  // 9. DIAGRAMAS MERMAID (.mmd, .mermaid) Y BOCETOS EXCALIDRAW (.excalidraw) -> Diagram Studio
+  register({
+    id: 'diagram',
+    nombre: 'Diagrama / Boceto (Diagram Studio)',
+    extensiones: ['.mmd', '.mermaid', '.excalidraw'],
+    puedeEditar: true,
+    async abrir(contenedor, archivo, ctx) {
+      contenedor.textContent = 'Cargando archivo de diagrama…';
+      const raw = await ctx.adapter.readText(ctx.root, archivo.relPath);
+      const ext = String(archivo.ext || (String(archivo.name || '').match(/\.[^.]+$/) || [''])[0] || '').toLowerCase();
+      const isExcalidraw = ext === '.excalidraw';
+      contenedor.textContent = '';
+
+      let suiteCtrl = null;
+      if (global.SuisoPacksUI && typeof global.SuisoPacksUI.openSuite === 'function') {
+        const host = el('div', { style: { flex: '1', display: 'flex', flexDirection: 'column', gap: '8px' } });
+        contenedor.appendChild(host);
+        suiteCtrl = await global.SuisoPacksUI.openSuite('diagram-studio', host, {
+          root: ctx.root,
+          relPath: archivo.relPath,
+          fileName: archivo.name,
+          initialTool: isExcalidraw ? 'excalidraw' : 'mermaid',
+          initialDiagram: isExcalidraw ? undefined : raw,
+          initialExcalidraw: isExcalidraw ? raw : undefined,
+          adapter: ctx.adapter,
+          onRefresh: ctx.onRefresh,
+          toast: ctx.notificar
+        });
+      } else {
+        contenedor.appendChild(el('pre', { className: 'v-pre' }, raw));
+      }
+
+      return {
+        irA() {},
+        cerrar() {
+          if (suiteCtrl && typeof suiteCtrl.destroy === 'function') {
+            try { suiteCtrl.destroy(); } catch {}
+            suiteCtrl = null;
+          }
         }
       };
     }

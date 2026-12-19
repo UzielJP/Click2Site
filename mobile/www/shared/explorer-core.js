@@ -331,7 +331,8 @@
     '.vcf': 'contact-cal', '.ics': 'contact-cal',
     '.eml': 'eml',
     '.ttf': 'font', '.otf': 'font', '.woff': 'font', '.woff2': 'font',
-    '.gpx': 'gpx'
+    '.gpx': 'gpx',
+    '.mmd': 'diagram', '.mermaid': 'diagram', '.excalidraw': 'diagram'
   };
 
   function classifyViewerExtension(name) {

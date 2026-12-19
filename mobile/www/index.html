@@ -691,6 +691,9 @@
       if (!cfg || !cfg.baseURL || !cfg.token) return;
       const hadEngine = !!(window.__FG_ENGINE__ && window.__FG_ENGINE__.baseURL);
       window.__FG_ENGINE__ = Object.assign({}, window.__FG_ENGINE__ || {}, cfg);
+      if (window.SuisoPacksUI && typeof window.SuisoPacksUI.createPacksClient === 'function') {
+        window.SuisoPacksUI.createPacksClient().fetchCatalog().catch(() => {});
+      }
       if (!state.root && cfg.defaultRoot) {
         state.root = cfg.defaultRoot;
         $('m-perm-explainer').hidden = true;

@@ -1836,6 +1836,21 @@
         };
         actionsRow.appendChild(usersBtn);
       }
+      if (actionsRow && s.folder && window.SuisoPacksUI && typeof window.SuisoPacksUI.openSuiteOverlay === 'function') {
+        const webStudioBtn = document.createElement('button');
+        webStudioBtn.type = 'button';
+        webStudioBtn.className = 'pill-btn silver sm act-web-studio';
+        webStudioBtn.setAttribute('data-pack-launch', 'web-studio');
+        webStudioBtn.textContent = 'Web Studio (GrapesJS)';
+        webStudioBtn.title = 'Editar visualmente con bloques arrastrar y soltar en GrapesJS Nivel 2 (preserva custom.css)';
+        webStudioBtn.onclick = () => window.SuisoPacksUI.openSuiteOverlay('web-studio', {
+          root: s.folder,
+          relPath: 'site/index.html',
+          siteName: s.name,
+          toast: showToast
+        });
+        actionsRow.appendChild(webStudioBtn);
+      }
       const copyBtn = row.querySelector('.act-copy');
       if (copyBtn) copyBtn.onclick = () => s.publicUrl && navigator.clipboard.writeText(s.publicUrl).then(() => showToast(t('common.copied')));
       const qrBtn = row.querySelector('.act-qr');

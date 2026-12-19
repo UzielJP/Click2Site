@@ -21,10 +21,16 @@
 
   function findForEntry(entry) {
     if (!entry) return modules.find((m) => m.id === 'unsupported');
-    const byId = modules.find((m) => m.id === entry.viewerId);
-    if (byId) return byId;
-    const ext = (entry.ext || '').toLowerCase();
-    const byExt = modules.find((m) => Array.isArray(m.extensiones) && m.extensiones.includes(ext));
+    const ext = String(entry.ext || (String(entry.name || '').match(/\.[^.]+$/) || [''])[0] || '').toLowerCase();
+    if (ext === '.mmd' || ext === '.mermaid' || ext === '.excalidraw') {
+      const diagMod = modules.find((m) => m.id === 'diagram');
+      if (diagMod) return diagMod;
+    }
+    if (entry.viewerId && entry.viewerId !== 'unsupported') {
+      const byId = modules.find((m) => m.id === entry.viewerId);
+      if (byId) return byId;
+    }
+    const byExt = ext ? modules.find((m) => Array.isArray(m.extensiones) && m.extensiones.includes(ext)) : null;
     return byExt || modules.find((m) => m.id === 'unsupported');
   }
 
@@ -180,7 +186,21 @@
       const btnEdit = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Editar imagen');
       const btnMeta = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Metadatos / GPS');
       const status = el('span', { className: 'muted-note' });
-      bar.append(bZoomOut, lblZoom, bZoomIn, bZoomFit, btnEdit, btnMeta, status);
+      bar.append(bZoomOut, lblZoom, bZoomIn, bZoomFit, btnEdit, btnMeta);
+      if (global.SuisoPacksUI && typeof global.SuisoPacksUI.openSuiteOverlay === 'function') {
+        const btnOCR = el('button', { className: 'pill-btn silver sm', type: 'button', 'data-pack-launch': 'ocr-studio', title: 'Reconocer texto offline con OCR Studio (Tesseract.js)' }, 'OCR');
+        btnOCR.onclick = () => global.SuisoPacksUI.openSuiteOverlay('ocr-studio', {
+          root: ctx.root,
+          relPath: archivo.relPath,
+          fileName: archivo.name,
+          fileUrl: img.src || archivo.url,
+          adapter: ctx.adapter,
+          onRefresh: ctx.onRefresh,
+          toast: ctx.notificar
+        });
+        bar.appendChild(btnOCR);
+      }
+      bar.appendChild(status);
 
       const stage = el('div', { className: 'v-image-stage' });
       const img = el('img', { alt: archivo.name, className: 'v-image-preview' });
@@ -367,6 +387,20 @@
     if (kind === 'json') {
       extraBtn = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Formatear JSON');
       bar.appendChild(extraBtn);
+    }
+    if (global.SuisoPacksUI && typeof global.SuisoPacksUI.openSuiteOverlay === 'function') {
+      const btnCM = el('button', { className: 'pill-btn silver sm', type: 'button', 'data-pack-launch': 'code-studio', title: 'Abrir en Code Studio (CodeMirror 6)' }, 'CodeMirror');
+      btnCM.onclick = () => global.SuisoPacksUI.openSuiteOverlay('code-studio', {
+        root: ctx.root,
+        relPath: archivo.relPath,
+        fileName: archivo.name,
+        initialCode: editArea.value,
+        version: currentVersion,
+        adapter: ctx.adapter,
+        onRefresh: ctx.onRefresh,
+        toast: ctx.notificar
+      });
+      bar.appendChild(btnCM);
     }
     bar.appendChild(info);
 
@@ -643,6 +677,28 @@
     // Botones extra (p. ej. toggles del puente LibreOffice)
     if (Array.isArray(o.extraButtons)) {
       o.extraButtons.forEach((btn) => { if (btn) bar.appendChild(btn); });
+    }
+    if (global.SuisoPacksUI && typeof global.SuisoPacksUI.openSuiteOverlay === 'function') {
+      const btnPdfOCR = el('button', { className: 'pill-btn silver sm', type: 'button', 'data-pack-launch': 'ocr-studio', title: 'Extraer texto de esta página PDF con OCR Studio' }, 'OCR');
+      btnPdfOCR.onclick = () => {
+        let pageDataUrl = '';
+        try {
+          const cv = stage.querySelector('[data-page="' + currentPage + '"] canvas') || stage.querySelector('canvas');
+          if (cv && typeof cv.toDataURL === 'function') pageDataUrl = cv.toDataURL('image/png');
+        } catch (_) {}
+        global.SuisoPacksUI.openSuiteOverlay('ocr-studio', {
+          root: ctx.root,
+          relPath: archivo.relPath,
+          fileName: archivo.name,
+          fileUrl: archivo.url,
+          pageNumber: currentPage,
+          imageDataUrl: pageDataUrl || undefined,
+          adapter: ctx.adapter,
+          onRefresh: ctx.onRefresh,
+          toast: ctx.notificar
+        });
+      };
+      bar.appendChild(btnPdfOCR);
     }
 
     // Estudio cliente pdf-lib (reordenar, extraer, anotar, rotar -> siempre copia nueva, nunca sobrescribe original)
@@ -1165,9 +1221,35 @@
       const msg = el('div', { className: 'muted-note' }, 'Reproducción local directa (' + fmtSize(archivo.size) + ')');
       const audio = el('audio', { controls: 'true', src: archivo.url, style: { width: '100%', marginTop: '12px' } });
       audio.onerror = () => { msg.textContent = 'Este formato de audio no está soportado por el navegador.'; };
-      const btnQueue = el('button', { className: 'pill-btn blue sm', type: 'button', style: { marginTop: '10px' } }, 'Enviar a la barra de Modo Música');
+      const btnQueue = el('button', { className: 'pill-btn blue sm', type: 'button' }, 'Enviar a la barra de Modo Música');
       btnQueue.onclick = () => { if (ctx.onPlayAudio) ctx.onPlayAudio(archivo); };
-      contenedor.append(msg, audio, btnQueue);
+      const audioActions = el('div', { className: 'v-toolbar', style: { marginTop: '10px' } });
+      audioActions.appendChild(btnQueue);
+      if (global.SuisoPacksUI && typeof global.SuisoPacksUI.openSuiteOverlay === 'function') {
+        const btnWave = el('button', { className: 'pill-btn silver sm', type: 'button', 'data-pack-launch': 'audio-studio', title: 'Abrir forma de onda y recortador WAV en Audio Studio' }, 'Editar onda');
+        btnWave.onclick = () => global.SuisoPacksUI.openSuiteOverlay('audio-studio', {
+          root: ctx.root,
+          relPath: archivo.relPath,
+          fileName: archivo.name,
+          fileUrl: archivo.url,
+          adapter: ctx.adapter,
+          onRefresh: ctx.onRefresh,
+          toast: ctx.notificar
+        });
+        const btnMedia = el('button', { className: 'pill-btn silver sm', type: 'button', 'data-pack-launch': 'media-studio', title: 'Procesar o convertir con Media Studio (FFmpeg)' }, 'Media Studio');
+        btnMedia.onclick = () => global.SuisoPacksUI.openSuiteOverlay('media-studio', {
+          root: ctx.root,
+          relPath: archivo.relPath,
+          inputRel: archivo.relPath,
+          fileName: archivo.name,
+          fileUrl: archivo.url,
+          adapter: ctx.adapter,
+          onRefresh: ctx.onRefresh,
+          toast: ctx.notificar
+        });
+        audioActions.append(btnWave, btnMedia);
+      }
+      contenedor.append(msg, audio, audioActions);
       return {
         irA(pos) { if (String(pos).startsWith('t=')) audio.currentTime = Number(String(pos).slice(2)) || 0; },
         cerrar() { audio.pause(); }
@@ -1186,6 +1268,20 @@
       const msg = el('span', { className: 'muted-note' }, 'Reproductor local (' + fmtSize(archivo.size) + ')');
       const btnSub = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Cargar subtítulos (.srt / .vtt)');
       bar.append(msg, btnSub);
+      if (global.SuisoPacksUI && typeof global.SuisoPacksUI.openSuiteOverlay === 'function') {
+        const btnMedia = el('button', { className: 'pill-btn silver sm', type: 'button', 'data-pack-launch': 'media-studio', title: 'Recortar, crear GIF, extraer audio o comprimir en Media Studio' }, 'Media Studio');
+        btnMedia.onclick = () => global.SuisoPacksUI.openSuiteOverlay('media-studio', {
+          root: ctx.root,
+          relPath: archivo.relPath,
+          inputRel: archivo.relPath,
+          fileName: archivo.name,
+          fileUrl: archivo.url,
+          adapter: ctx.adapter,
+          onRefresh: ctx.onRefresh,
+          toast: ctx.notificar
+        });
+        bar.appendChild(btnMedia);
+      }
 
       const video = el('video', { controls: 'true', src: archivo.url, className: 'v-video-player' });
       video.onerror = () => { msg.textContent = 'Este formato o códec de video no está soportado por el navegador.'; };
@@ -1247,6 +1343,18 @@
       const bar = el('div', { className: 'v-toolbar' });
       const btnCode = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Ver / editar código fuente');
       bar.appendChild(btnCode);
+      if (global.SuisoPacksUI && typeof global.SuisoPacksUI.openSuiteOverlay === 'function') {
+        const btnCM = el('button', { className: 'pill-btn silver sm', type: 'button', 'data-pack-launch': 'code-studio', title: 'Abrir en Code Studio (CodeMirror 6)' }, 'CodeMirror');
+        btnCM.onclick = () => global.SuisoPacksUI.openSuiteOverlay('code-studio', {
+          root: ctx.root,
+          relPath: archivo.relPath,
+          fileName: archivo.name,
+          adapter: ctx.adapter,
+          onRefresh: ctx.onRefresh,
+          toast: ctx.notificar
+        });
+        bar.appendChild(btnCM);
+      }
       const iframe = el('iframe', { sandbox: '', src: archivo.url, className: 'v-pdf-frame', title: archivo.name });
       contenedor.append(notice, bar, iframe);
       btnCode.onclick = () => openTextBased(contenedor, archivo, ctx, 'text');
