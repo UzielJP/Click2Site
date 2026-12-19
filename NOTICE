@@ -131,28 +131,37 @@ SHA-256 in ui/app/frontend/vendor/MANIFEST.json; core Go motor remains
 
 ---------------------------------------------------------------------------
 
-Optional External Third-Party Packs (PL-13 / Step 9 & Stage 3 — NOT bundled
-in the core Go binary, zero CDN, installed strictly on explicit user
-confirmation or verified offline .zip import, authenticated locally via
-Ed25519 signature + SHA-256 in <stateDir>/packs/<id>@<version>/):
+Factory-Bundled Opt-In Third-Party Packs (PL-13 / Step 9 & Stage 3 — stored
+outside the core Go binary in packs/<id>@<version>/, DISABLED by default for
+zero startup RAM, zero CDN, authenticated locally via Ed25519 signature
+against packs/factory-pubkey.txt + exact SHA-256 of every file):
 
-1. ocr-studio — Tesseract.js (pinned version 5.1.1, spa + eng traineddata)
-   License: Apache License 2.0
+1. ocr-studio — Tesseract.js (pinned version 5.1.1) + tesseract.js-core (5.1.1)
+   + @tesseract.js-data/spa (1.0.0, 4.0.0_best_int) + @tesseract.js-data/eng (1.0.0, 4.0.0_best_int)
+   License: Apache License 2.0 (Tesseract.js & core) / MIT (@tesseract.js-data packages; traineddata Apache-2.0)
    Attribution: Copyright Tesseract.js & Tesseract OCR contributors
    https://github.com/naptha/tesseract.js
+   (Modified to remove default cdn.jsdelivr.net fallback URLs for strict offline/zero-CDN operation.)
 
-2. media-studio — @ffmpeg/ffmpeg (pinned version 0.12.10) + @ffmpeg/core (0.12.6)
-   License: MIT (JS wrapper) AND LGPL-2.1 (FFmpeg WebAssembly core, strictly
-   external optional pack — never linked into the Apache-2.0 binary)
+2. media-studio — @ffmpeg/ffmpeg (pinned version 0.12.10) + @ffmpeg/util (0.12.1)
+   + @ffmpeg/core (0.12.6, single-threaded WebAssembly build)
+   License: MIT (JS wrapper & util) AND LGPL-2.1 (FFmpeg WebAssembly core,
+   strictly external optional pack — never linked into the Apache-2.0 binary)
    Attribution: Copyright ffmpeg.wasm & FFmpeg contributors
    https://github.com/ffmpegwasm/ffmpeg.wasm
+   (Bundled for offline browser execution with default unpkg.com CDN fallback removed.)
 
-3. audio-studio — wavesurfer.js (pinned version 7.8.11)
+3. audio-studio — wavesurfer.js (pinned version 7.8.11, core + Regions plugin)
    License: BSD-3-Clause
    Attribution: Copyright katspaugh and wavesurfer.js contributors
    https://github.com/katspaugh/wavesurfer.js
 
-4. code-studio — CodeMirror 6 (pinned version 6.0.1)
+4. code-studio — CodeMirror 6 (pinned codemirror@6.0.1 + @codemirror/view,
+   @codemirror/state, @codemirror/commands, @codemirror/search, @codemirror/language,
+   @codemirror/lang-javascript, @codemirror/lang-html, @codemirror/lang-css,
+   @codemirror/lang-json, @codemirror/lang-markdown, @codemirror/lang-python,
+   @codemirror/lang-sql, @codemirror/lang-xml, @codemirror/lang-cpp,
+   @codemirror/lang-go@6.0.1, @codemirror/theme-one-dark)
    License: MIT License
    Attribution: Copyright Marijn Haverbeke and CodeMirror contributors
    https://github.com/codemirror/dev
@@ -161,21 +170,25 @@ Ed25519 signature + SHA-256 in <stateDir>/packs/<id>@<version>/):
    License: BSD-3-Clause
    Attribution: Copyright Artur Arseniev and GrapesJS contributors
    https://github.com/GrapesJS/grapesjs
+   (Modified to remove the default cdnjs.cloudflare.com Font Awesome stylesheet URL for strict offline/zero-CDN operation.)
 
-6. diagram-studio — Mermaid (11.4.1) + Fabric.js (6.5.4) + Excalidraw (0.17.6)
+6. diagram-studio — Mermaid (11.4.1) + Fabric.js (6.5.4) + Rough.js (4.6.6)
    License: MIT License
-   Attribution: Copyright Mermaid, Fabric.js and Excalidraw contributors
+   Attribution: Copyright Mermaid, Fabric.js and Preet Shihn (Rough.js) contributors
    https://github.com/mermaid-js/mermaid
    https://github.com/fabricjs/fabric.js
-   https://github.com/excalidraw/excalidraw
+   https://github.com/rough-stuff/rough
+   (Uses Rough.js 4.6.6 MIT as the lightweight hand-drawn rendering engine with .excalidraw JSON import/export compatibility instead of @excalidraw/excalidraw + React 18.)
 
 7. collab-yjs — Yjs (pinned version 13.6.20)
    License: MIT License
    Attribution: Copyright Kevin Jahns and Yjs contributors
    https://github.com/yjs/yjs
 
-8. office-wasm — zetajs / LibreOffice WebAssembly (pinned version 1.1.0)
-   License: Mozilla Public License 2.0 (MPL-2.0, strictly external optional
-   pack — never linked into the Apache-2.0 binary)
-   Attribution: Copyright allotropia & The Document Foundation contributors
+8. office-wasm — zetajs (pinned version 1.1.0, MIT) + LibreOffice WebAssembly /
+   ZetaOffice runtime (soffice.js, soffice.wasm.br, soffice.data.br, soffice.data.js.metadata)
+   License: Mozilla Public License 2.0 (MPL-2.0 for LibreOffice WASM, strictly
+   external optional pack — never linked into the Apache-2.0 binary) and MIT (zetajs)
+   Attribution: Copyright allotropia software GmbH & The Document Foundation contributors
    https://github.com/allotropia/zetajs
+   https://zetaoffice.net/

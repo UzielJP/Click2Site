@@ -3,7 +3,8 @@
 *.sh text eol=lf
 *.ps1 text eol=crlf
 
-# Preserve exact bytes of vendored offline libraries so SHA-256 hashes in MANIFEST.json match on every OS
+# Preserve exact bytes of vendored offline libraries and factory-bundled packs so SHA-256 & Ed25519 signatures match on every OS
 ui/app/frontend/vendor/* binary
 mobile/www/shared/vendor/* binary
+packs/** binary
 
