@@ -70,6 +70,61 @@ func TestExtractPayloadBlocksTraversalAndInstallsCleanly(t *testing.T) {
 	}
 }
 
+func TestExtractPayloadNestedBundledPacksAndSecurityHardening(t *testing.T) {
+	// 1. Extraer estructura anidada packs/<id>@<ver>/... junto a los ejecutables.
+	nested := buildTestPayload(t, map[string]string{
+		"suiso.exe":                                           "bin",
+		"packs/factory-pubkey.txt":                            "pubkey-hex\n",
+		"packs/ocr-studio@5.1.1/manifest.json":                `{"id":"ocr-studio"}`,
+		"packs/ocr-studio@5.1.1/lang-data/spa.traineddata.gz": "GZIP_BYTES",
+		"packs/office-wasm@1.1.0/soffice.wasm.br":             "BROTLI_BYTES",
+	})
+	dest := filepath.Join(t.TempDir(), "suiso-install")
+	total, files, err := ExtractPayload(nested, dest)
+	if err != nil {
+		t.Fatalf("ExtractPayload anidado falló: %v", err)
+	}
+	if total == 0 || len(files) != 5 {
+		t.Fatalf("esperaba 5 archivos extraídos, obtuve %d (bytes=%d)", len(files), total)
+	}
+	gotLang, err := os.ReadFile(filepath.Join(dest, "packs", "ocr-studio@5.1.1", "lang-data", "spa.traineddata.gz"))
+	if err != nil || string(gotLang) != "GZIP_BYTES" {
+		t.Fatalf("archivo anidado de pack faltante o corrupto: err=%v body=%q", err, string(gotLang))
+	}
+
+	// 2. Bloquear path traversal anidado, backslashes, rutas absolutas y drive-relative.
+	for _, badName := range []string{
+		"packs/../../escape.txt",
+		"packs/ocr-studio@5.1.1/../../../escape.txt",
+		`packs\..\escape.txt`,
+		"/etc/passwd",
+		"C:evil.exe",
+	} {
+		bad := buildTestPayload(t, map[string]string{badName: "nope"})
+		if _, _, err := ExtractPayload(bad, t.TempDir()); err == nil {
+			t.Fatalf("ExtractPayload debió rechazar ruta insegura %q", badName)
+		}
+	}
+
+	// 3. Bloquear entradas tar.TypeSymlink y tar.TypeLink.
+	for _, tf := range []byte{tar.TypeSymlink, tar.TypeLink} {
+		var buf bytes.Buffer
+		gw := gzip.NewWriter(&buf)
+		tw := tar.NewWriter(gw)
+		_ = tw.WriteHeader(&tar.Header{
+			Name:     "packs/evil-link",
+			Typeflag: tf,
+			Linkname: "/etc/passwd",
+			Mode:     0o777,
+		})
+		_ = tw.Close()
+		_ = gw.Close()
+		if _, _, err := ExtractPayload(buf.Bytes(), t.TempDir()); err == nil {
+			t.Fatalf("ExtractPayload debió rechazar Typeflag=%d", tf)
+		}
+	}
+}
+
 func TestWizardServerSecurityAndInstallFlow(t *testing.T) {
 	payload := buildTestPayload(t, map[string]string{"prompt2site.exe": "ok"})
 	srv, err := NewWizardServer("install", "1.0.0", payload)

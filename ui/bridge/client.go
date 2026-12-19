@@ -39,6 +39,27 @@ func (c *Client) RunCLI(ctx context.Context, args ...string) ([]byte, int, error
 	return c.RunCLIWithStdin(ctx, "", args...)
 }
 
+// cliEnv construye el entorno para el motor preservando SUISO_DIR y propagando
+// SUISO_BUNDLED_PACKS_DIR cuando existe packs/ junto al ejecutable de la UI.
+func (c *Client) cliEnv() []string {
+	var extra []string
+	if c.StateDir != "" {
+		extra = append(extra, "SUISO_DIR="+c.StateDir, "FISCHGLAS_DIR="+c.StateDir, "CLICK2SITE_DIR="+c.StateDir, "PROMPT2SITE_DIR="+c.StateDir)
+	}
+	if strings.TrimSpace(os.Getenv("SUISO_BUNDLED_PACKS_DIR")) == "" {
+		if exe, err := os.Executable(); err == nil && exe != "" {
+			cand := filepath.Join(filepath.Dir(exe), "packs")
+			if fi, serr := os.Stat(cand); serr == nil && fi.IsDir() {
+				extra = append(extra, "SUISO_BUNDLED_PACKS_DIR="+cand)
+			}
+		}
+	}
+	if len(extra) == 0 {
+		return nil
+	}
+	return append(os.Environ(), extra...)
+}
+
 // RunCLIWithStdin ejecuta un subcomando del motor entregando datos sensibles
 // únicamente por stdin (nunca por argumentos, R4).
 func (c *Client) RunCLIWithStdin(ctx context.Context, stdin string, args ...string) ([]byte, int, error) {
@@ -46,8 +67,8 @@ func (c *Client) RunCLIWithStdin(ctx context.Context, stdin string, args ...stri
 	fullArgs := append([]string{"--json"}, args...)
 	cmd := exec.CommandContext(ctx, bin, fullArgs...)
 	hideWindow(cmd)
-	if c.StateDir != "" {
-		cmd.Env = append(os.Environ(), "SUISO_DIR="+c.StateDir, "FISCHGLAS_DIR="+c.StateDir, "CLICK2SITE_DIR="+c.StateDir, "PROMPT2SITE_DIR="+c.StateDir)
+	if env := c.cliEnv(); len(env) > 0 {
+		cmd.Env = env
 	}
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
@@ -80,8 +101,8 @@ func (c *Client) RunCLIStreamWithStdin(ctx context.Context, stdin string, onEven
 	bin := c.resolveBinary()
 	cmd := exec.CommandContext(ctx, bin, args...)
 	hideWindow(cmd)
-	if c.StateDir != "" {
-		cmd.Env = append(os.Environ(), "SUISO_DIR="+c.StateDir, "FISCHGLAS_DIR="+c.StateDir, "CLICK2SITE_DIR="+c.StateDir, "PROMPT2SITE_DIR="+c.StateDir)
+	if env := c.cliEnv(); len(env) > 0 {
+		cmd.Env = env
 	}
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
@@ -477,6 +498,7 @@ func (c *Client) ProxyDaemon(ctx context.Context, w http.ResponseWriter, r *http
 	defer res.Body.Close()
 	for _, h := range []string{
 		"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges",
+		"Content-Encoding", "Vary",
 		"Content-Disposition", "Content-Security-Policy", "Cache-Control",
 		"X-Content-Type-Options", "Referrer-Policy", "ETag", "Last-Modified",
 		"Cross-Origin-Opener-Policy", "Cross-Origin-Embedder-Policy",

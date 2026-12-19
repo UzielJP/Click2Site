@@ -29,6 +29,7 @@ var (
 	ErrConfirmRequired    = errors.New("packs: la descarga requiere confirmación explícita del usuario (confirm=true)")
 	ErrNoRollbackVersion  = errors.New("packs: no hay versión anterior verificada para restaurar")
 	ErrPackNotInstalled   = errors.New("packs: paquete no instalado")
+	ErrPackDisabled       = errors.New("packs: paquete desactivado; habilitalo en el Centro de Packs")
 	ErrUnsafePath         = errors.New("packs: ruta insegura fuera del límite permitido")
 	ErrTamperedFile       = errors.New("packs: archivo alterado o checksum SHA-256 no coincide")
 	ErrOutputExists       = errors.New("packs: el archivo de salida ya existe (nunca sobrescribimos archivos existentes)")
@@ -83,6 +84,34 @@ func ParsePublicKey(encoded string) (ed25519.PublicKey, error) {
 		return nil, fmt.Errorf("packs: longitud de clave pública inválida (%d bytes, se requieren %d)", len(b), ed25519.PublicKeySize)
 	}
 	return ed25519.PublicKey(b), nil
+}
+
+// LoadPublicKeyFile lee y valida una clave pública Ed25519 desde un archivo regular (sin symlinks).
+func LoadPublicKeyFile(path string) (ed25519.PublicKey, error) {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%w: archivo de clave pública debe ser regular (sin symlinks)", ErrUnsafePath)
+	}
+	if fi.Size() > 4096 {
+		return nil, errors.New("packs: archivo de clave pública demasiado grande")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePublicKey(string(raw))
+}
+
+// LoadFactoryPublicKey carga <bundledDir>/factory-pubkey.txt si existe.
+func LoadFactoryPublicKey(bundledDir string) (ed25519.PublicKey, error) {
+	bundledDir = strings.TrimSpace(bundledDir)
+	if bundledDir == "" {
+		return nil, os.ErrNotExist
+	}
+	return LoadPublicKeyFile(filepath.Join(bundledDir, "factory-pubkey.txt"))
 }
 
 // ParsePrivateKey decodifica una clave privada Ed25519 (64 bytes) o semilla (32 bytes) desde hex o base64.

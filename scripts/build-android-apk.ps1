@@ -119,7 +119,11 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [System.IO.Compression.ZipFile]::OpenRead($OutApk)
 try {
     $names = $zip.Entries | ForEach-Object { $_.FullName }
-    foreach ($req in @("lib/arm64-v8a/libfischglas.so", "assets/index.html", "assets/icon-256.png", "AndroidManifest.xml", "classes.dex")) {
+    $requiredEntries = @("lib/arm64-v8a/libfischglas.so", "assets/index.html", "assets/icon-256.png", "AndroidManifest.xml", "classes.dex")
+    if (Test-Path (Join-Path $RepoRoot "packs\factory-pubkey.txt")) {
+        $requiredEntries += "assets/packs/factory-pubkey.txt"
+    }
+    foreach ($req in $requiredEntries) {
         if ($names -notcontains $req) {
             throw "El APK generado no contiene la entrada esperada: $req"
         }

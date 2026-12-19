@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Binder
 import android.os.Build
@@ -14,6 +15,8 @@ import androidx.core.app.ServiceCompat
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
@@ -175,6 +178,109 @@ class FischglasEngineService : Service() {
         return dir
     }
 
+    private fun bundledPacksDir(): File = File(filesDir, "bundled-packs")
+
+    private fun computeBundledPacksStamp(): String {
+        return try {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(packageName, 0)
+            }
+            val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                info.versionCode.toLong()
+            }
+            "${vCode}:${info.versionName ?: ""}:${info.lastUpdateTime}"
+        } catch (_: Exception) {
+            "v1"
+        }
+    }
+
+    /**
+     * Sincroniza assets/packs del APK hacia filesDir/bundled-packs una sola vez por versión
+     * instalada (siempre en hilo de fondo del supervisor, nunca en el hilo principal).
+     */
+    private fun syncBundledPacksFromApkIfNeeded(): File {
+        val targetDir = bundledPacksDir()
+        val stamp = computeBundledPacksStamp()
+        val stampFile = File(targetDir, ".packs-stamp")
+        try {
+            if (targetDir.isDirectory && stampFile.isFile && stampFile.readText().trim() == stamp) {
+                return targetDir
+            }
+            val topEntries = assets.list("packs")
+            if (topEntries == null || topEntries.isEmpty()) {
+                return targetDir
+            }
+            val stagingDir = File(filesDir, "bundled-packs.staging")
+            if (stagingDir.exists()) {
+                stagingDir.deleteRecursively()
+            }
+            stagingDir.mkdirs()
+            copyAssetTree("packs", stagingDir)
+            File(stagingDir, ".packs-stamp").writeText(stamp)
+
+            val backupDir = File(filesDir, "bundled-packs.old")
+            if (backupDir.exists()) {
+                backupDir.deleteRecursively()
+            }
+            var hadOld = false
+            if (targetDir.exists()) {
+                hadOld = targetDir.renameTo(backupDir)
+                if (!hadOld) {
+                    targetDir.deleteRecursively()
+                }
+            }
+            if (!stagingDir.renameTo(targetDir)) {
+                if (hadOld) {
+                    backupDir.renameTo(targetDir)
+                }
+                stagingDir.deleteRecursively()
+            } else if (backupDir.exists()) {
+                backupDir.deleteRecursively()
+            }
+        } catch (_: Exception) {
+            // Si falla la extracción, el motor Go sigue arrancando limpio en modo degradado.
+        }
+        return targetDir
+    }
+
+    private fun copyAssetTree(assetPath: String, destDir: File) {
+        val children = assets.list(assetPath) ?: return
+        val buf = ByteArray(64 * 1024)
+        for (name in children) {
+            if (name.isEmpty() || name == "." || name == ".." || name.contains('/') || name.contains('\\') || name.contains('\u0000')) {
+                continue
+            }
+            val childAsset = "$assetPath/$name"
+            val childDest = File(destDir, name)
+            val sub = assets.list(childAsset)
+            if (sub != null && sub.isNotEmpty()) {
+                childDest.mkdirs()
+                copyAssetTree(childAsset, childDest)
+            } else {
+                try {
+                    assets.open(childAsset).use { input ->
+                        childDest.parentFile?.mkdirs()
+                        FileOutputStream(childDest).use { output ->
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                output.write(buf, 0, read)
+                            }
+                        }
+                    }
+                } catch (_: IOException) {
+                    // Directorio vacío en assets: omitir sin fallar.
+                }
+            }
+        }
+    }
+
     private fun daemonJsonFile(): File = File(stateDir(), "daemon.json")
 
     private fun readDaemonJson(): EngineEndpoint? {
@@ -220,6 +326,7 @@ class FischglasEngineService : Service() {
                 }
                 val sDir = stateDir()
                 val tmpDir = File(cacheDir, "go-tmp").apply { mkdirs() }
+                val bundledDir = syncBundledPacksFromApkIfNeeded()
 
                 // Si quedó un daemon.json de un proceso muerto por OOM/SIGKILL, borrarlo
                 // antes de relanzar para jamás entregar un puerto muerto al WebView.
@@ -234,8 +341,10 @@ class FischglasEngineService : Service() {
                         .directory(sDir)
                         .redirectErrorStream(true)
                     val env = pb.environment()
+                    env["SUISO_DIR"] = sDir.absolutePath
                     env["FISCHGLAS_DIR"] = sDir.absolutePath
                     env["CLICK2SITE_DIR"] = sDir.absolutePath
+                    env["SUISO_BUNDLED_PACKS_DIR"] = bundledDir.absolutePath
                     env["TMPDIR"] = tmpDir.absolutePath
                     env["HOME"] = filesDir.absolutePath
                     env["XDG_CONFIG_HOME"] = filesDir.absolutePath

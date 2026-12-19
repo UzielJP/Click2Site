@@ -54,7 +54,11 @@ func ExtractPayload(payloadTarGz []byte, destDir string) (int64, []string, error
 	defer gr.Close()
 
 	tr := tar.NewReader(gr)
-	cleanDest := filepath.Clean(destDir)
+	cleanDest, err := filepath.Abs(destDir)
+	if err != nil {
+		return 0, nil, err
+	}
+	cleanDest = filepath.Clean(cleanDest)
 	var total int64
 	var files []string
 
@@ -66,13 +70,31 @@ func ExtractPayload(payloadTarGz []byte, destDir string) (int64, []string, error
 		if err != nil {
 			return total, files, fmt.Errorf("leyendo entrada del paquete: %w", err)
 		}
+		if hdr.Typeflag == tar.TypeSymlink || hdr.Typeflag == tar.TypeLink {
+			return total, files, fmt.Errorf("enlace prohibido en paquete: %q", hdr.Name)
+		}
+		if strings.ContainsRune(hdr.Name, 0) || strings.Contains(hdr.Name, "\\") {
+			return total, files, fmt.Errorf("ruta inválida en paquete: %q", hdr.Name)
+		}
+		if strings.HasPrefix(hdr.Name, "/") {
+			return total, files, fmt.Errorf("ruta absoluta prohibida en paquete: %q", hdr.Name)
+		}
+		for _, seg := range strings.Split(strings.TrimSuffix(hdr.Name, "/"), "/") {
+			if seg == ".." || strings.Contains(seg, ":") {
+				return total, files, fmt.Errorf("ruta insegura en paquete: %q", hdr.Name)
+			}
+		}
 		rel := filepath.Clean(filepath.FromSlash(hdr.Name))
-		if rel == "." || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+		if rel == "." || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) || filepath.VolumeName(rel) != "" {
 			return total, files, fmt.Errorf("ruta inválida en paquete: %q", hdr.Name)
 		}
 		dst := filepath.Join(cleanDest, rel)
-		if !strings.HasPrefix(dst, cleanDest+string(os.PathSeparator)) && dst != cleanDest {
+		relCheck, relErr := filepath.Rel(cleanDest, dst)
+		if relErr != nil || relCheck == "." || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(os.PathSeparator)) || filepath.IsAbs(relCheck) {
 			return total, files, fmt.Errorf("ruta fuera del destino: %q", hdr.Name)
+		}
+		if err := rejectSymlinkParent(cleanDest, relCheck); err != nil {
+			return total, files, err
 		}
 
 		switch hdr.Typeflag {
@@ -80,7 +102,7 @@ func ExtractPayload(payloadTarGz []byte, destDir string) (int64, []string, error
 			if err := os.MkdirAll(dst, 0o755); err != nil {
 				return total, files, err
 			}
-		case tar.TypeReg:
+		case tar.TypeReg, tar.TypeRegA:
 			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 				return total, files, err
 			}
@@ -88,6 +110,7 @@ func ExtractPayload(payloadTarGz []byte, destDir string) (int64, []string, error
 			if mode == 0 {
 				mode = 0o644
 			}
+			mode |= 0o600
 			tmp := dst + ".installing"
 			out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
 			if err != nil {
@@ -111,10 +134,31 @@ func ExtractPayload(payloadTarGz []byte, destDir string) (int64, []string, error
 				}
 			}
 			total += n
-			files = append(files, rel)
+			files = append(files, filepath.ToSlash(rel))
 		}
 	}
 	return total, files, nil
+}
+
+func rejectSymlinkParent(cleanDest, relPath string) error {
+	cur := cleanDest
+	for _, seg := range strings.Split(filepath.ToSlash(relPath), "/") {
+		if seg == "" || seg == "." {
+			continue
+		}
+		cur = filepath.Join(cur, seg)
+		fi, err := os.Lstat(cur)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return err
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("directorio o archivo destino es symlink prohibido: %q", relPath)
+		}
+	}
+	return nil
 }
 
 // RunInstall ejecuta la instalación completa paso a paso notificando progreso real.

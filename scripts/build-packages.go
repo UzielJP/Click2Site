@@ -167,9 +167,80 @@ func copyFile(src, dst string, mode os.FileMode) {
 	must(os.WriteFile(dst, data, mode))
 }
 
-func buildPayloadTarGz(files map[string]string, execSet map[string]bool) []byte {
-	var buf bytes.Buffer
-	gw := gzip.NewWriter(&buf)
+func copyBundledPacks(rootDir, dstPacksDir string) map[string]string {
+	srcPacks := filepath.Join(rootDir, "packs")
+	fi, err := os.Stat(srcPacks)
+	if err != nil || !fi.IsDir() {
+		return nil
+	}
+	collected := make(map[string]string)
+	err = filepath.WalkDir(srcPacks, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if p == srcPacks {
+			return nil
+		}
+		name := d.Name()
+		if isExcludedBundleName(name) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(srcPacks, p)
+		if err != nil {
+			return err
+		}
+		relSlash := filepath.ToSlash(rel)
+		if dstPacksDir != "" {
+			dst := filepath.Join(dstPacksDir, rel)
+			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+				return err
+			}
+			copyFileStream(p, dst, 0o644)
+		}
+		collected["packs/"+relSlash] = p
+		return nil
+	})
+	must(err)
+	return collected
+}
+
+func isExcludedBundleName(name string) bool {
+	if name == "node_modules" || name == ".git" || strings.HasPrefix(name, ".") {
+		return true
+	}
+	lower := strings.ToLower(name)
+	if strings.HasPrefix(lower, ".env") || strings.HasSuffix(lower, ".key") {
+		return true
+	}
+	return false
+}
+
+func copyFileStream(src, dst string, mode os.FileMode) {
+	in, err := os.Open(src)
+	must(err)
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+	must(err)
+	_, copyErr := io.Copy(out, in)
+	closeErr := out.Close()
+	must(copyErr)
+	must(closeErr)
+}
+
+func writePayloadTarGzFile(dstPath string, files map[string]string, execSet map[string]bool) {
+	tmp := dstPath + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	must(err)
+	gw := gzip.NewWriter(f)
 	tw := tar.NewWriter(gw)
 	names := make([]string, 0, len(files))
 	for k := range files {
@@ -177,7 +248,8 @@ func buildPayloadTarGz(files map[string]string, execSet map[string]bool) []byte 
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		raw, err := os.ReadFile(files[name])
+		srcPath := files[name]
+		info, err := os.Stat(srcPath)
 		must(err)
 		mode := int64(0o644)
 		if execSet[name] {
@@ -186,18 +258,36 @@ func buildPayloadTarGz(files map[string]string, execSet map[string]bool) []byte 
 		must(tw.WriteHeader(&tar.Header{
 			Name: name,
 			Mode: mode,
-			Size: int64(len(raw)),
+			Size: info.Size(),
 		}))
-		_, err = tw.Write(raw)
+		in, err := os.Open(srcPath)
 		must(err)
+		_, copyErr := io.Copy(tw, in)
+		_ = in.Close()
+		must(copyErr)
 	}
 	must(tw.Close())
 	must(gw.Close())
-	return buf.Bytes()
+	must(f.Close())
+	var renameErr error
+	for i := 0; i < 12; i++ {
+		_ = os.Remove(dstPath)
+		renameErr = os.Rename(tmp, dstPath)
+		if renameErr == nil {
+			return
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	must(renameErr)
 }
 
 func makeEmptyTarGz() []byte {
-	return buildPayloadTarGz(nil, nil)
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gw)
+	must(tw.Close())
+	must(gw.Close())
+	return buf.Bytes()
 }
 
 func buildWindows(rootDir, outDir, standaloneSetup, setupPayloadPath, version string) {
@@ -224,9 +314,10 @@ func buildWindows(rootDir, outDir, standaloneSetup, setupPayloadPath, version st
 	copyFile(icoSrc, filepath.Join(outDir, "suiso.ico"), 0o644)
 	copyFile(uninstIcoSrc, filepath.Join(outDir, "uninstall-icon.ico"), 0o644)
 	copyLegalDocs(rootDir, outDir)
+	bundledPacks := copyBundledPacks(rootDir, filepath.Join(outDir, "packs"))
 
-	// Empaquetar payload comprimido y compilar instalador visual en 1 archivo .exe (sin CMD).
-	payload := buildPayloadTarGz(map[string]string{
+	// Empaquetar payload comprimido (incluyendo una sola copia compartida de packs/) y compilar instalador visual.
+	payloadFiles := map[string]string{
 		"suiso.exe":                suisoOut,
 		"fischglas.exe":            fischOut,
 		"click2site.exe":           engineOut,
@@ -236,14 +327,17 @@ func buildWindows(rootDir, outDir, standaloneSetup, setupPayloadPath, version st
 		"suiso.ico":                icoSrc,
 		"uninstall-icon.ico":       uninstIcoSrc,
 		"icon-256.png":             pngSrc,
-	}, map[string]bool{
+	}
+	for k, v := range bundledPacks {
+		payloadFiles[k] = v
+	}
+	writePayloadTarGzFile(setupPayloadPath, payloadFiles, map[string]bool{
 		"suiso.exe":                true,
 		"fischglas.exe":            true,
 		"click2site.exe":           true,
 		"click2site-ui.exe":        true,
 		"click2site-uninstall.exe": true,
 	})
-	must(writeFileRetry(setupPayloadPath, payload, 0o644))
 	goBuild(filepath.Join(rootDir, "ui"), "windows", "amd64", standaloneSetup, setupLD, "./cmd/click2site-setup")
 	copyFile(standaloneSetup, filepath.Join(outDir, "Instalar-Suiso.exe"), 0o755)
 	must(os.WriteFile(filepath.Join(outDir, "LEEME.txt"), []byte(winReadme), 0o644))
@@ -269,22 +363,26 @@ func buildLinux(rootDir, outDir, standaloneSetup, setupPayloadPath, version stri
 	goBuild(filepath.Join(rootDir, "ui"), "linux", "amd64", uninstOut, setupLD, "./cmd/click2site-uninstall")
 	copyFile(pngSrc, filepath.Join(outDir, "icon-256.png"), 0o644)
 	copyLegalDocs(rootDir, outDir)
+	bundledPacks := copyBundledPacks(rootDir, filepath.Join(outDir, "packs"))
 
-	payload := buildPayloadTarGz(map[string]string{
+	payloadFiles := map[string]string{
 		"suiso":                suisoOut,
 		"fischglas":            fischOut,
 		"click2site":           engineOut,
 		"click2site-ui":        uiOut,
 		"click2site-uninstall": uninstOut,
 		"icon-256.png":         pngSrc,
-	}, map[string]bool{
+	}
+	for k, v := range bundledPacks {
+		payloadFiles[k] = v
+	}
+	writePayloadTarGzFile(setupPayloadPath, payloadFiles, map[string]bool{
 		"suiso":                true,
 		"fischglas":            true,
 		"click2site":           true,
 		"click2site-ui":        true,
 		"click2site-uninstall": true,
 	})
-	must(writeFileRetry(setupPayloadPath, payload, 0o644))
 	goBuild(filepath.Join(rootDir, "ui"), "linux", "amd64", standaloneSetup, setupLD, "./cmd/click2site-setup")
 	copyFile(standaloneSetup, filepath.Join(outDir, "suiso-setup"), 0o755)
 	must(os.WriteFile(filepath.Join(outDir, "LEEME.txt"), []byte(linuxReadme), 0o644))
@@ -329,21 +427,25 @@ func buildMacOS(rootDir, outDir, setupPayloadPath, version string) {
 	if _, err := os.Stat(icnsSrc); err == nil {
 		copyFile(icnsSrc, filepath.Join(setupRes, "Suiso.icns"), 0o644)
 	}
-	payload := buildPayloadTarGz(map[string]string{
+	bundledPacks := copyBundledPacks(rootDir, filepath.Join(macOSBinDir, "packs"))
+	payloadFiles := map[string]string{
 		"suiso":                suisoOut,
 		"fischglas":            fischOut,
 		"click2site":           engineOut,
 		"click2site-ui":        uiOut,
 		"click2site-uninstall": uninstOut,
 		"icon-256.png":         pngSrc,
-	}, map[string]bool{
+	}
+	for k, v := range bundledPacks {
+		payloadFiles[k] = v
+	}
+	writePayloadTarGzFile(setupPayloadPath, payloadFiles, map[string]bool{
 		"suiso":                true,
 		"fischglas":            true,
 		"click2site":           true,
 		"click2site-ui":        true,
 		"click2site-uninstall": true,
 	})
-	must(writeFileRetry(setupPayloadPath, payload, 0o644))
 	goBuild(filepath.Join(rootDir, "ui"), "darwin", "arm64", filepath.Join(setupMacOS, "click2site-setup"), setupLD, "./cmd/click2site-setup")
 	must(os.WriteFile(filepath.Join(setupContents, "Info.plist"), []byte(fmt.Sprintf(macSetupInfoPlist, version, version)), 0o644))
 

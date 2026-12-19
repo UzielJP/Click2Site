@@ -26,13 +26,14 @@ const (
 	maxZipFileEntries int   = 5000
 
 	// strictPackCSP bloquea TODOS los orígenes externos (cero CDN) y permite
-	// únicamente recursos locales + WebAssembly / Workers locales.
-	strictPackCSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"
+	// únicamente recursos locales + WebAssembly / Workers / Blobs locales.
+	strictPackCSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' blob: data:; font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"
 )
 
 // ManagerOptions configura el gestor de ciclo de vida de paquetes firmados.
 type ManagerOptions struct {
 	StateDir        string
+	BundledDir      string
 	PublicKey       ed25519.PublicKey
 	EngineVersion   string
 	HTTPClient      *http.Client
@@ -47,17 +48,58 @@ type activePointer struct {
 }
 
 // Manager gestiona instalación atómica side-by-side, verificación Ed25519,
-// rollback, desinstalación y entrega aislada de paquetes en <stateDir>/packs/.
+// paquetes incluidos de fábrica (desactivados por defecto), rollback,
+// desinstalación y entrega aislada de paquetes.
 type Manager struct {
 	mu            sync.Mutex
 	stateDir      string
+	bundledDir    string
 	publicKey     ed25519.PublicKey
 	engineVersion string
 	httpClient    *http.Client
 	revocations   []RevokedPackVersion
 }
 
-// NewManager crea un gestor de paquetes sobre stateDir.
+// ResolveBundledPacksDir localiza la carpeta de packs incluidos de fábrica en orden:
+// (1) explicit, (2) SUISO_BUNDLED_PACKS_DIR, (3) <exeDir>/packs, (4) <cwd>/packs.
+// Devuelve "" si ninguna ruta existe como directorio.
+func ResolveBundledPacksDir(explicit string) string {
+	candidates := make([]string, 0, 5)
+	if s := strings.TrimSpace(explicit); s != "" {
+		candidates = append(candidates, s)
+	}
+	if env := strings.TrimSpace(os.Getenv("SUISO_BUNDLED_PACKS_DIR")); env != "" {
+		candidates = append(candidates, env)
+	}
+	if exe, err := os.Executable(); err == nil && exe != "" {
+		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "packs"))
+		if evalExe, eerr := filepath.EvalSymlinks(exe); eerr == nil && evalExe != "" && evalExe != exe {
+			candidates = append(candidates, filepath.Join(filepath.Dir(evalExe), "packs"))
+		}
+	}
+	if cwd, err := os.Getwd(); err == nil && cwd != "" {
+		candidates = append(candidates, filepath.Join(cwd, "packs"))
+	}
+	for _, cand := range candidates {
+		if isExistingDir(cand) {
+			if abs, err := filepath.Abs(cand); err == nil {
+				return abs
+			}
+			return filepath.Clean(cand)
+		}
+	}
+	return ""
+}
+
+func isExistingDir(p string) bool {
+	if strings.TrimSpace(p) == "" {
+		return false
+	}
+	fi, err := os.Stat(p)
+	return err == nil && fi.IsDir()
+}
+
+// NewManager crea un gestor de paquetes sobre stateDir y opcionalmente bundledDir.
 func NewManager(opts ManagerOptions) *Manager {
 	client := opts.HTTPClient
 	if client == nil {
@@ -74,13 +116,19 @@ func NewManager(opts ManagerOptions) *Manager {
 			},
 		}
 	}
+	bundledDir := strings.TrimSpace(opts.BundledDir)
 	var pub ed25519.PublicKey
 	if len(opts.PublicKey) > 0 {
 		pub = append(ed25519.PublicKey(nil), opts.PublicKey...)
+	} else if bundledDir != "" {
+		if fpub, err := LoadFactoryPublicKey(bundledDir); err == nil {
+			pub = fpub
+		}
 	}
 	revs := append([]RevokedPackVersion(nil), opts.RevokedVersions...)
 	m := &Manager{
 		stateDir:      opts.StateDir,
+		bundledDir:    bundledDir,
 		publicKey:     pub,
 		engineVersion: EffectiveEngineVersion(opts.EngineVersion),
 		httpClient:    client,
@@ -89,6 +137,13 @@ func NewManager(opts ManagerOptions) *Manager {
 	// Cargar revocaciones previamente verificadas de packs-index.json si existen.
 	m.loadVerifiedRevocationsLocked()
 	return m
+}
+
+// BundledDir devuelve el directorio de paquetes de fábrica configurado (vacío si no hay).
+func (m *Manager) BundledDir() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.bundledDir
 }
 
 // SetRevokedVersions actualiza la lista de revocaciones en memoria (útil en tests y sync).
@@ -138,6 +193,204 @@ func (m *Manager) pointerPath(id string) string {
 
 func (m *Manager) verifiedIndexPath() string {
 	return filepath.Join(m.packsRoot(), "verified-index.json")
+}
+
+func (m *Manager) enabledPath() string {
+	return filepath.Join(m.packsRoot(), "enabled.json")
+}
+
+// readEnabledMapLocked lee <stateDir>/packs/enabled.json (fail-closed: todo false por defecto).
+func (m *Manager) readEnabledMapLocked() map[string]bool {
+	out := make(map[string]bool)
+	if m.stateDir == "" {
+		return out
+	}
+	p := m.enabledPath()
+	fi, err := os.Lstat(p)
+	if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() || fi.Size() > 1<<20 {
+		return out
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return out
+	}
+	var parsed map[string]bool
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return out
+	}
+	for k, v := range parsed {
+		clean := strings.TrimSpace(strings.ToLower(k))
+		if packIDRe.MatchString(clean) {
+			out[clean] = v
+		}
+	}
+	return out
+}
+
+func (m *Manager) writeEnabledMapLocked(state map[string]bool) error {
+	if m.stateDir == "" {
+		return errors.New("packs: stateDir no configurado")
+	}
+	if err := os.MkdirAll(m.packsRoot(), 0o755); err != nil {
+		return err
+	}
+	p := m.enabledPath()
+	if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%w: enabled.json no puede ser un symlink", ErrUnsafePath)
+	}
+	clean := make(map[string]bool, len(state))
+	for k, v := range state {
+		id := strings.TrimSpace(strings.ToLower(k))
+		if packIDRe.MatchString(id) {
+			clean[id] = v
+		}
+	}
+	raw, err := json.MarshalIndent(clean, "", "  ")
+	if err != nil {
+		return err
+	}
+	raw = append(raw, '\n')
+	return atomicWriteFile(p, raw, 0o600)
+}
+
+type resolvedPackSource struct {
+	dir             string
+	version         string
+	previousVersion string
+	canRollback     bool
+	bundled         bool
+	found           bool
+}
+
+func (m *Manager) findBundledPackLocked(id, pinnedVersion string) (string, string, bool) {
+	if m.bundledDir == "" {
+		return "", "", false
+	}
+	if pinnedVersion != "" {
+		cand := filepath.Join(m.bundledDir, id+"@"+pinnedVersion)
+		if fi, err := os.Lstat(cand); err == nil && fi.IsDir() && fi.Mode()&os.ModeSymlink == 0 {
+			return cand, pinnedVersion, true
+		}
+	}
+	entries, err := os.ReadDir(m.bundledDir)
+	if err != nil {
+		return "", "", false
+	}
+	prefix := id + "@"
+	bestVer := ""
+	bestDir := ""
+	for _, ent := range entries {
+		name := ent.Name()
+		if !strings.HasPrefix(name, prefix) {
+			continue
+		}
+		ver := strings.TrimPrefix(name, prefix)
+		if !packVersionRe.MatchString(ver) {
+			continue
+		}
+		full := filepath.Join(m.bundledDir, name)
+		fi, serr := os.Lstat(full)
+		if serr != nil || !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		if bestVer == "" {
+			bestVer = ver
+			bestDir = full
+			continue
+		}
+		if cmp, cerr := CompareSemVer(ver, bestVer); cerr == nil && cmp > 0 {
+			bestVer = ver
+			bestDir = full
+		}
+	}
+	if bestDir == "" {
+		return "", "", false
+	}
+	return bestDir, bestVer, true
+}
+
+func (m *Manager) resolvePackSourceLocked(id, pinnedVersion string) (resolvedPackSource, error) {
+	ptr, hasPtr, ptrErr := m.readPointerLocked(id)
+	if ptrErr != nil {
+		return resolvedPackSource{}, ptrErr
+	}
+	if hasPtr {
+		src := resolvedPackSource{
+			dir:     PackVersionDir(m.stateDir, id, ptr.ActiveVersion),
+			version: ptr.ActiveVersion,
+			bundled: false,
+			found:   true,
+		}
+		if ptr.PreviousVersion != "" {
+			prevDir := PackVersionDir(m.stateDir, id, ptr.PreviousVersion)
+			if fi, err := os.Stat(prevDir); err == nil && fi.IsDir() {
+				src.previousVersion = ptr.PreviousVersion
+				src.canRollback = true
+			}
+		}
+		return src, nil
+	}
+	if bDir, bVer, ok := m.findBundledPackLocked(id, pinnedVersion); ok {
+		return resolvedPackSource{
+			dir:     bDir,
+			version: bVer,
+			bundled: true,
+			found:   true,
+		}, nil
+	}
+	return resolvedPackSource{}, nil
+}
+
+// SetEnabled activa o desactiva un paquete verificado persistiendo el estado en
+// <stateDir>/packs/enabled.json (0600, escritura atómica). Por defecto todo paquete
+// arranca desactivado (0 MB RAM). Antes de activar exige verificación Ed25519 + SHA-256.
+func (m *Manager) SetEnabled(id string, enabled bool) (PackStatus, error) {
+	id = strings.TrimSpace(strings.ToLower(id))
+	if !packIDRe.MatchString(id) {
+		return PackStatus{}, fmt.Errorf("packs: id inválido %q", id)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	spec, ok := FindOfficialPack(id)
+	if !ok {
+		spec = OfficialPackSpec{ID: id, Optional: true}
+	}
+
+	if !enabled {
+		enabledMap := m.readEnabledMapLocked()
+		enabledMap[id] = false
+		if err := m.writeEnabledMapLocked(enabledMap); err != nil {
+			return PackStatus{}, err
+		}
+		return m.inspectSpecLocked(spec, enabledMap), nil
+	}
+
+	src, ptrErr := m.resolvePackSourceLocked(spec.ID, spec.PinnedVersion)
+	if ptrErr != nil {
+		return PackStatus{}, ptrErr
+	}
+	if !src.found {
+		return PackStatus{}, ErrPackNotInstalled
+	}
+	if rv := CheckRevocation(id, src.version, m.revocations); rv != nil {
+		return PackStatus{}, fmt.Errorf("%w: %s@%s (%s)", ErrPackRevoked, id, src.version, rv.Reason)
+	}
+	maxBytes := resolveMaxBytes(id, 0)
+	manifest, err := VerifySignedPackDir(src.dir, m.publicKey, m.engineVersion, m.revocations, maxBytes)
+	if err != nil {
+		return PackStatus{}, err
+	}
+	if manifest.ID != id || manifest.Version != src.version {
+		return PackStatus{}, fmt.Errorf("packs: manifiesto (%s@%s) no coincide con paquete esperado (%s@%s)", manifest.ID, manifest.Version, id, src.version)
+	}
+
+	enabledMap := m.readEnabledMapLocked()
+	enabledMap[id] = true
+	if err := m.writeEnabledMapLocked(enabledMap); err != nil {
+		return PackStatus{}, err
+	}
+	return m.inspectSpecLocked(spec, enabledMap), nil
 }
 
 func (m *Manager) loadVerifiedRevocationsLocked() {
@@ -204,24 +457,25 @@ func (m *Manager) writePointerLocked(ptr activePointer) error {
 	return atomicWriteFile(m.pointerPath(ptr.ID), raw, 0o600)
 }
 
-// List devuelve el catálogo completo de paquetes opcionales con su versión instalada,
+// List devuelve el catálogo completo de paquetes opcionales con su versión instalada
+// (sobrescritura de usuario o paquete incluido de fábrica), estado enabled/disabled,
 // versión anterior para rollback, tamaño, licencia, capacidades y banderas de aislamiento.
 func (m *Manager) List() []PackStatus {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	enabledMap := m.readEnabledMapLocked()
 	specs := OfficialOptionalPacks()
 	seen := make(map[string]bool, len(specs))
 	out := make([]PackStatus, 0, len(specs))
 	for _, spec := range specs {
 		seen[spec.ID] = true
-		out = append(out, m.inspectSpecLocked(spec))
+		out = append(out, m.inspectSpecLocked(spec, enabledMap))
 	}
 
 	// Incluir paquetes adicionales instalados (fuera de los 8 del catálogo, p. ej. personalizados).
-	entries, err := os.ReadDir(m.packsRoot())
-	if err == nil {
-		var customIDs []string
+	var customIDs []string
+	if entries, err := os.ReadDir(m.packsRoot()); err == nil {
 		for _, ent := range entries {
 			if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".active.json") {
 				continue
@@ -232,65 +486,77 @@ func (m *Manager) List() []PackStatus {
 				customIDs = append(customIDs, id)
 			}
 		}
-		sort.Strings(customIDs)
-		for _, id := range customIDs {
-			out = append(out, m.inspectSpecLocked(OfficialPackSpec{
-				Order:    len(out) + 1,
-				ID:       id,
-				Optional: true,
-			}))
+	}
+	if m.bundledDir != "" {
+		if entries, err := os.ReadDir(m.bundledDir); err == nil {
+			for _, ent := range entries {
+				if !ent.IsDir() {
+					continue
+				}
+				id, ver, ok := strings.Cut(ent.Name(), "@")
+				if !ok || !packIDRe.MatchString(id) || !packVersionRe.MatchString(ver) {
+					continue
+				}
+				if !seen[id] {
+					seen[id] = true
+					customIDs = append(customIDs, id)
+				}
+			}
 		}
+	}
+	sort.Strings(customIDs)
+	for _, id := range customIDs {
+		out = append(out, m.inspectSpecLocked(OfficialPackSpec{
+			Order:    len(out) + 1,
+			ID:       id,
+			Optional: true,
+		}, enabledMap))
 	}
 	return out
 }
 
-func (m *Manager) inspectSpecLocked(spec OfficialPackSpec) PackStatus {
+func (m *Manager) inspectSpecLocked(spec OfficialPackSpec, enabledMap map[string]bool) PackStatus {
 	st := PackStatus{
 		OfficialPackSpec: spec,
 	}
-	ptr, hasPtr, ptrErr := m.readPointerLocked(spec.ID)
+	src, ptrErr := m.resolvePackSourceLocked(spec.ID, spec.PinnedVersion)
 	if ptrErr != nil {
 		st.Installed = true
 		st.VerifyError = ptrErr.Error()
 		return st
 	}
-	if !hasPtr {
+	if !src.found {
 		st.PackDir = PackDirPath(m.stateDir, spec)
 		st.OfflineNote = fmt.Sprintf("Módulo opcional %s no instalado. Instalalo con confirmación o importá su .zip firmado offline (cero CDN).", spec.DisplayName)
 		return st
 	}
 
-	dir := PackVersionDir(m.stateDir, spec.ID, ptr.ActiveVersion)
-	st.PackDir = dir
+	st.PackDir = src.dir
 	st.Installed = true
-	st.InstalledVersion = ptr.ActiveVersion
-	if ptr.PreviousVersion != "" {
-		prevDir := PackVersionDir(m.stateDir, spec.ID, ptr.PreviousVersion)
-		if fi, err := os.Stat(prevDir); err == nil && fi.IsDir() {
-			st.PreviousVersion = ptr.PreviousVersion
-			st.CanRollback = true
-		}
-	}
+	st.Bundled = src.bundled
+	st.InstalledVersion = src.version
+	st.PreviousVersion = src.previousVersion
+	st.CanRollback = src.canRollback
 
-	if rv := CheckRevocation(spec.ID, ptr.ActiveVersion, m.revocations); rv != nil {
+	if rv := CheckRevocation(spec.ID, src.version, m.revocations); rv != nil {
 		st.Revoked = true
 		st.RevokedReason = rv.Reason
 	}
 
 	maxBytes := resolveMaxBytes(spec.ID, 0)
-	manifest, err := VerifySignedPackDir(dir, m.publicKey, m.engineVersion, m.revocations, maxBytes)
+	manifest, err := VerifySignedPackDir(src.dir, m.publicKey, m.engineVersion, m.revocations, maxBytes)
 	if err != nil {
 		st.VerifyError = err.Error()
 		return st
 	}
-	if manifest.ID != spec.ID || manifest.Version != ptr.ActiveVersion {
-		st.VerifyError = fmt.Sprintf("manifiesto (%s@%s) no coincide con puntero activo (%s@%s)", manifest.ID, manifest.Version, spec.ID, ptr.ActiveVersion)
+	if manifest.ID != spec.ID || manifest.Version != src.version {
+		st.VerifyError = fmt.Sprintf("manifiesto (%s@%s) no coincide con paquete activo (%s@%s)", manifest.ID, manifest.Version, spec.ID, src.version)
 		return st
 	}
 
 	var total int64
 	for _, fd := range manifest.Files {
-		if fi, serr := os.Stat(filepath.Join(dir, filepath.FromSlash(fd.Path))); serr == nil {
+		if fi, serr := os.Stat(filepath.Join(src.dir, filepath.FromSlash(fd.Path))); serr == nil {
 			total += fi.Size()
 		}
 	}
@@ -303,7 +569,7 @@ func (m *Manager) inspectSpecLocked(spec OfficialPackSpec) PackStatus {
 	if st.Attribution == "" {
 		st.Attribution = manifest.Attribution
 	}
-	if st.EntryFile == "" {
+	if manifest.EntryFile != "" {
 		st.EntryFile = manifest.EntryFile
 	}
 	if len(st.Capabilities) == 0 && len(manifest.Capabilities) > 0 {
@@ -313,8 +579,16 @@ func (m *Manager) inspectSpecLocked(spec OfficialPackSpec) PackStatus {
 		st.NeedsCrossOriginIsolation = true
 	}
 	st.Verified = true
+	st.Enabled = enabledMap[spec.ID] && !st.Revoked
 	st.TotalBytes = total
 	st.FileCount = len(manifest.Files)
+	if !st.Enabled {
+		if st.Bundled {
+			st.OfflineNote = fmt.Sprintf("Incluido de fábrica (%s v%s) y desactivado por defecto para ahorrar RAM (0 MB al iniciar). Habilitalo en el Centro de Packs sin descargas.", st.DisplayName, st.InstalledVersion)
+		} else {
+			st.OfflineNote = fmt.Sprintf("Módulo %s v%s instalado localmente y desactivado (0 MB al iniciar). Habilitalo en el Centro de Packs.", st.DisplayName, st.InstalledVersion)
+		}
+	}
 	return st
 }
 
@@ -679,10 +953,16 @@ func (m *Manager) Uninstall(id string) error {
 	if !removedAny {
 		return ErrPackNotInstalled
 	}
+	enabledMap := m.readEnabledMapLocked()
+	if enabledMap[id] {
+		enabledMap[id] = false
+		_ = m.writeEnabledMapLocked(enabledMap)
+	}
 	return nil
 }
 
-// ServePackFile sirve un archivo verificado de un paquete instalado aplicando:
+// ServePackFile sirve un archivo verificado de un paquete instalado y HABILITADO aplicando:
+// - bloqueo estricto 403 pack_disabled cuando el paquete está desactivado (0 MB RAM)
 // - jaula estricta de rutas (anti traversal y anti symlink)
 // - verificación criptográfica Ed25519 + SHA-256 + no revocación
 // - X-Content-Type-Options: nosniff
@@ -704,8 +984,14 @@ func (m *Manager) ServePackFile(w http.ResponseWriter, r *http.Request, id, relP
 		return
 	}
 
+	pinnedVer := ""
+	if spec, found := FindOfficialPack(id); found {
+		pinnedVer = spec.PinnedVersion
+	}
+
 	m.mu.Lock()
-	ptr, ok, ptrErr := m.readPointerLocked(id)
+	src, ptrErr := m.resolvePackSourceLocked(id, pinnedVer)
+	enabled := m.readEnabledMapLocked()[id]
 	pubKey := append(ed25519.PublicKey(nil), m.publicKey...)
 	engineVersion := m.engineVersion
 	revs := append([]RevokedPackVersion(nil), m.revocations...)
@@ -715,38 +1001,60 @@ func (m *Manager) ServePackFile(w http.ResponseWriter, r *http.Request, id, relP
 		writePackJSON(w, http.StatusForbidden, map[string]any{"error": ptrErr.Error(), "code": "pack_unverified"})
 		return
 	}
-	if !ok {
+	if !src.found {
 		writePackJSON(w, http.StatusNotFound, map[string]any{"error": ErrPackNotInstalled.Error(), "code": "pack_not_installed"})
 		return
 	}
-	if rv := CheckRevocation(id, ptr.ActiveVersion, revs); rv != nil {
+	if !enabled {
 		writePackJSON(w, http.StatusForbidden, map[string]any{
-			"error":  fmt.Sprintf("%s@%s revocado: %s", id, ptr.ActiveVersion, rv.Reason),
+			"error": ErrPackDisabled.Error(),
+			"code":  "pack_disabled",
+			"id":    id,
+		})
+		return
+	}
+	if rv := CheckRevocation(id, src.version, revs); rv != nil {
+		writePackJSON(w, http.StatusForbidden, map[string]any{
+			"error":  fmt.Sprintf("%s@%s revocado: %s", id, src.version, rv.Reason),
 			"code":   "pack_revoked",
 			"reason": rv.Reason,
 		})
 		return
 	}
 
-	packDir := PackVersionDir(m.stateDir, id, ptr.ActiveVersion)
+	packDir := src.dir
 	manifest, err := VerifySignedPackDir(packDir, pubKey, engineVersion, revs, 0)
 	if err != nil {
 		writePackJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "code": "pack_unverified"})
 		return
 	}
-	if manifest.ID != id || manifest.Version != ptr.ActiveVersion {
+	if manifest.ID != id || manifest.Version != src.version {
 		writePackJSON(w, http.StatusForbidden, map[string]any{"error": "manifiesto no coincide con versión activa", "code": "pack_unverified"})
 		return
 	}
 
-	declared := false
+	serveRel := ""
+	contentEncoding := ""
+	hasBrotli := false
+	brCandidate := cleanRel + ".br"
 	for _, fd := range manifest.Files {
-		if c, cerr := cleanPackRelPath(fd.Path); cerr == nil && c == cleanRel {
-			declared = true
+		c, cerr := cleanPackRelPath(fd.Path)
+		if cerr != nil {
+			continue
+		}
+		if c == cleanRel {
+			serveRel = cleanRel
 			break
 		}
+		if !strings.HasSuffix(cleanRel, ".br") && c == brCandidate {
+			hasBrotli = true
+		}
 	}
-	if !declared {
+	if serveRel == "" && hasBrotli {
+		serveRel = brCandidate
+		contentEncoding = "br"
+	}
+	if serveRel == "" {
 		writePackJSON(w, http.StatusNotFound, map[string]any{"error": "archivo no declarado en manifest.json", "code": "file_not_declared"})
 		return
 	}
@@ -761,12 +1069,12 @@ func (m *Manager) ServePackFile(w http.ResponseWriter, r *http.Request, id, relP
 		writePackJSON(w, http.StatusForbidden, map[string]any{"error": ErrUnsafePath.Error(), "code": "unsafe_path"})
 		return
 	}
-	fullPath := filepath.Join(absDir, filepath.FromSlash(cleanRel))
+	fullPath := filepath.Join(absDir, filepath.FromSlash(serveRel))
 	if !isWithinRoot(absDir, fullPath) {
 		writePackJSON(w, http.StatusForbidden, map[string]any{"error": ErrUnsafePath.Error(), "code": "unsafe_path"})
 		return
 	}
-	if err := ensureNoSymlinkSegments(absDir, cleanRel); err != nil {
+	if err := ensureNoSymlinkSegments(absDir, serveRel); err != nil {
 		writePackJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "code": "unsafe_path"})
 		return
 	}
@@ -802,10 +1110,14 @@ func (m *Manager) ServePackFile(w http.ResponseWriter, r *http.Request, id, relP
 		w.Header().Set("Cross-Origin-Embedder-Policy", "require-corp")
 		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	}
-	if ct := packContentType(fullPath); ct != "" {
+	if contentEncoding != "" {
+		w.Header().Set("Content-Encoding", contentEncoding)
+		w.Header().Add("Vary", "Accept-Encoding")
+	}
+	if ct := packContentType(cleanRel); ct != "" {
 		w.Header().Set("Content-Type", ct)
 	}
-	http.ServeContent(w, r, filepath.Base(fullPath), fi.ModTime(), f)
+	http.ServeContent(w, r, filepath.Base(cleanRel), fi.ModTime(), f)
 }
 
 func packContentType(path string) string {
@@ -824,9 +1136,17 @@ func packContentType(path string) string {
 		return "image/svg+xml"
 	case ".png":
 		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".webp":
+		return "image/webp"
 	case ".woff2":
 		return "font/woff2"
-	case ".traineddata", ".gz", ".bin":
+	case ".woff":
+		return "font/woff"
+	case ".ttf":
+		return "font/ttf"
+	case ".traineddata", ".gz", ".data", ".bin", ".mem":
 		return "application/octet-stream"
 	default:
 		return ""

@@ -38,12 +38,13 @@ const APIVersion = 1
 
 // Options configura el demonio (tests inyectan fábricas falsas).
 type Options struct {
-	TunnelFactory  func(mode string) (tunnel.Tunnel, error) // nil => túneles reales
-	ProbePublic    func(ctx context.Context, url string) bool
-	SupervisorCfg  supervisor.Config                            // cero => DefaultConfig
-	Secrets        *secrets.Store                               // nil => llavero del SO (o aislado en SUISO_DIR)
-	ProviderLookup func(name string) (provider.Provider, error) // nil => provider.Lookup
-	PacksPublicKey ed25519.PublicKey                            // nil => carga trusted-pubkey.txt / env (fail-closed)
+	TunnelFactory   func(mode string) (tunnel.Tunnel, error) // nil => túneles reales
+	ProbePublic     func(ctx context.Context, url string) bool
+	SupervisorCfg   supervisor.Config                            // cero => DefaultConfig
+	Secrets         *secrets.Store                               // nil => llavero del SO (o aislado en SUISO_DIR)
+	ProviderLookup  func(name string) (provider.Provider, error) // nil => provider.Lookup
+	PacksPublicKey  ed25519.PublicKey                            // nil => carga trusted-pubkey.txt / env / factory-pubkey.txt (fail-closed)
+	PacksBundledDir string                                       // vacío => packs.ResolveBundledPacksDir("")
 }
 
 // Daemon es el proceso de larga vida.

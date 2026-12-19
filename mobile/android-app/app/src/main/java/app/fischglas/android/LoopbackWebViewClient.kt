@@ -84,6 +84,30 @@ class LoopbackWebViewClient(
             }
         }
 
+        // Packs opcionales de fábrica (/packs/serve/...):
+        // Si la petición ya apunta al puerto vivo y trae ?t=, cookie suiso_pack_tok o X-Suiso-Token,
+        // dejar pasar al stack HTTP nativo de Chromium para preservar Brotli (Content-Encoding: br)
+        // y COOP/COEP reales. Si falta token o cambió de puerto, reenviar autenticado al puerto vivo.
+        if (req.method == "GET" && path.startsWith("/packs/serve/")) {
+            val svc = engineProvider() ?: return null
+            val ep = svc.getEndpoint() ?: svc.ensureHealthyEndpoint(4000L) ?: return null
+            val hdrs = req.requestHeaders
+            val hasDirectAuth = !uri.getQueryParameter("t").isNullOrEmpty() ||
+                (hdrs?.get("Cookie")?.contains("suiso_pack_tok=") == true) ||
+                !hdrs?.get("X-Suiso-Token").isNullOrEmpty()
+            if (hasDirectAuth && uri.port == ep.port) {
+                return null
+            }
+            val query = uri.encodedQuery
+            val liveUrl = ep.baseUrl + path + (if (!query.isNullOrEmpty()) "?$query" else "")
+            return proxyLoopbackGet(liveUrl, ep.token, hdrs)
+                ?: run {
+                    val fresh = svc.ensureHealthyEndpoint(4000L) ?: return@run null
+                    val retryUrl = fresh.baseUrl + path + (if (!query.isNullOrEmpty()) "?$query" else "")
+                    proxyLoopbackGet(retryUrl, fresh.token, hdrs)
+                }
+        }
+
         // Reenviar lecturas GET directas (medios, miniaturas, páginas CBZ/CBR, recursos EPUB, QR)
         // al puerto vivo actual del motor Go con autenticación en cabecera.
         if (req.method == "GET" && (
@@ -128,7 +152,7 @@ class LoopbackWebViewClient(
             val mime = ct.substringBefore(';').trim()
             val enc = when {
                 ct.contains("charset=") -> ct.substringAfter("charset=").substringBefore(';').trim()
-                mime.startsWith("text/") || mime == "image/svg+xml" || mime == "application/json" -> "utf-8"
+                mime.startsWith("text/") || mime == "image/svg+xml" || mime == "application/json" || mime == "application/javascript" -> "utf-8"
                 else -> null
             }
             val rawStream = if (code >= 400) conn.errorStream else conn.inputStream
@@ -137,7 +161,13 @@ class LoopbackWebViewClient(
                 null
             }
             val respHeaders = mutableMapOf<String, String>()
-            listOf("Accept-Ranges", "Content-Range", "Content-Length", "Cache-Control", "Content-Security-Policy")
+            listOf(
+                "Accept-Ranges", "Content-Range", "Content-Length", "Cache-Control",
+                "Content-Security-Policy", "Content-Encoding", "Vary",
+                "X-Content-Type-Options", "Referrer-Policy",
+                "Cross-Origin-Opener-Policy", "Cross-Origin-Embedder-Policy",
+                "Cross-Origin-Resource-Policy"
+            )
                 .forEach { h -> conn.getHeaderField(h)?.let { respHeaders[h] = it } }
             WebResourceResponse(mime, enc, code, reason, respHeaders, wrapped)
         } catch (_: Exception) {

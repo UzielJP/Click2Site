@@ -296,9 +296,20 @@ func TestManagerOfflineZipImportAntiZipSlipRollbackUninstallAndServingHeaders(t 
 		t.Fatalf("estado media-studio inesperado: %+v", mediaSt)
 	}
 
-	// 5. ServePackFile sirve v2 con CSP estricta (sin CDN), nosniff y COOP/COEP.
-	rec := httptest.NewRecorder()
+	// 5. Por defecto un paquete recién instalado está desactivado (0 MB RAM -> 403 pack_disabled).
 	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/packs/serve/media-studio/ffmpeg.min.js", nil)
+	recDisabled := httptest.NewRecorder()
+	mgr.ServePackFile(recDisabled, req, "media-studio", "ffmpeg.min.js")
+	if recDisabled.Code != http.StatusForbidden || !strings.Contains(recDisabled.Body.String(), "pack_disabled") {
+		t.Fatalf("ServePackFile desactivado debía devolver 403 pack_disabled, obtuve %d: %s", recDisabled.Code, recDisabled.Body.String())
+	}
+	stEnabled, err := mgr.SetEnabled("media-studio", true)
+	if err != nil || !stEnabled.Enabled || !stEnabled.Verified {
+		t.Fatalf("SetEnabled(media-studio, true) falló: err=%v st=%+v", err, stEnabled)
+	}
+
+	// ServePackFile sirve v2 con CSP estricta (sin CDN), nosniff y COOP/COEP.
+	rec := httptest.NewRecorder()
 	mgr.ServePackFile(rec, req, "media-studio", "ffmpeg.min.js")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("ServePackFile v2 dio %d: %s", rec.Code, rec.Body.String())
@@ -363,6 +374,9 @@ func TestManagerOfflineZipImportAntiZipSlipRollbackUninstallAndServingHeaders(t 
 	}, nil)
 	if _, err := mgr.ImportZip(audioZip, pub); err != nil {
 		t.Fatalf("ImportZip audio-studio: %v", err)
+	}
+	if _, err := mgr.SetEnabled("audio-studio", true); err != nil {
+		t.Fatalf("SetEnabled audio-studio: %v", err)
 	}
 	recAudio := httptest.NewRecorder()
 	mgr.ServePackFile(recAudio, httptest.NewRequest(http.MethodGet, "http://127.0.0.1/packs/serve/audio-studio/wavesurfer.esm.min.js", nil), "audio-studio", "wavesurfer.esm.min.js")
@@ -474,10 +488,13 @@ func TestManagerDownloadAndInstallConfirmGateAndInterruptedInstallSafety(t *test
 		t.Fatalf("esperaba ErrConfirmRequired sin confirmación, obtuve %v", err)
 	}
 
-	// 2. Con confirm == true instala v1 limpiamente.
+	// 2. Con confirm == true instala v1 limpiamente; habilitar antes de servir.
 	m1, err := mgr.DownloadAndInstall(context.Background(), "code-studio", indexURL, true)
 	if err != nil || m1.Version != "6.0.0" {
 		t.Fatalf("DownloadAndInstall v1 falló: err=%v m=%+v", err, m1)
+	}
+	if _, err := mgr.SetEnabled("code-studio", true); err != nil {
+		t.Fatalf("SetEnabled code-studio: %v", err)
 	}
 
 	// 3. Descarga interrumpida de v2 falla y deja v1 100% intacta y servible.
@@ -646,6 +663,9 @@ func TestIntermediateDirectorySymlinkBlockedInVerifyAndServe(t *testing.T) {
 	if _, err := mgr.ImportZip(zipPath, pub); err != nil {
 		t.Fatalf("ImportZip: %v", err)
 	}
+	if _, err := mgr.SetEnabled("audio-studio", true); err != nil {
+		t.Fatalf("SetEnabled: %v", err)
+	}
 
 	// Reemplazar directorio intermedio `core` con un symlink a un directorio externo
 	// conteniendo un archivo con exactamente el mismo contenido/hash.
@@ -679,5 +699,233 @@ func TestIntermediateDirectorySymlinkBlockedInVerifyAndServe(t *testing.T) {
 	mgr.ServePackFile(rec, req, "audio-studio", "core/wavesurfer.esm.min.js")
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("ServePackFile debió rechazar symlink de directorio intermedio con 403, obtuve %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func writeSignedBundledPack(t *testing.T, bundledDir string, priv ed25519.PrivateKey, m Manifest, files map[string][]byte) string {
+	t.Helper()
+	packDir := filepath.Join(bundledDir, m.ID+"@"+m.Version)
+	if err := os.MkdirAll(packDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m.Files = nil
+	for rel, content := range files {
+		full := filepath.Join(packDir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, content, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(content)
+		m.Files = append(m.Files, FileDigest{
+			Path:   rel,
+			SHA256: hex.EncodeToString(sum[:]),
+			Size:   int64(len(content)),
+		})
+	}
+	_, signedM, err := SignManifest(m, priv)
+	if err != nil {
+		t.Fatalf("SignManifest: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(packDir, "manifest.json"), signedM, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return packDir
+}
+
+func TestManagerFactoryBundledDiscoveryTogglePersistenceTamperBrotliAndFallback(t *testing.T) {
+	pub, priv, err := GenerateSigningKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundledDir := filepath.Join(t.TempDir(), "packs")
+	if err := os.MkdirAll(bundledDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bundledDir, "factory-pubkey.txt"), []byte(hex.EncodeToString(pub)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. ResolveBundledPacksDir respeta orden: explicit > SUISO_BUNDLED_PACKS_DIR.
+	envDir := filepath.Join(t.TempDir(), "env-packs")
+	if err := os.MkdirAll(envDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SUISO_BUNDLED_PACKS_DIR", envDir)
+	if got := ResolveBundledPacksDir(bundledDir); got != bundledDir {
+		t.Fatalf("ResolveBundledPacksDir(explicit) = %q, esperaba %q", got, bundledDir)
+	}
+	if got := ResolveBundledPacksDir(""); got != envDir {
+		t.Fatalf("ResolveBundledPacksDir(env) = %q, esperaba %q", got, envDir)
+	}
+
+	// 2. Crear dos packs de fábrica: audio-studio y office-wasm (con archivos precomprimidos .br).
+	audioDir := writeSignedBundledPack(t, bundledDir, priv, Manifest{
+		ID:          "audio-studio",
+		Version:     "7.8.11",
+		License:     "BSD-3-Clause",
+		Attribution: "wavesurfer.js 7.8.11",
+		Optional:    true,
+		EntryFile:   "wavesurfer.min.js",
+		MinEngine:   "1.0.0",
+	}, map[string][]byte{
+		"wavesurfer.min.js": []byte("window.WaveSurfer = { ver: 'factory-7.8.11' };\n"),
+	})
+	_ = writeSignedBundledPack(t, bundledDir, priv, Manifest{
+		ID:                        "office-wasm",
+		Version:                   "1.1.0",
+		License:                   "MPL-2.0",
+		Attribution:               "zetajs / LibreOffice WASM",
+		Optional:                  true,
+		EntryFile:                 "host.html",
+		MinEngine:                 "1.0.0",
+		NeedsCrossOriginIsolation: true,
+	}, map[string][]byte{
+		"host.html":       []byte("<!doctype html><script src=\"host.js\"></script>"),
+		"soffice.wasm.br": []byte("FAKE_BROTLI_WASM_BYTES"),
+		"soffice.data.br": []byte("FAKE_BROTLI_DATA_BYTES"),
+	})
+
+	stateDir := t.TempDir()
+	// Sin pasar PublicKey: debe cargar automáticamente factory-pubkey.txt de bundledDir.
+	mgr := NewManager(ManagerOptions{
+		StateDir:      stateDir,
+		BundledDir:    bundledDir,
+		EngineVersion: "1.0.0",
+	})
+	if len(mgr.PublicKey()) != ed25519.PublicKeySize {
+		t.Fatal("Manager debió cargar factory-pubkey.txt automáticamente")
+	}
+
+	// 3. Por defecto todos arrancan desactivados (0 MB RAM) con Bundled=true e Installed=true.
+	var audioSt, officeSt PackStatus
+	for _, st := range mgr.List() {
+		if st.Enabled {
+			t.Fatalf("ningún paquete puede arrancar habilitado por defecto: %+v", st)
+		}
+		if st.ID == "audio-studio" {
+			audioSt = st
+		}
+		if st.ID == "office-wasm" {
+			officeSt = st
+		}
+	}
+	if !audioSt.Bundled || !audioSt.Installed || !audioSt.Verified || audioSt.Enabled || !strings.Contains(audioSt.OfflineNote, "fábrica") {
+		t.Fatalf("estado inicial audio-studio inesperado: %+v", audioSt)
+	}
+	if !officeSt.Bundled || !officeSt.Installed || !officeSt.Verified || officeSt.Enabled || officeSt.EntryFile != "host.html" {
+		t.Fatalf("estado inicial office-wasm inesperado: %+v", officeSt)
+	}
+
+	// 4. ServePackFile bloquea con 403 pack_disabled mientras está desactivado.
+	recDis := httptest.NewRecorder()
+	mgr.ServePackFile(recDis, httptest.NewRequest(http.MethodGet, "http://127.0.0.1/packs/serve/audio-studio/wavesurfer.min.js", nil), "audio-studio", "wavesurfer.min.js")
+	if recDis.Code != http.StatusForbidden || !strings.Contains(recDis.Body.String(), "pack_disabled") {
+		t.Fatalf("esperaba 403 pack_disabled, obtuve %d: %s", recDis.Code, recDis.Body.String())
+	}
+
+	// 5. Habilitar audio-studio y office-wasm -> sirve archivos y .br transparente con Content-Encoding: br + COOP/COEP.
+	if st, err := mgr.SetEnabled("audio-studio", true); err != nil || !st.Enabled || !st.Bundled {
+		t.Fatalf("SetEnabled(audio-studio, true) falló: err=%v st=%+v", err, st)
+	}
+	if st, err := mgr.SetEnabled("office-wasm", true); err != nil || !st.Enabled {
+		t.Fatalf("SetEnabled(office-wasm, true) falló: err=%v st=%+v", err, st)
+	}
+
+	recAudio := httptest.NewRecorder()
+	mgr.ServePackFile(recAudio, httptest.NewRequest(http.MethodGet, "http://127.0.0.1/packs/serve/audio-studio/wavesurfer.min.js", nil), "audio-studio", "wavesurfer.min.js")
+	if recAudio.Code != http.StatusOK || !strings.Contains(recAudio.Body.String(), "factory-7.8.11") {
+		t.Fatalf("ServePackFile bundled falló: code=%d body=%s", recAudio.Code, recAudio.Body.String())
+	}
+
+	recWasm := httptest.NewRecorder()
+	mgr.ServePackFile(recWasm, httptest.NewRequest(http.MethodGet, "http://127.0.0.1/packs/serve/office-wasm/soffice.wasm", nil), "office-wasm", "soffice.wasm")
+	if recWasm.Code != http.StatusOK ||
+		recWasm.Header().Get("Content-Encoding") != "br" ||
+		recWasm.Header().Get("Content-Type") != "application/wasm" ||
+		!strings.Contains(recWasm.Header().Get("Vary"), "Accept-Encoding") ||
+		recWasm.Header().Get("Cross-Origin-Opener-Policy") != "same-origin" ||
+		recWasm.Header().Get("Cross-Origin-Embedder-Policy") != "require-corp" ||
+		recWasm.Body.String() != "FAKE_BROTLI_WASM_BYTES" {
+		t.Fatalf("ServePackFile .br falló: code=%d ce=%q ct=%q vary=%q coop=%q coep=%q body=%q",
+			recWasm.Code, recWasm.Header().Get("Content-Encoding"), recWasm.Header().Get("Content-Type"),
+			recWasm.Header().Get("Vary"), recWasm.Header().Get("Cross-Origin-Opener-Policy"),
+			recWasm.Header().Get("Cross-Origin-Embedder-Policy"), recWasm.Body.String())
+	}
+
+	recData := httptest.NewRecorder()
+	mgr.ServePackFile(recData, httptest.NewRequest(http.MethodGet, "http://127.0.0.1/packs/serve/office-wasm/soffice.data", nil), "office-wasm", "soffice.data")
+	if recData.Code != http.StatusOK || recData.Header().Get("Content-Encoding") != "br" || recData.Header().Get("Content-Type") != "application/octet-stream" {
+		t.Fatalf("ServePackFile .data.br falló: code=%d ce=%q ct=%q", recData.Code, recData.Header().Get("Content-Encoding"), recData.Header().Get("Content-Type"))
+	}
+
+	// 6. Persistencia tras reinicio de Manager + deshabilitar vuelve a bloquear con 403 pack_disabled.
+	mgr2 := NewManager(ManagerOptions{
+		StateDir:      stateDir,
+		BundledDir:    bundledDir,
+		EngineVersion: "1.0.0",
+	})
+	recPersist := httptest.NewRecorder()
+	mgr2.ServePackFile(recPersist, httptest.NewRequest(http.MethodGet, "http://127.0.0.1/packs/serve/audio-studio/wavesurfer.min.js", nil), "audio-studio", "wavesurfer.min.js")
+	if recPersist.Code != http.StatusOK {
+		t.Fatalf("estado enabled debió persistir tras reinicio, obtuve %d", recPersist.Code)
+	}
+	if st, err := mgr2.SetEnabled("audio-studio", false); err != nil || st.Enabled {
+		t.Fatalf("SetEnabled(audio-studio, false) falló: err=%v st=%+v", err, st)
+	}
+	recBlockedAgain := httptest.NewRecorder()
+	mgr2.ServePackFile(recBlockedAgain, httptest.NewRequest(http.MethodGet, "http://127.0.0.1/packs/serve/audio-studio/wavesurfer.min.js", nil), "audio-studio", "wavesurfer.min.js")
+	if recBlockedAgain.Code != http.StatusForbidden || !strings.Contains(recBlockedAgain.Body.String(), "pack_disabled") {
+		t.Fatalf("tras desactivar esperaba 403 pack_disabled, obtuve %d: %s", recBlockedAgain.Code, recBlockedAgain.Body.String())
+	}
+
+	// 7. Override de usuario (ImportZip v7.8.12) prevalece y Uninstall vuelve limpiamente al bundled de fábrica.
+	overrideZip, _, _ := buildSignedTestPackZip(t, priv, Manifest{
+		ID:          "audio-studio",
+		Version:     "7.8.12",
+		License:     "BSD-3-Clause",
+		Attribution: "wavesurfer.js 7.8.12",
+		Optional:    true,
+		EntryFile:   "wavesurfer.min.js",
+		MinEngine:   "1.0.0",
+	}, map[string][]byte{
+		"wavesurfer.min.js": []byte("window.WaveSurfer = { ver: 'user-override-7.8.12' };\n"),
+	}, nil)
+	if _, err := mgr2.ImportZip(overrideZip, nil); err != nil {
+		t.Fatalf("ImportZip override falló: %v", err)
+	}
+	if st, err := mgr2.SetEnabled("audio-studio", true); err != nil || st.Bundled || st.InstalledVersion != "7.8.12" {
+		t.Fatalf("override de usuario inesperado: err=%v st=%+v", err, st)
+	}
+	recOver := httptest.NewRecorder()
+	mgr2.ServePackFile(recOver, httptest.NewRequest(http.MethodGet, "http://127.0.0.1/packs/serve/audio-studio/wavesurfer.min.js", nil), "audio-studio", "wavesurfer.min.js")
+	if recOver.Code != http.StatusOK || !strings.Contains(recOver.Body.String(), "user-override-7.8.12") {
+		t.Fatalf("esperaba override 7.8.12, obtuve %d: %s", recOver.Code, recOver.Body.String())
+	}
+	if err := mgr2.Uninstall("audio-studio"); err != nil {
+		t.Fatalf("Uninstall override falló: %v", err)
+	}
+	var afterUn PackStatus
+	for _, st := range mgr2.List() {
+		if st.ID == "audio-studio" {
+			afterUn = st
+		}
+	}
+	if !afterUn.Bundled || !afterUn.Installed || !afterUn.Verified || afterUn.InstalledVersion != "7.8.11" || afterUn.Enabled {
+		t.Fatalf("tras Uninstall del override debía caer limpiamente al bundled de fábrica desactivado: %+v", afterUn)
+	}
+
+	// 8. Alteración de 1 byte en un paquete bundled falla cerrado en List(), SetEnabled() y ServePackFile().
+	if err := os.WriteFile(filepath.Join(audioDir, "wavesurfer.min.js"), []byte("window.WaveSurfer = 'TAMPERED';\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range mgr2.List() {
+		if st.ID == "audio-studio" && (st.Verified || st.VerifyError == "" || st.Enabled) {
+			t.Fatalf("paquete bundled alterado debía fallar verificación: %+v", st)
+		}
+	}
+	if _, err := mgr2.SetEnabled("audio-studio", true); !errors.Is(err, ErrTamperedFile) {
+		t.Fatalf("SetEnabled en bundled alterado debía fallar con ErrTamperedFile, obtuve %v", err)
 	}
 }

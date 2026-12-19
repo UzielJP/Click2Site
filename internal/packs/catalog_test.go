@@ -52,8 +52,8 @@ func TestOfficialHeavyPacksCatalogOrderBudgetsAndOfflineSmokeVerification(t *tes
 		t.Fatalf("media-studio debe requerir COOP/COEP y puente nativo ffmpeg: %+v", mediaSpec)
 	}
 	officeSpec, ok := FindOfficialPack("office-wasm")
-	if !ok || !officeSpec.NeedsCrossOriginIsolation || officeSpec.EstimatedSizeMB < 65 || len(officeSpec.Warnings) == 0 {
-		t.Fatalf("office-wasm debe advertir sobre ~70 MB / RAM alta y COOP/COEP: %+v", officeSpec)
+	if !ok || !officeSpec.NeedsCrossOriginIsolation || officeSpec.EstimatedSizeMB < 50 || len(officeSpec.Warnings) == 0 {
+		t.Fatalf("office-wasm debe advertir sobre ~51 MB / RAM alta y COOP/COEP: %+v", officeSpec)
 	}
 
 	stateDir := t.TempDir()

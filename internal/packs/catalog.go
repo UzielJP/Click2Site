@@ -34,11 +34,14 @@ type OfficialPackSpec struct {
 	Warnings                  []string `json:"warnings,omitempty"`
 }
 
-// PackStatus informa el estado verificado en disco de un paquete opcional en <stateDir>/packs/.
+// PackStatus informa el estado verificado en disco de un paquete opcional
+// (ya sea incluido de fábrica en <bundledDir>/ o instalado por el usuario en <stateDir>/packs/).
 type PackStatus struct {
 	OfficialPackSpec
 	PackDir          string `json:"packDir"`
 	Installed        bool   `json:"installed"`
+	Bundled          bool   `json:"bundled"`
+	Enabled          bool   `json:"enabled"`
 	Verified         bool   `json:"verified"`
 	InstalledVersion string `json:"installedVersion,omitempty"`
 	PreviousVersion  string `json:"previousVersion,omitempty"`
@@ -67,7 +70,7 @@ func OfficialOptionalPacks() []OfficialPackSpec {
 			Attribution:               "Tesseract.js 5.1.1 & Tesseract OCR (spa/eng) — Apache-2.0",
 			Optional:                  true,
 			EntryFile:                 "tesseract.min.js",
-			EstimatedSizeMB:           14,
+			EstimatedSizeMB:           13,
 			MaxInstallerBudgetMB:      20,
 			MaxAndroidRAMMB:           120,
 			Capabilities:              []string{"ocr-image", "ocr-pdf", "lang-spa", "lang-eng"},
@@ -108,7 +111,7 @@ func OfficialOptionalPacks() []OfficialPackSpec {
 			License:                   "BSD-3-Clause",
 			Attribution:               "wavesurfer.js 7.8.11 — katspaugh and contributors (BSD-3-Clause)",
 			Optional:                  true,
-			EntryFile:                 "wavesurfer.esm.min.js",
+			EntryFile:                 "wavesurfer.min.js",
 			EstimatedSizeMB:           1,
 			MaxInstallerBudgetMB:      4,
 			MaxAndroidRAMMB:           64,
@@ -127,7 +130,7 @@ func OfficialOptionalPacks() []OfficialPackSpec {
 			License:                   "MIT",
 			Attribution:               "CodeMirror 6 (6.0.1) — Marijn Haverbeke and contributors (MIT)",
 			Optional:                  true,
-			EntryFile:                 "codemirror.bundle.mjs",
+			EntryFile:                 "codemirror.bundle.js",
 			EstimatedSizeMB:           2,
 			MaxInstallerBudgetMB:      6,
 			MaxAndroidRAMMB:           55,
@@ -147,7 +150,7 @@ func OfficialOptionalPacks() []OfficialPackSpec {
 			Attribution:               "GrapesJS 0.22.5 — Artur Arseniev and contributors (BSD-3-Clause)",
 			Optional:                  true,
 			EntryFile:                 "grapes.min.js",
-			EstimatedSizeMB:           4,
+			EstimatedSizeMB:           2,
 			MaxInstallerBudgetMB:      10,
 			MaxAndroidRAMMB:           110,
 			Capabilities:              []string{"drag-drop-blocks", "custom-css-safe", "site-history-backup", "responsive-preview"},
@@ -161,12 +164,12 @@ func OfficialOptionalPacks() []OfficialPackSpec {
 			Purpose:                   "Diagramas técnicos con Mermaid, lienzo vectorial con Fabric.js y bocetos libres con Excalidraw 100% offline",
 			Category:                  "diagram",
 			PinnedVersion:             "11.4.1",
-			Packages:                  []string{"mermaid@11.4.1", "fabric@6.5.4", "@excalidraw/excalidraw@0.17.6"},
+			Packages:                  []string{"mermaid@11.4.1", "fabric@6.5.4", "roughjs@4.6.6"},
 			License:                   "MIT",
-			Attribution:               "Mermaid 11.4.1 (MIT) + Fabric.js 6.5.4 (MIT) + Excalidraw 0.17.6 (MIT)",
+			Attribution:               "Mermaid 11.4.1 (MIT) + Fabric.js 6.5.4 (MIT) + Rough.js 4.6.6 (MIT)",
 			Optional:                  true,
-			EntryFile:                 "diagram-studio.mjs",
-			EstimatedSizeMB:           12,
+			EntryFile:                 "mermaid.min.js",
+			EstimatedSizeMB:           3,
 			MaxInstallerBudgetMB:      18,
 			MaxAndroidRAMMB:           150,
 			Capabilities:              []string{"mermaid-diagrams", "fabric-canvas", "excalidraw-sketch", "svg-png-export"},
@@ -184,7 +187,7 @@ func OfficialOptionalPacks() []OfficialPackSpec {
 			License:                   "MIT",
 			Attribution:               "Yjs 13.6.20 — Kevin Jahns and contributors (MIT)",
 			Optional:                  true,
-			EntryFile:                 "yjs.bundle.mjs",
+			EntryFile:                 "yjs.bundle.js",
 			EstimatedSizeMB:           1,
 			MaxInstallerBudgetMB:      4,
 			MaxAndroidRAMMB:           48,
@@ -203,15 +206,15 @@ func OfficialOptionalPacks() []OfficialPackSpec {
 			License:                   "MPL-2.0",
 			Attribution:               "zetajs / LibreOffice WebAssembly (MPL-2.0, paquete externo opcional)",
 			Optional:                  true,
-			EntryFile:                 "zetajs.mjs",
-			EstimatedSizeMB:           70,
+			EntryFile:                 "host.html",
+			EstimatedSizeMB:           51,
 			MaxInstallerBudgetMB:      95,
 			MaxAndroidRAMMB:           384,
 			Capabilities:              []string{"office-pub", "office-doc", "office-ppt", "office-odp", "office-wasm"},
 			NeedsCrossOriginIsolation: true,
 			MinEngine:                 "1.0.0",
 			Warnings: []string{
-				"Paquete muy pesado (~70 MB de descarga) y alto uso de RAM (~384 MB en teléfonos). En PC preferí LibreOffice local si ya lo tenés instalado; requiere COOP/COEP.",
+				"Paquete pesado (~51 MB comprimido en Brotli) y alto uso de RAM (~384 MB en teléfonos). En PC preferí LibreOffice local si ya lo tenés instalado; requiere COOP/COEP.",
 			},
 		},
 	}

@@ -175,9 +175,32 @@ func (d *Daemon) auth(next http.Handler) http.Handler {
 				tok = strings.TrimPrefix(ah, "Bearer ")
 			}
 		}
+		setPackCookie := false
+		if tok == "" && strings.HasPrefix(r.URL.Path, "/packs/serve/") && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			if qTok := r.URL.Query().Get("t"); qTok != "" {
+				tok = qTok
+				setPackCookie = true
+			} else if c, err := r.Cookie("suiso_pack_tok"); err == nil && c.Value != "" {
+				sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))
+				if sfs != "" && sfs != "same-origin" && sfs != "none" {
+					writeJSON(w, http.StatusForbidden, map[string]any{"error": "origen no permitido"})
+					return
+				}
+				tok = c.Value
+			}
+		}
 		if subtle.ConstantTimeCompare([]byte(tok), []byte(d.token)) != 1 {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "no autorizado"})
 			return
+		}
+		if setPackCookie {
+			http.SetCookie(w, &http.Cookie{
+				Name:     "suiso_pack_tok",
+				Value:    d.token,
+				Path:     "/packs/serve/",
+				HttpOnly: true,
+				SameSite: http.SameSiteStrictMode,
+			})
 		}
 		next.ServeHTTP(w, r)
 	})

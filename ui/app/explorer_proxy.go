@@ -119,15 +119,36 @@ func (s *Server) registerExplorerAndShareProxy(mux, apiMux *http.ServeMux) {
 	})
 
 	// /packs-serve/<id>/<file> sirve archivos de packs opcionales verificados con token UI
-	// preservando CSP cero-CDN, nosniff y COOP/COEP para módulos cargados en <iframe>/<script>.
+	// (?t=, X-UI-Token o cookie HttpOnly SameSite=Strict emitida tras autenticar ?t=)
+	// preservando CSP cero-CDN, nosniff, Brotli y COOP/COEP para módulos en <iframe>/<script>/Worker.
 	mux.HandleFunc("/packs-serve/", func(w http.ResponseWriter, r *http.Request) {
 		tok := r.Header.Get("X-UI-Token")
+		fromExplicit := tok != ""
 		if tok == "" {
-			tok = r.URL.Query().Get("t")
+			if qTok := r.URL.Query().Get("t"); qTok != "" {
+				tok = qTok
+				fromExplicit = true
+			} else if c, err := r.Cookie("suiso_pack_tok"); err == nil && c.Value != "" {
+				sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))
+				if sfs != "" && sfs != "same-origin" && sfs != "none" {
+					http.Error(w, "origen no permitido", http.StatusForbidden)
+					return
+				}
+				tok = c.Value
+			}
 		}
 		if subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) != 1 {
 			http.Error(w, "token inválido", http.StatusUnauthorized)
 			return
+		}
+		if fromExplicit {
+			http.SetCookie(w, &http.Cookie{
+				Name:     "suiso_pack_tok",
+				Value:    s.token,
+				Path:     "/packs-serve/",
+				HttpOnly: true,
+				SameSite: http.SameSiteStrictMode,
+			})
 		}
 		q := r.URL.Query()
 		q.Del("t")
