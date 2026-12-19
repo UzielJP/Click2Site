@@ -377,6 +377,21 @@ test('YjsRelayClient sincroniza actualizaciones binarias vía /yjs/update y /yjs
   const poll2 = await clientB.pollOnce();
   assert.equal(poll2.updates.length, 0);
   assert.equal(clientB.since, 1);
+
+  // También acepta respuestas del relé Go con el campo `lastSeq` (incluso cuando updates=[]).
+  const clientC = new packsUI.YjsRelayClient({
+    docId: 'notas-equipo',
+    token: 'room-tok',
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ doc: 'notas-equipo', lastSeq: 7, updates: [] })
+    })
+  });
+  const pollLastSeq = await clientC.pollOnce();
+  assert.equal(clientC.since, 7);
+  assert.equal(pollLastSeq.lastSeq, 7);
+  assert.equal(pollLastSeq.seq, 7);
 });
 
 test('packs-ui.js no usa innerHTML ni URLs de CDN externas', () => {

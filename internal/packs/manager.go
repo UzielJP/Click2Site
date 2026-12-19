@@ -756,9 +756,18 @@ func (m *Manager) ServePackFile(w http.ResponseWriter, r *http.Request, id, relP
 		writePackJSON(w, http.StatusInternalServerError, map[string]any{"error": "error resolviendo paquete"})
 		return
 	}
+	evalDir, err := filepath.EvalSymlinks(absDir)
+	if err != nil {
+		writePackJSON(w, http.StatusForbidden, map[string]any{"error": ErrUnsafePath.Error(), "code": "unsafe_path"})
+		return
+	}
 	fullPath := filepath.Join(absDir, filepath.FromSlash(cleanRel))
 	if !isWithinRoot(absDir, fullPath) {
 		writePackJSON(w, http.StatusForbidden, map[string]any{"error": ErrUnsafePath.Error(), "code": "unsafe_path"})
+		return
+	}
+	if err := ensureNoSymlinkSegments(absDir, cleanRel); err != nil {
+		writePackJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "code": "unsafe_path"})
 		return
 	}
 	fi, err := os.Lstat(fullPath)
@@ -766,8 +775,13 @@ func (m *Manager) ServePackFile(w http.ResponseWriter, r *http.Request, id, relP
 		writePackJSON(w, http.StatusForbidden, map[string]any{"error": "archivo inválido o symlink prohibido", "code": "unsafe_path"})
 		return
 	}
+	evalFull, err := filepath.EvalSymlinks(fullPath)
+	if err != nil || !isWithinRoot(evalDir, evalFull) {
+		writePackJSON(w, http.StatusForbidden, map[string]any{"error": ErrUnsafePath.Error(), "code": "unsafe_path"})
+		return
+	}
 
-	f, err := os.Open(fullPath)
+	f, err := os.Open(evalFull)
 	if err != nil {
 		writePackJSON(w, http.StatusInternalServerError, map[string]any{"error": "error abriendo archivo"})
 		return

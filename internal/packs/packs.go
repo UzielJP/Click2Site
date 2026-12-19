@@ -242,6 +242,10 @@ func verifyPackFilesOnDisk(packDir string, m Manifest, maxBytes int64) error {
 	if err != nil {
 		return fmt.Errorf("packs: resolviendo directorio: %w", err)
 	}
+	evalRoot, err := filepath.EvalSymlinks(absRoot)
+	if err != nil {
+		return fmt.Errorf("packs: resolviendo directorio real: %w", err)
+	}
 	var totalBytes int64
 	for _, fd := range m.Files {
 		cleanRel, err := cleanPackRelPath(fd.Path)
@@ -252,12 +256,19 @@ func verifyPackFilesOnDisk(packDir string, m Manifest, maxBytes int64) error {
 		if !isWithinRoot(absRoot, full) {
 			return fmt.Errorf("%w: %q escapa del directorio del paquete", ErrUnsafePath, fd.Path)
 		}
+		if err := ensureNoSymlinkSegments(absRoot, cleanRel); err != nil {
+			return err
+		}
 		fi, err := os.Lstat(full)
 		if err != nil {
 			return fmt.Errorf("packs: archivo faltante %q: %w", fd.Path, err)
 		}
 		if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
 			return fmt.Errorf("packs: %q debe ser un archivo regular (sin symlinks)", fd.Path)
+		}
+		evalFull, err := filepath.EvalSymlinks(full)
+		if err != nil || !isWithinRoot(evalRoot, evalFull) {
+			return fmt.Errorf("%w: %q escapa del directorio del paquete vía symlink", ErrUnsafePath, fd.Path)
 		}
 		if fd.Size > 0 && fi.Size() != fd.Size {
 			return fmt.Errorf("%w: tamaño real (%d) distinto del declarado (%d) para %q", ErrTamperedFile, fi.Size(), fd.Size, fd.Path)
@@ -266,13 +277,30 @@ func verifyPackFilesOnDisk(packDir string, m Manifest, maxBytes int64) error {
 		if totalBytes > maxBytes {
 			return fmt.Errorf("packs: el paquete supera el tope real de %d bytes", maxBytes)
 		}
-		got, err := sha256File(full)
+		got, err := sha256File(evalFull)
 		if err != nil {
 			return err
 		}
 		want := strings.ToLower(strings.TrimSpace(fd.SHA256))
 		if got != want {
 			return fmt.Errorf("%w: checksum SHA-256 no coincide para %q (esperado %s, real %s)", ErrTamperedFile, fd.Path, want, got)
+		}
+	}
+	return nil
+}
+
+// ensureNoSymlinkSegments verifica que ningún directorio intermedio ni el archivo
+// final en absRoot/cleanRel sea un symlink.
+func ensureNoSymlinkSegments(absRoot, cleanRel string) error {
+	cur := absRoot
+	for _, seg := range strings.Split(cleanRel, "/") {
+		cur = filepath.Join(cur, seg)
+		fi, err := os.Lstat(cur)
+		if err != nil {
+			return fmt.Errorf("packs: archivo o directorio faltante %q: %w", cleanRel, err)
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%w: symlink prohibido en %q", ErrUnsafePath, cleanRel)
 		}
 	}
 	return nil

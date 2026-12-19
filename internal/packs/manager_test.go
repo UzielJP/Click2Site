@@ -12,7 +12,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -619,5 +621,63 @@ func TestVerifyRejectsDuplicateJSONKeysAndTamperedRollback(t *testing.T) {
 	}
 	if _, err := mgr.Rollback("collab-yjs"); !errors.Is(err, ErrTamperedFile) {
 		t.Fatalf("Rollback debió rechazar versión anterior alterada con ErrTamperedFile, obtuve %v", err)
+	}
+}
+
+func TestIntermediateDirectorySymlinkBlockedInVerifyAndServe(t *testing.T) {
+	pub, priv, err := GenerateSigningKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stateDir := t.TempDir()
+	mgr := NewManager(ManagerOptions{StateDir: stateDir, PublicKey: pub, EngineVersion: "1.0.0"})
+
+	payload := []byte("export const safe = 1;\n")
+	zipPath, _, _ := buildSignedTestPackZip(t, priv, Manifest{
+		ID:          "audio-studio",
+		Version:     "7.8.11",
+		License:     "BSD-3-Clause",
+		Attribution: "wavesurfer.js",
+		Optional:    true,
+		EntryFile:   "core/wavesurfer.esm.min.js",
+	}, map[string][]byte{
+		"core/wavesurfer.esm.min.js": payload,
+	}, nil)
+	if _, err := mgr.ImportZip(zipPath, pub); err != nil {
+		t.Fatalf("ImportZip: %v", err)
+	}
+
+	// Reemplazar directorio intermedio `core` con un symlink a un directorio externo
+	// conteniendo un archivo con exactamente el mismo contenido/hash.
+	outsideDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outsideDir, "wavesurfer.esm.min.js"), payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	packDir := PackVersionDir(stateDir, "audio-studio", "7.8.11")
+	coreDir := filepath.Join(packDir, "core")
+	if err := os.RemoveAll(coreDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsideDir, coreDir); err != nil {
+		// En Windows sin privilegios de symlink, probar con directory junction (`mklink /J`),
+		// que funciona sin elevación y es un reparse point que os.Lstat + EvalSymlinks deben bloquear.
+		if runtime.GOOS != "windows" {
+			t.Skipf("os.Symlink no disponible: %v", err)
+		}
+		mkCmd := exec.Command("cmd", "/c", "mklink", "/J", coreDir, outsideDir)
+		if out, jerr := mkCmd.CombinedOutput(); jerr != nil {
+			t.Skipf("ni os.Symlink ni mklink /J disponibles: %v (%s)", jerr, string(out))
+		}
+		t.Cleanup(func() { _ = os.Remove(coreDir) })
+	}
+
+	if _, err := VerifySignedPackDir(packDir, pub, "1.0.0", nil, 0); !errors.Is(err, ErrUnsafePath) {
+		t.Fatalf("VerifySignedPackDir debió rechazar symlink de directorio intermedio con ErrUnsafePath, obtuve %v", err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/packs/serve/audio-studio/core/wavesurfer.esm.min.js", nil)
+	mgr.ServePackFile(rec, req, "audio-studio", "core/wavesurfer.esm.min.js")
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("ServePackFile debió rechazar symlink de directorio intermedio con 403, obtuve %d: %s", rec.Code, rec.Body.String())
 	}
 }

@@ -572,11 +572,12 @@
         applied.push({ seq: seq, bytes: bytes });
         this.onUpdate(bytes, seq);
       }
-      if (typeof data.seq === 'number' && data.seq > this.since) {
-        this.since = data.seq;
+      const topSeq = typeof data.lastSeq === 'number' ? data.lastSeq : data.seq;
+      if (typeof topSeq === 'number' && topSeq > this.since) {
+        this.since = topSeq;
       }
       this.onStatus({ connected: true, seq: this.since });
-      return { seq: this.since, updates: applied };
+      return { seq: this.since, lastSeq: this.since, updates: applied };
     }
 
     start() {
