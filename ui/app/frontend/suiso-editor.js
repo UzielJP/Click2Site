@@ -662,6 +662,23 @@
       toast('Página descargada: ' + fileName);
     };
 
+    const sveBar = host.querySelector('.sve-toolbar');
+    if (sveBar && global.SuisoPacksUI && typeof global.SuisoPacksUI.openSuiteOverlay === 'function') {
+      const btnGjs = document.createElement('button');
+      btnGjs.type = 'button';
+      btnGjs.className = 'btn small';
+      btnGjs.setAttribute('data-pack-launch', 'web-studio');
+      btnGjs.textContent = 'Web Studio (GrapesJS)';
+      btnGjs.title = 'Abrir en el editor visual avanzado de bloques arrastrar y soltar (GrapesJS Nivel 2)';
+      btnGjs.onclick = () => global.SuisoPacksUI.openSuiteOverlay('web-studio', {
+        root: currentRoot,
+        initialHtml: buildStandaloneHTML(st.cfg),
+        siteName: st.cfg.texts.title || 'Mi página Suiso',
+        toast
+      });
+      sveBar.appendChild(btnGjs);
+    }
+
     updatePreviewOnly();
     renderControls();
     syncHistoryButtons();

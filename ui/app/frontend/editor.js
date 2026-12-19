@@ -1583,6 +1583,22 @@
 
     const saveBtn = document.getElementById('ed-btn-save');
     if (saveBtn) saveBtn.onclick = openSaveReviewModal;
+    if (saveBtn && saveBtn.parentNode && !document.getElementById('ed-btn-web-studio') && window.SuisoPacksUI && typeof window.SuisoPacksUI.openSuiteOverlay === 'function') {
+      const wsBtn = document.createElement('button');
+      wsBtn.id = 'ed-btn-web-studio';
+      wsBtn.type = 'button';
+      wsBtn.className = 'ed-pill-action silver';
+      wsBtn.setAttribute('data-pack-launch', 'web-studio');
+      wsBtn.textContent = 'Web Studio (GrapesJS)';
+      wsBtn.title = 'Abrir este sitio en Web Studio Nivel 2 (GrapesJS) respetando custom.css';
+      wsBtn.onclick = () => window.SuisoPacksUI.openSuiteOverlay('web-studio', {
+        root: state.folder || '',
+        relPath: 'site/index.html',
+        siteName: state.siteName || 'Mi sitio',
+        toast: host && host.showToast
+      });
+      saveBtn.parentNode.insertBefore(wsBtn, saveBtn);
+    }
 
     // Mensajes desde el iframe en vivo (?editor=1)
     window.addEventListener('message', (ev) => {

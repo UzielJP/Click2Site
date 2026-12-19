@@ -733,7 +733,7 @@
     const h1 = document.createElement('h1');
     h1.textContent = 'Centro de Packs';
     const p = document.createElement('p');
-    p.textContent = 'Suites pesadas 100 % opcionales, verificadas localmente con firma Ed25519 y SHA-256. Nunca descargan nada sin tu confirmación.';
+    p.textContent = 'Las 8 suites vienen incluidas de fábrica y verificadas con Ed25519 + SHA-256, pero desactivadas por defecto (0 MB RAM). Habilitá solo las que necesites.';
     introLeft.append(h1, p);
     intro.appendChild(introLeft);
     host.appendChild(intro);
@@ -760,6 +760,9 @@
   function onScreenChanged(name) {
     if (state.currentScreen === 'tools' && name !== 'tools') {
       cleanupToolsView();
+    }
+    if (state.currentScreen === 'packs' && name !== 'packs' && global.SuisoPacksUI && typeof global.SuisoPacksUI.destroyAllSuites === 'function') {
+      global.SuisoPacksUI.destroyAllSuites();
     }
     state.currentScreen = name;
     const explorerMode = name === 'explorer';

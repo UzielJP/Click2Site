@@ -818,3 +818,155 @@ button:disabled { opacity: 0.42; cursor: not-allowed; }
   font-weight: 600;
   text-align: center;
 }
+
+/* Centro de Packs y Suites Offline (móvil Frutiger Aero) */
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid #b5cfe2;
+  background: linear-gradient(180deg, #ffffff, #e8f3fb);
+  color: #315a7a;
+}
+.status-pill.ok {
+  border-color: #6bbf5a;
+  background: linear-gradient(180deg, #f3ffef, #d6f5cc);
+  color: #1f6b1b;
+}
+.status-pill.err {
+  border-color: #e09994;
+  background: linear-gradient(180deg, #fff5f5, #fddad7);
+  color: #8f221b;
+}
+.ex-mode-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ex-mode-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.info-note {
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid #9ecae9;
+  background: #eaf6ff;
+  color: #144d79;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.suiso-packs-center { display: flex; flex-direction: column; gap: 10px; }
+.suiso-packs-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid #b5d5ec;
+  background: linear-gradient(180deg, #ffffff, #eaf6ff);
+  color: #16446b;
+  font-size: 12px;
+}
+.suiso-packs-list { display: flex; flex-direction: column; gap: 10px; }
+.suiso-pack-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid #c3dbee;
+  background: linear-gradient(180deg, #ffffff, #f5faff);
+}
+.suiso-pack-card.is-enabled {
+  border-color: #6bc459;
+  background: linear-gradient(180deg, #ffffff, #f3fcf0);
+}
+.suiso-pack-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.suiso-pack-title { font-size: 13.5px; font-weight: 700; color: #103c64; display: block; }
+.suiso-pack-meta { font-size: 11px; color: #54728b; display: block; margin-top: 2px; }
+.suiso-pack-when { font-size: 11.5px; line-height: 1.38; color: #214e75; background: #edf6ff; border-left: 3px solid #2b88df; border-radius: 6px; padding: 5px 8px; }
+.suiso-suite-howto { font-size: 12px; }
+.suiso-pack-caps { display: flex; flex-wrap: wrap; gap: 4px; }
+.suiso-pack-cap-chip {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #26547c;
+  background: #edf6ff;
+  border: 1px solid #cbe0f3;
+}
+.suiso-pack-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 4px; }
+.suiso-pack-disable-btn {
+  border-color: #d8a9a6 !important;
+  color: #8b2b25 !important;
+  background: linear-gradient(180deg, #fffafa, #fbe9e8) !important;
+}
+.suiso-packs-advanced {
+  border: 1px solid #c3d8ea;
+  border-radius: 10px;
+  background: #ffffff;
+  padding: 9px 11px;
+}
+.suiso-packs-advanced > summary { font-weight: 700; color: #1a4d7a; font-size: 12.5px; }
+.suiso-packs-adv-body { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.suiso-packs-adv-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid #d5e5f3;
+  background: #f8fcff;
+  font-size: 12px;
+}
+.suiso-suite-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, #f6fbff 0%, #eaf4fc 100%);
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.suiso-suite-modal { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.suiso-suite-topbar {
+  flex: 0 0 auto;
+  min-height: 50px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px;
+  background: linear-gradient(180deg, #ffffff 0%, #e6f5ff 48%, #cae6f8 100%);
+  border-bottom: 1px solid #96c2e2;
+}
+.suiso-suite-body { flex: 1; min-height: 0; padding: 10px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.suiso-suite-host { display: flex; flex-direction: column; gap: 8px; }
+.suiso-progress-wrap { width: 100%; height: 16px; border-radius: 999px; background: #dce6f0; border: 1px solid #9eb8cf; padding: 2px; overflow: hidden; }
+.suiso-progress-bar { height: 100%; width: 0%; border-radius: 999px; transition: width 0.18s ease; background: linear-gradient(180deg, #8ae468, #38ad1b); }
+.suiso-cm-host { min-height: 280px; border: 1px solid #9bc0dc; border-radius: 10px; background: #fff; overflow: hidden; }
+.suiso-gjs-host { min-height: 440px; border: 1px solid #9bc0dc; border-radius: 10px; background: #fff; overflow: hidden; }
+.suiso-wave-host { min-height: 112px; padding: 6px; border: 1px solid #b5d5ec; border-radius: 10px; background: #fff; }
+.suiso-diagram-svg-stage { min-height: 200px; padding: 10px; border: 1px solid #b5d5ec; border-radius: 10px; background: #fff; overflow: auto; }
+.suiso-diagram-canvas-wrap { border: 1px solid #b5d5ec; border-radius: 10px; background: #fff; overflow: auto; padding: 6px; }
+.suiso-sketch-canvas { display: block; background: #fff; border: 1px solid #d2e4f3; border-radius: 8px; touch-action: none; max-width: 100%; }
+.suiso-kanban-grid { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.suiso-kanban-col { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; border: 1px solid #c3dbee; background: #f8fcff; }
+.suiso-kanban-card { display: flex; flex-direction: column; gap: 5px; padding: 8px; border-radius: 8px; border: 1px solid #cbe0f2; background: #fff; font-size: 12.5px; }
+.suiso-office-frame { width: 100%; min-height: 420px; height: 60dvh; border: 1px solid #9bc0dc; border-radius: 10px; background: #fff; }
+.suiso-ocr-preview { max-width: 100%; max-height: 180px; object-fit: contain; border: 1px solid #c3dbee; border-radius: 8px; background: #f8fcff; }
+.suiso-media-preview { max-width: 100%; max-height: 240px; border-radius: 8px; border: 1px solid #b5d5ec; background: #0d1a26; }
