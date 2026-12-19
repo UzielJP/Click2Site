@@ -617,7 +617,7 @@ button:disabled { opacity: 0.42; cursor: not-allowed; }
   border: 1px solid #b5d2e8;
   border-radius: 10px;
 }
-.v-pdf-page-card { background: #fff; box-shadow: 0 4px 14px rgba(14, 52, 84, 0.2); border-radius: 4px; overflow: hidden; max-width: 100%; }
+.v-pdf-page-card { flex: none; background: #fff; box-shadow: 0 4px 14px rgba(14, 52, 84, 0.2); border-radius: 4px; overflow: hidden; max-width: 100%; }
 .v-pdf-page-card canvas { display: block; max-width: 100%; height: auto; }
 .v-video-player { width: 100%; flex: 1; max-height: calc(100dvh - 150px); border-radius: 10px; background: #000; }
 .v-table-wrap { overflow: auto; flex: 1; min-height: 220px; background: #fff; border: 1px solid #cde2f3; border-radius: 10px; }
@@ -628,7 +628,9 @@ button:disabled { opacity: 0.42; cursor: not-allowed; }
 .v-cell-formula { background: #eef6ff; color: #164e63; font-style: italic; }
 .v-docx-render { flex: 1; min-height: 0; overflow: auto; background: #dceaf5; border: 1px solid #b5d2e8; border-radius: 10px; padding: 8px; }
 .v-docx-render .docx-wrapper { background: transparent !important; padding: 0 !important; }
-.v-docx-render .docx-wrapper > section.docx { box-shadow: 0 3px 14px rgba(14, 52, 84, 0.18) !important; margin: 0 auto 10px !important; max-width: 100% !important; width: auto !important; padding: 18px !important; }
+.v-docx-render .docx-wrapper > section.docx { box-shadow: 0 3px 14px rgba(14, 52, 84, 0.18) !important; margin: 0 auto 10px !important; max-width: 100% !important; width: auto !important; min-height: auto !important; padding: 18px 20px !important; box-sizing: border-box !important; }
+.v-docx-render table { border-collapse: collapse; margin: 8px 0; }
+.v-docx-render td, .v-docx-render th { padding: 5px 8px; border: 1px solid #d4e3ef; }
 .v-docx-para { width: 100%; margin: 6px 0; padding: 8px; border: 1px solid #c6e0f5; border-radius: 8px; font: inherit; }
 .v-pptx-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #1d2f42; border-radius: 10px; padding: 8px; overflow: auto; }
 .v-pptx-stage { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #fff; border: 1px solid #9dc3e2; border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); overflow: hidden; }
@@ -643,7 +645,7 @@ button:disabled { opacity: 0.42; cursor: not-allowed; }
 .v-epub-reader.theme-sepia { background: #fbf4e4; color: #3b2d1f; border-color: #dfc9a2; }
 .v-epub-reader.theme-dark { background: #161d26; color: #e2ecf5; border-color: #2f435a; }
 .v-epub-reader img { max-width: 100%; height: auto; display: block; margin: 10px auto; border-radius: 6px; }
-.v-3d-canvas { width: 100%; flex: 1; min-height: 55dvh; background: radial-gradient(circle at 50% 35%, #eef7ff, #bfdcf0); border: 1px solid #9fc4df; border-radius: 10px; touch-action: none; display: block; }
+.v-3d-canvas { width: 100%; flex: 1; min-height: 0; max-height: 100%; background: radial-gradient(circle at 50% 35%, #eef7ff, #bfdcf0); border: 1px solid #9fc4df; border-radius: 10px; touch-action: none; display: block; }
 .v-code-hl .tok-kw { color: #0a58ca; font-weight: 700; }
 .v-code-hl .tok-str { color: #197a3e; }
 .v-code-hl .tok-com { color: #6c8294; font-style: italic; }

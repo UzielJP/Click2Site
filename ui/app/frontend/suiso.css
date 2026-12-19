@@ -1443,17 +1443,16 @@ body.editor-open .mobile-nav {
 .suggestion b { display: block; color: #23658f; margin-bottom: 3px; }
 .mobile-space-info { display: none; }
 
-/* Visor integrado de 21 formatos dentro del Explorador Suisō */
-.ex-viewer-drawer {
-  margin-top: 14px;
-}
+/* Visor universal en pop-up pantalla completa dentro de Suisō */
 .ex-viewer-drawer .pane-head {
   padding: 8px 13px;
   flex-wrap: wrap;
 }
 .ex-viewer-body {
-  padding: 14px;
-  max-height: 66vh;
+  padding: 12px 16px;
+  flex: 1;
+  min-height: 0;
+  max-height: none;
   overflow: auto;
 }
 

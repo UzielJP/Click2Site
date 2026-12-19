@@ -662,6 +662,7 @@
         box.appendChild(btn);
       }
     });
+    box.scrollLeft = box.scrollWidth;
   }
 
   function renderEntries(customHeader) {
@@ -1272,10 +1273,13 @@
     renderEntries();
   }
 
+  let _inited = false;
   function init() {
+    if (_inited) return;
     applyAppearance();
     const view = $('view-explorer');
     if (!view) return;
+    _inited = true;
 
     if ($('ex-btn-pick')) {
       $('ex-btn-pick').onclick = async () => {
@@ -1293,8 +1297,9 @@
     if ($('suiso-up-btn')) $('suiso-up-btn').onclick = () => goUp();
     if ($('ex-viewer-close')) $('ex-viewer-close').onclick = hideViewerDrawer;
     if ($('ex-viewer-go-explorer')) $('ex-viewer-go-explorer').onclick = () => {
+      const targetDir = st.standaloneDir || currentFolderPath();
       hideViewerDrawer();
-      if (st.root) loadCurrentDir(false);
+      if (targetDir) openFolder(targetDir, true);
     };
     if ($('ex-viewer-fullscreen')) $('ex-viewer-fullscreen').onclick = () => {
       const overlay = $('ex-viewer-drawer');
@@ -1405,6 +1410,7 @@
   }
 
   async function openStandaloneSession(sessionId) {
+    init();
     const token = global.__P2S_UI_TOKEN__ || '';
     try {
       const res = await fetch('/api/standalone/list', {
@@ -1415,13 +1421,15 @@
       const data = await res.json();
       const sessions = data.sessions || [];
       if (!sessions.length) return;
-      const sess = (sessionId && sessions.find((x) => x.id === sessionId)) || sessions[sessions.length - 1];
+      const sess = (sessionId && sessionId !== 'latest' && sessions.find((x) => x.id === sessionId)) || sessions[sessions.length - 1];
       if (!sess) return;
 
+      st.standaloneDir = sess.containingDir || '';
+      const decomp = decomposeDiskPath(st.standaloneDir);
       st.virtualMode = 'folder';
-      st.root = sess.containingDir || '';
-      st.dir = '';
-      if ($('ex-root-input') && st.root) $('ex-root-input').value = st.root;
+      st.root = decomp.root || st.standaloneDir;
+      st.dir = decomp.dir || '';
+      if ($('ex-root-input') && st.standaloneDir) $('ex-root-input').value = st.standaloneDir;
 
       const entry = {
         name: sess.fileName,
@@ -1481,16 +1489,16 @@
       const fileURL = '/standalone-file?id=' + encodeURIComponent(sess.id) + '&path=' + encodeURIComponent(sess.relPath) + '&t=' + encodeURIComponent(token);
       const archivo = Object.assign({}, entry, { url: fileURL });
       const contexto = {
-        root: st.root,
+        root: sess.containingDir,
         adapter: adapter(),
         puedeGuardar: !sess.readOnly && !sess.executable,
+        standalone: true,
         notificar: toast,
         onRefresh: () => loadCurrentDir(false),
         onPlayAudio: (a) => startMusicFromEntry(a),
         informarPosicion: () => {}
       };
       st.activeViewerHandle = await mod.abrir(host, archivo, contexto);
-      if (st.root) loadCurrentDir(false, true);
     } catch (err) {
       toast('Error abriendo archivo suelto: ' + err.message);
     }
@@ -1521,6 +1529,7 @@
     },
     _ctx: { st, $, adapter, toast, fmtSize, iconFor, openFile, loadCurrentDir, currentFolderPath }
   };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  if ($('view-explorer')) init();
+  else if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 })(window);

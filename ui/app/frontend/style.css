@@ -2207,6 +2207,7 @@ body.editor-open .aero-body {
   border-radius: 10px;
 }
 .v-pdf-page-card {
+  flex: none;
   background: #fff;
   box-shadow: 0 4px 18px rgba(14, 52, 84, 0.2);
   border-radius: 4px;
@@ -2230,7 +2231,9 @@ body.editor-open .aero-body {
   padding: 14px;
 }
 .v-docx-render .docx-wrapper { background: transparent !important; padding: 0 !important; }
-.v-docx-render .docx-wrapper > section.docx { box-shadow: 0 4px 18px rgba(14, 52, 84, 0.18) !important; margin: 0 auto 14px !important; max-width: 100% !important; }
+.v-docx-render .docx-wrapper > section.docx { box-shadow: 0 4px 18px rgba(14, 52, 84, 0.18) !important; margin: 0 auto 14px !important; max-width: 100% !important; min-height: auto !important; padding: 28px 34px !important; box-sizing: border-box !important; }
+.v-docx-render table { border-collapse: collapse; margin: 10px 0; }
+.v-docx-render td, .v-docx-render th { padding: 6px 10px; border: 1px solid #d4e3ef; }
 .v-docx-para { width: 100%; margin: 6px 0; padding: 8px; border: 1px solid #c6e0f5; border-radius: 8px; font: inherit; }
 .v-pptx-wrap {
   flex: 1;
@@ -2287,7 +2290,7 @@ body.editor-open .aero-body {
 .v-epub-reader.theme-sepia { background: #fbf4e4; color: #3b2d1f; border-color: #dfc9a2; }
 .v-epub-reader.theme-dark { background: #161d26; color: #e2ecf5; border-color: #2f435a; }
 .v-epub-reader img { max-width: 100%; height: auto; display: block; margin: 12px auto; border-radius: 6px; }
-.v-3d-canvas { width: 100%; flex: 1; min-height: 60vh; background: radial-gradient(circle at 50% 35%, #eef7ff, #bfdcf0); border: 1px solid #9fc4df; border-radius: 10px; touch-action: none; display: block; }
+.v-3d-canvas { width: 100%; flex: 1; min-height: 0; max-height: 100%; background: radial-gradient(circle at 50% 35%, #eef7ff, #bfdcf0); border: 1px solid #9fc4df; border-radius: 10px; touch-action: none; display: block; }
 .v-code-hl .tok-kw { color: #0a58ca; font-weight: 700; }
 .v-code-hl .tok-str { color: #197a3e; }
 .v-code-hl .tok-com { color: #6c8294; font-style: italic; }

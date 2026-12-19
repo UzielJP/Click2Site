@@ -70,7 +70,7 @@
       const connectStream = () => {
         try {
           es = new EventSource('/window-stream?t=' + encodeURIComponent(token));
-          es.addEventListener('open', (ev) => {
+          es.addEventListener('standalone-open', (ev) => {
             const sid = (ev && ev.data || '').trim();
             if (sid && window.FischglasExplorer && typeof window.FischglasExplorer.openStandaloneSession === 'function') {
               showScreen('explorer');

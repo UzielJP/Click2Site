@@ -237,7 +237,7 @@ func (s *Server) Handler() http.Handler {
 				return
 			case sessID := <-openCh:
 				s.TouchActivity()
-				if _, err := fmt.Fprintf(w, "event: open\ndata: %s\n\n", sessID); err != nil {
+				if _, err := fmt.Fprintf(w, "event: standalone-open\ndata: %s\n\n", sessID); err != nil {
 					return
 				}
 				flusher.Flush()

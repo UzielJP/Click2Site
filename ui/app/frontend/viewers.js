@@ -655,11 +655,6 @@
               if (en.isIntersecting) {
                 const p = Number(en.target.getAttribute('data-page') || '1');
                 renderPageToCard(p, en.target);
-                currentPage = p;
-                pageInput.value = String(p);
-                bPrev.disabled = p <= 1;
-                bNext.disabled = p >= total;
-                try { localStorage.setItem(memKey, String(p)); } catch {}
               }
             });
           }, { root: stage, rootMargin: '420px 0px' });
@@ -669,6 +664,22 @@
             await renderPageToCard(i + 1, cards[i]);
           }
         }
+        stage.onscroll = () => {
+          if (singlePage || !cards.length) return;
+          const refY = stage.scrollTop + 48;
+          let bestPage = 1;
+          for (let i = 0; i < cards.length; i++) {
+            if (cards[i].offsetTop <= refY) bestPage = i + 1;
+            else break;
+          }
+          if (bestPage !== currentPage) {
+            currentPage = bestPage;
+            pageInput.value = String(bestPage);
+            bPrev.disabled = bestPage <= 1;
+            bNext.disabled = bestPage >= total;
+            try { localStorage.setItem(memKey, String(bestPage)); } catch {}
+          }
+        };
         // Asegurar render inmediato de la página actual (y la siguiente)
         if (cards[currentPage - 1]) {
           renderPageToCard(currentPage, cards[currentPage - 1]);

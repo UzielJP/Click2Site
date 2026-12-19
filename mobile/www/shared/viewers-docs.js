@@ -82,7 +82,8 @@
       const memKey = 'fg_epub_' + archivo.relPath;
       let chIdx = Math.max(0, Math.min((book.chapters || []).length - 1, Number(localStorage.getItem(memKey) || '0')));
       let fontPx = 16;
-      let theme = 'light'; // 'light' | 'sepia' | 'dark'
+      let theme = 'light';
+      try { theme = localStorage.getItem('fg_epub_theme') || 'light'; } catch {}
 
       const bar = el('div', { className: 'v-toolbar' });
       const bPrev = el('button', { className: 'pill-btn silver sm', type: 'button' }, '‹ Anterior');
@@ -91,14 +92,22 @@
       const bNext = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Siguiente ›');
       const bDec = el('button', { className: 'pill-btn silver sm', type: 'button', title: 'Reducir letra' }, 'A−');
       const bInc = el('button', { className: 'pill-btn silver sm', type: 'button', title: 'Agrandar letra' }, 'A+');
-      const bTheme = el('button', { className: 'pill-btn silver sm', type: 'button', title: 'Cambiar fondo de lectura' }, '☀ Claro');
-      bar.append(el('strong', {}, book.title + (book.author ? ' — ' + book.author : '')), bPrev, sel, bNext, bDec, bInc, bTheme);
+      const bLight = el('button', { className: 'pill-btn silver sm', type: 'button', 'data-epub-theme': 'light' }, '☀ Claro');
+      const bSepia = el('button', { className: 'pill-btn silver sm', type: 'button', 'data-epub-theme': 'sepia' }, '📜 Sepia');
+      const bDark = el('button', { className: 'pill-btn silver sm', type: 'button', 'data-epub-theme': 'dark' }, '🌙 Oscuro');
+      bar.append(el('strong', {}, book.title + (book.author ? ' — ' + book.author : '')), bPrev, sel, bNext, bDec, bInc, bLight, bSepia, bDark);
 
       const reader = el('div', { className: 'v-epub-reader', style: { fontSize: fontPx + 'px' } });
       function applyTheme() {
         reader.className = 'v-epub-reader' + (theme === 'sepia' ? ' theme-sepia' : (theme === 'dark' ? ' theme-dark' : ''));
-        bTheme.textContent = theme === 'light' ? '☀ Claro' : (theme === 'sepia' ? '📜 Sepia' : '🌙 Oscuro');
+        bLight.className = 'pill-btn ' + (theme === 'light' ? 'blue' : 'silver') + ' sm';
+        bSepia.className = 'pill-btn ' + (theme === 'sepia' ? 'blue' : 'silver') + ' sm';
+        bDark.className = 'pill-btn ' + (theme === 'dark' ? 'blue' : 'silver') + ' sm';
+        try { localStorage.setItem('fg_epub_theme', theme); } catch {}
       }
+      bLight.onclick = () => { theme = 'light'; applyTheme(); };
+      bSepia.onclick = () => { theme = 'sepia'; applyTheme(); };
+      bDark.onclick = () => { theme = 'dark'; applyTheme(); };
       function showChapter(i) {
         if (!book.chapters || !book.chapters.length) { reader.textContent = 'Libro sin capítulos legibles.'; return; }
         chIdx = Math.max(0, Math.min(book.chapters.length - 1, i));
@@ -112,7 +121,12 @@
           reader.appendChild(el('img', { src: book.coverDataUri, alt: 'Portada de ' + book.title, style: { maxHeight: '340px', marginBottom: '18px' } }));
         }
         const ch = book.chapters[chIdx];
-        reader.appendChild(el('h2', { style: { marginTop: '0' } }, ch.title));
+        const firstHeading = Array.isArray(ch.blocks) && ch.blocks.length && (ch.blocks[0].kind === 'h1' || ch.blocks[0].kind === 'h2' || ch.blocks[0].kind === 'h3')
+          ? String(ch.blocks[0].text || '').trim().toLowerCase()
+          : '';
+        if (ch.title && firstHeading !== String(ch.title).trim().toLowerCase()) {
+          reader.appendChild(el('h2', { style: { marginTop: '0' } }, ch.title));
+        }
         if (Array.isArray(ch.blocks) && ch.blocks.length) {
           ch.blocks.forEach((b) => {
             if (b.kind === 'img' && b.dataUri) {
@@ -138,10 +152,6 @@
       sel.onchange = () => showChapter(Number(sel.value));
       bDec.onclick = () => { fontPx = Math.max(12, fontPx - 2); reader.style.fontSize = fontPx + 'px'; };
       bInc.onclick = () => { fontPx = Math.min(28, fontPx + 2); reader.style.fontSize = fontPx + 'px'; };
-      bTheme.onclick = () => {
-        theme = theme === 'light' ? 'sepia' : (theme === 'sepia' ? 'dark' : 'light');
-        applyTheme();
-      };
 
       const unbindSwipe = V.attachSwipe ? V.attachSwipe(reader, () => showChapter(chIdx + 1), () => showChapter(chIdx - 1)) : null;
       const keyHandler = (ev) => {
