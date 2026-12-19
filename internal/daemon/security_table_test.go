@@ -232,7 +232,7 @@ func TestDaemonOptionalPacksEndpointsRequireTokenAndServeVerifiedOnly(t *testing
 	h := d.api()
 
 	// 1. Sin token ambos endpoints rechazan con 401.
-	for _, p := range []string{"/explorer/packs", "/explorer/packs/file?id=pdfjs&path=pdf.min.mjs"} {
+	for _, p := range []string{"/explorer/packs", "/explorer/packs/file?id=ocr-studio&path=tesseract.min.js"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:43210"+p, nil))
 		if rec.Code != http.StatusUnauthorized {
@@ -240,7 +240,7 @@ func TestDaemonOptionalPacksEndpointsRequireTokenAndServeVerifiedOnly(t *testing
 		}
 	}
 
-	// 2. Con X-Fischglas-Token devuelve los 4 paquetes en orden (pdfjs -> sheetjs -> tesseractjs -> ffmpegwasm).
+	// 2. Con X-Fischglas-Token devuelve los 8 paquetes pesados oficiales en orden.
 	reqList := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:43210/explorer/packs", nil)
 	reqList.Header.Set("X-Fischglas-Token", d.token)
 	recList := httptest.NewRecorder()
@@ -251,17 +251,17 @@ func TestDaemonOptionalPacksEndpointsRequireTokenAndServeVerifiedOnly(t *testing
 	var listed struct {
 		Packs []packs.PackStatus `json:"packs"`
 	}
-	if err := json.Unmarshal(recList.Body.Bytes(), &listed); err != nil || len(listed.Packs) != 4 {
+	if err := json.Unmarshal(recList.Body.Bytes(), &listed); err != nil || len(listed.Packs) != 8 {
 		t.Fatalf("respuesta /explorer/packs inesperada: err=%v len=%d", err, len(listed.Packs))
 	}
 
-	// 3. Instalar un paquete pdfjs verificado localmente con SHA-256 y comprobar que se sirve con nosniff.
+	// 3. Instalar un paquete ocr-studio verificado localmente con SHA-256 y comprobar que se sirve con nosniff.
 	spec := listed.Packs[0].OfficialPackSpec
 	packDir := packs.PackDirPath(stateDir, spec)
 	if err := os.MkdirAll(packDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	jsBody := []byte("export const pdfjsSmoke = '4.8.69';\n")
+	jsBody := []byte("export const ocrSmoke = '5.1.1';\n")
 	if err := os.WriteFile(filepath.Join(packDir, spec.EntryFile), jsBody, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -274,13 +274,13 @@ func TestDaemonOptionalPacksEndpointsRequireTokenAndServeVerifiedOnly(t *testing
 		Optional:    true,
 		Files:       []packs.FileDigest{{Path: spec.EntryFile, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(jsBody))}},
 	})
-	_ = os.WriteFile(filepath.Join(packDir, "pack.json"), manifestRaw, 0o644)
+	_ = os.WriteFile(filepath.Join(packDir, "manifest.json"), manifestRaw, 0o644)
 
-	reqFile := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:43210/explorer/packs/file?id=pdfjs&path=pdf.min.mjs", nil)
+	reqFile := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:43210/explorer/packs/file?id=ocr-studio&path=tesseract.min.js", nil)
 	reqFile.Header.Set("X-Fischglas-Token", d.token)
 	recFile := httptest.NewRecorder()
 	h.ServeHTTP(recFile, reqFile)
-	if recFile.Code != http.StatusOK || recFile.Header().Get("X-Content-Type-Options") != "nosniff" || !strings.Contains(recFile.Body.String(), "pdfjsSmoke") {
+	if recFile.Code != http.StatusOK || recFile.Header().Get("X-Content-Type-Options") != "nosniff" || !strings.Contains(recFile.Body.String(), "ocrSmoke") {
 		t.Fatalf("GET /explorer/packs/file verificado falló: code=%d hdr=%q body=%q", recFile.Code, recFile.Header().Get("X-Content-Type-Options"), recFile.Body.String())
 	}
 

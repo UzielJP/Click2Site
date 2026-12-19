@@ -30,9 +30,19 @@ Esta política regula la inclusión de librerías JavaScript o módulos WebAssem
 
 ---
 
-## 3. Paquetes Opcionales Pesados (PL-13, bajo demanda en `<stateDir>/packs/`)
+## 3. Paquetes Opcionales Pesados (PL-13 / Etapa 3, firmados Ed25519 bajo demanda en `<stateDir>/packs/`)
 
-| ID (`internal/packs`) | Librería | Versión fija | Licencia | Función | Presupuesto instalador | Presupuesto RAM Android | Estado |
+Todos los paquetes pesados viven **fuera del binario principal**, se instalan únicamente con confirmación explícita del usuario (`confirm: true`) o mediante importación offline de un `.zip` firmado, verifican firma **Ed25519** (`packs-index.json` + `manifest.json`), compatibilidad `minEngine`, lista de revocación `revokedVersions` y checksum **SHA-256** de cada archivo antes de activar la versión side-by-side (`<stateDir>/packs/<id>@<version>/`) con rollback instantáneo y aislamiento HTTP (`X-Content-Type-Options: nosniff`, `Content-Security-Policy` sin orígenes externos y `COOP`/`COEP` cuando `needsCrossOriginIsolation: true`).
+
+| ID (`internal/packs`) | Librería(s) | Versión fija | Licencia | Función | Tamaño est. | RAM Android est. | COOP/COEP |
 |---|---|---:|---|---|---:|---:|---|
-| `tesseractjs` | **Tesseract.js** | `5.1.1` | `Apache-2.0` | OCR local sin nube ni IA | ≤ 14 MiB *(con `spa`/`eng`)* | ≤ 95 MiB | Framework + verificador SHA-256 listo; descarga externa bajo demanda |
-| `ffmpegwasm` | **ffmpeg.wasm** | `0.12.10` | `LGPL-2.1` *(externo)* | Conversión local de video/audio en WebAssembly | ≤ 15 MiB | ≤ 140 MiB | Framework + verificador SHA-256 listo; descarga externa bajo demanda |
+| `ocr-studio` | **Tesseract.js** (`spa` + `eng`) | `5.1.1` | `Apache-2.0` | OCR local sobre imágenes y PDFs sin IA ni nube | `~14 MB` | `~120 MB` | No |
+| `media-studio` | **@ffmpeg/ffmpeg** + **@ffmpeg/core** + puente PC `ffmpeg` | `0.12.10` | `MIT AND LGPL-2.1` *(externo)* | Recorte, audio, GIF, compresión y conversión local (híbrido WASM/nativo PC) | `~31 MB` | `~256 MB` | Sí |
+| `audio-studio` | **wavesurfer.js** | `7.8.11` | `BSD-3-Clause` | Forma de onda y recorte de regiones de audio | `~1 MB` | `~64 MB` | No |
+| `code-studio` | **CodeMirror 6** | `6.0.1` | `MIT` | Resaltado de sintaxis, búsqueda y vista previa aislada | `~2 MB` | `~55 MB` | No |
+| `web-studio` | **GrapesJS** | `0.22.5` | `BSD-3-Clause` | Editor visual drag & drop sobre sitios Suiso respetando `custom.css` e historial | `~4 MB` | `~110 MB` | No |
+| `diagram-studio` | **Mermaid** + **Fabric.js** + **Excalidraw** | `11.4.1` / `6.5.4` / `0.17.6` | `MIT` | Diagramas técnicos, lienzo vectorial y bocetos offline | `~12 MB` | `~150 MB` | No |
+| `collab-yjs` | **Yjs** | `13.6.20` | `MIT` | Markdown, Kanban y Pizarra simultáneos vía relé Yjs en Go stdlib | `~1 MB` | `~48 MB` | No |
+| `office-wasm` | **zetajs** (LibreOffice WASM) | `1.1.0` | `MPL-2.0` *(externo)* | Apertura completa de `.pub`/`.doc`/`.ppt`/`.odp` sin LibreOffice local *(advierte ~70 MB y alta RAM en teléfonos)* | `~70 MB` | `~384 MB` | Sí |
+
+Herramienta offline de empaquetado y firma Ed25519: `scripts/build-pack.go` (`go run scripts/build-pack.go -mode keygen|build|verify`).

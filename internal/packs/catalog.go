@@ -8,90 +8,211 @@ import (
 	"strings"
 )
 
-// OfficialPackSpec define un módulo opcional oficial del Paso 9 en orden de prioridad,
-// con versión fija pineada, licencia PL-13, atribución para NOTICE y presupuestos de
-// tamaño en instalador y memoria RSS en Android. Jamás carga código desde un CDN.
+// OfficialPackSpec define un módulo pesado opcional oficial en orden de catálogo,
+// con versión fija pineada, licencia verificada PL-13, atribución para NOTICE,
+// capacidades, aislamiento COOP/COEP y presupuestos honestos de tamaño y RAM Android.
+// Jamás carga código desde un CDN.
 type OfficialPackSpec struct {
-	Order                int    `json:"order"`
-	ID                   string `json:"id"`
-	DisplayName          string `json:"displayName"`
-	Purpose              string `json:"purpose"`
-	PinnedVersion        string `json:"pinnedVersion"`
-	License              string `json:"license"`
-	Attribution          string `json:"attribution"`
-	Optional             bool   `json:"optional"`
-	EntryFile            string `json:"entryFile"`
-	MaxInstallerBudgetMB int    `json:"maxInstallerBudgetMb"`
-	MaxAndroidRAMMB      int    `json:"maxAndroidRamMb"`
+	Order                     int      `json:"order"`
+	ID                        string   `json:"id"`
+	DisplayName               string   `json:"displayName"`
+	Purpose                   string   `json:"purpose"`
+	Category                  string   `json:"category"`
+	PinnedVersion             string   `json:"pinnedVersion"`
+	Packages                  []string `json:"packages,omitempty"`
+	License                   string   `json:"license"`
+	Attribution               string   `json:"attribution"`
+	Optional                  bool     `json:"optional"`
+	EntryFile                 string   `json:"entryFile"`
+	EstimatedSizeMB           int      `json:"estimatedSizeMb"`
+	MaxInstallerBudgetMB      int      `json:"maxInstallerBudgetMb"`
+	MaxAndroidRAMMB           int      `json:"maxAndroidRamMb"`
+	Capabilities              []string `json:"capabilities,omitempty"`
+	NeedsCrossOriginIsolation bool     `json:"needsCrossOriginIsolation"`
+	NativeBridge              string   `json:"nativeBridge,omitempty"`
+	MinEngine                 string   `json:"minEngine,omitempty"`
+	Warnings                  []string `json:"warnings,omitempty"`
 }
 
 // PackStatus informa el estado verificado en disco de un paquete opcional en <stateDir>/packs/.
 type PackStatus struct {
 	OfficialPackSpec
-	PackDir     string `json:"packDir"`
-	Installed   bool   `json:"installed"`
-	Verified    bool   `json:"verified"`
-	TotalBytes  int64  `json:"totalBytes,omitempty"`
-	FileCount   int    `json:"fileCount,omitempty"`
-	VerifyError string `json:"verifyError,omitempty"`
-	OfflineNote string `json:"offlineNote,omitempty"`
+	PackDir          string `json:"packDir"`
+	Installed        bool   `json:"installed"`
+	Verified         bool   `json:"verified"`
+	InstalledVersion string `json:"installedVersion,omitempty"`
+	PreviousVersion  string `json:"previousVersion,omitempty"`
+	CanRollback      bool   `json:"canRollback,omitempty"`
+	TotalBytes       int64  `json:"totalBytes,omitempty"`
+	FileCount        int    `json:"fileCount,omitempty"`
+	Revoked          bool   `json:"revoked,omitempty"`
+	RevokedReason    string `json:"revokedReason,omitempty"`
+	VerifyError      string `json:"verifyError,omitempty"`
+	OfflineNote      string `json:"offlineNote,omitempty"`
 }
 
-// OfficialOptionalPacks devuelve los 4 paquetes opcionales del Paso 9 en el orden exacto:
-// 1) pdf.js -> 2) SheetJS -> 3) Tesseract.js -> 4) ffmpeg.wasm.
+// OfficialOptionalPacks devuelve los 8 paquetes pesados opcionales oficiales de Etapa 3
+// con versiones pineadas, licencias verificadas y presupuestos honestos de tamaño/RAM.
 func OfficialOptionalPacks() []OfficialPackSpec {
 	return []OfficialPackSpec{
 		{
-			Order:                1,
-			ID:                   "pdfjs",
-			DisplayName:          "PDF.js (visor PDF offline)",
-			Purpose:              "Renderizado PDF completo dentro de WebView Android y PC sin visor del navegador",
-			PinnedVersion:        "4.8.69",
-			License:              "Apache-2.0",
-			Attribution:          "PDF.js — Mozilla Foundation and contributors (Apache-2.0)",
-			Optional:             true,
-			EntryFile:            "pdf.min.mjs",
-			MaxInstallerBudgetMB: 3,
-			MaxAndroidRAMMB:      45,
+			Order:                     1,
+			ID:                        "ocr-studio",
+			DisplayName:               "OCR Studio (Tesseract.js)",
+			Purpose:                   "Reconocimiento óptico de texto offline en español e inglés sobre imágenes y PDFs escaneados sin IA ni nube",
+			Category:                  "ocr",
+			PinnedVersion:             "5.1.1",
+			Packages:                  []string{"tesseract.js@5.1.1", "tessdata-spa", "tessdata-eng"},
+			License:                   "Apache-2.0",
+			Attribution:               "Tesseract.js 5.1.1 & Tesseract OCR (spa/eng) — Apache-2.0",
+			Optional:                  true,
+			EntryFile:                 "tesseract.min.js",
+			EstimatedSizeMB:           14,
+			MaxInstallerBudgetMB:      20,
+			MaxAndroidRAMMB:           120,
+			Capabilities:              []string{"ocr-image", "ocr-pdf", "lang-spa", "lang-eng"},
+			NeedsCrossOriginIsolation: false,
+			MinEngine:                 "1.0.0",
 		},
 		{
-			Order:                2,
-			ID:                   "sheetjs",
-			DisplayName:          "SheetJS Community (fórmulas Excel)",
-			Purpose:              "Evaluación y recálculo local de fórmulas en hojas .xlsx/.xls sin internet",
-			PinnedVersion:        "0.20.3",
-			License:              "Apache-2.0",
-			Attribution:          "SheetJS Community Edition — SheetJS LLC (Apache-2.0)",
-			Optional:             true,
-			EntryFile:            "xlsx.full.min.js",
-			MaxInstallerBudgetMB: 2,
-			MaxAndroidRAMMB:      25,
+			Order:                     2,
+			ID:                        "media-studio",
+			DisplayName:               "Media Studio (FFmpeg WASM + Híbrido PC)",
+			Purpose:                   "Recorte, extracción de audio, GIF, compresión y conversión multimedia local con ffmpeg.wasm o FFmpeg nativo en PC",
+			Category:                  "media",
+			PinnedVersion:             "0.12.10",
+			Packages:                  []string{"@ffmpeg/ffmpeg@0.12.10", "@ffmpeg/core@0.12.6"},
+			License:                   "MIT AND LGPL-2.1",
+			Attribution:               "@ffmpeg/ffmpeg 0.12.10 (MIT) + FFmpeg WebAssembly core (LGPL-2.1, paquete externo opcional)",
+			Optional:                  true,
+			EntryFile:                 "ffmpeg.min.js",
+			EstimatedSizeMB:           31,
+			MaxInstallerBudgetMB:      36,
+			MaxAndroidRAMMB:           256,
+			Capabilities:              []string{"video-trim", "extract-audio", "video-to-gif", "video-compress", "media-convert", "native-pc-ffmpeg"},
+			NeedsCrossOriginIsolation: true,
+			NativeBridge:              "ffmpeg",
+			MinEngine:                 "1.0.0",
+			Warnings: []string{
+				"Requiere Cross-Origin Isolation (COOP/COEP) para modo WASM multihilo; en PC usa automáticamente FFmpeg nativo si está instalado.",
+			},
 		},
 		{
-			Order:                3,
-			ID:                   "tesseractjs",
-			DisplayName:          "Tesseract.js (OCR local)",
-			Purpose:              "Reconocimiento óptico de texto offline sobre imágenes y PDFs escaneados",
-			PinnedVersion:        "5.1.1",
-			License:              "Apache-2.0",
-			Attribution:          "Tesseract.js & Tesseract OCR — Apache-2.0",
-			Optional:             true,
-			EntryFile:            "tesseract.min.js",
-			MaxInstallerBudgetMB: 14,
-			MaxAndroidRAMMB:      95,
+			Order:                     3,
+			ID:                        "audio-studio",
+			DisplayName:               "Audio Studio (WaveSurfer.js)",
+			Purpose:                   "Visualización de forma de onda, marcadores y recorte preciso de regiones de audio sin subir archivos",
+			Category:                  "audio",
+			PinnedVersion:             "7.8.11",
+			Packages:                  []string{"wavesurfer.js@7.8.11"},
+			License:                   "BSD-3-Clause",
+			Attribution:               "wavesurfer.js 7.8.11 — katspaugh and contributors (BSD-3-Clause)",
+			Optional:                  true,
+			EntryFile:                 "wavesurfer.esm.min.js",
+			EstimatedSizeMB:           1,
+			MaxInstallerBudgetMB:      4,
+			MaxAndroidRAMMB:           64,
+			Capabilities:              []string{"audio-waveform", "region-cut", "audio-markers", "wav-export"},
+			NeedsCrossOriginIsolation: false,
+			MinEngine:                 "1.0.0",
 		},
 		{
-			Order:                4,
-			ID:                   "ffmpegwasm",
-			DisplayName:          "ffmpeg.wasm (conversión video/audio local)",
-			Purpose:              "Conversión y recodificación multimedia local en navegador/WebView (núcleo externo)",
-			PinnedVersion:        "0.12.10",
-			License:              "LGPL-2.1",
-			Attribution:          "ffmpeg.wasm (MIT wrapper) + FFmpeg WebAssembly core (LGPL-2.1, paquete externo opcional)",
-			Optional:             true,
-			EntryFile:            "ffmpeg.min.js",
-			MaxInstallerBudgetMB: 15,
-			MaxAndroidRAMMB:      140,
+			Order:                     4,
+			ID:                        "code-studio",
+			DisplayName:               "Code Studio (CodeMirror 6)",
+			Purpose:                   "Editor de código con resaltado de sintaxis, búsqueda/reemplazo y vista previa aislada en sandbox",
+			Category:                  "code",
+			PinnedVersion:             "6.0.1",
+			Packages:                  []string{"codemirror@6.0.1"},
+			License:                   "MIT",
+			Attribution:               "CodeMirror 6 (6.0.1) — Marijn Haverbeke and contributors (MIT)",
+			Optional:                  true,
+			EntryFile:                 "codemirror.bundle.mjs",
+			EstimatedSizeMB:           2,
+			MaxInstallerBudgetMB:      6,
+			MaxAndroidRAMMB:           55,
+			Capabilities:              []string{"syntax-highlight", "search-replace", "code-folding", "isolated-preview"},
+			NeedsCrossOriginIsolation: false,
+			MinEngine:                 "1.0.0",
+		},
+		{
+			Order:                     5,
+			ID:                        "web-studio",
+			DisplayName:               "Web Studio Nivel 2 (GrapesJS)",
+			Purpose:                   "Editor visual arrastrar y soltar de bloques web sobre sitios Suiso respetando custom.css e historial",
+			Category:                  "web",
+			PinnedVersion:             "0.22.5",
+			Packages:                  []string{"grapesjs@0.22.5"},
+			License:                   "BSD-3-Clause",
+			Attribution:               "GrapesJS 0.22.5 — Artur Arseniev and contributors (BSD-3-Clause)",
+			Optional:                  true,
+			EntryFile:                 "grapes.min.js",
+			EstimatedSizeMB:           4,
+			MaxInstallerBudgetMB:      10,
+			MaxAndroidRAMMB:           110,
+			Capabilities:              []string{"drag-drop-blocks", "custom-css-safe", "site-history-backup", "responsive-preview"},
+			NeedsCrossOriginIsolation: false,
+			MinEngine:                 "1.0.0",
+		},
+		{
+			Order:                     6,
+			ID:                        "diagram-studio",
+			DisplayName:               "Diagram Studio (Mermaid + Fabric + Excalidraw)",
+			Purpose:                   "Diagramas técnicos con Mermaid, lienzo vectorial con Fabric.js y bocetos libres con Excalidraw 100% offline",
+			Category:                  "diagram",
+			PinnedVersion:             "11.4.1",
+			Packages:                  []string{"mermaid@11.4.1", "fabric@6.5.4", "@excalidraw/excalidraw@0.17.6"},
+			License:                   "MIT",
+			Attribution:               "Mermaid 11.4.1 (MIT) + Fabric.js 6.5.4 (MIT) + Excalidraw 0.17.6 (MIT)",
+			Optional:                  true,
+			EntryFile:                 "diagram-studio.mjs",
+			EstimatedSizeMB:           12,
+			MaxInstallerBudgetMB:      18,
+			MaxAndroidRAMMB:           150,
+			Capabilities:              []string{"mermaid-diagrams", "fabric-canvas", "excalidraw-sketch", "svg-png-export"},
+			NeedsCrossOriginIsolation: false,
+			MinEngine:                 "1.0.0",
+		},
+		{
+			Order:                     7,
+			ID:                        "collab-yjs",
+			DisplayName:               "Collab Studio (Yjs CRDT)",
+			Purpose:                   "Edición simultánea local de Markdown, Kanban y Pizarra mediante el relé Yjs en Go stdlib sin nube",
+			Category:                  "collab",
+			PinnedVersion:             "13.6.20",
+			Packages:                  []string{"yjs@13.6.20"},
+			License:                   "MIT",
+			Attribution:               "Yjs 13.6.20 — Kevin Jahns and contributors (MIT)",
+			Optional:                  true,
+			EntryFile:                 "yjs.bundle.mjs",
+			EstimatedSizeMB:           1,
+			MaxInstallerBudgetMB:      4,
+			MaxAndroidRAMMB:           48,
+			Capabilities:              []string{"collab-markdown", "collab-kanban", "collab-whiteboard", "yjs-relay"},
+			NeedsCrossOriginIsolation: false,
+			MinEngine:                 "1.0.0",
+		},
+		{
+			Order:                     8,
+			ID:                        "office-wasm",
+			DisplayName:               "Office WASM (zetajs / LibreOffice WebAssembly)",
+			Purpose:                   "Apertura completa de .pub, .doc, .ppt y .odp en WebAssembly sin instalar LibreOffice en el equipo",
+			Category:                  "office",
+			PinnedVersion:             "1.1.0",
+			Packages:                  []string{"zetajs@1.1.0", "libreoffice-wasm"},
+			License:                   "MPL-2.0",
+			Attribution:               "zetajs / LibreOffice WebAssembly (MPL-2.0, paquete externo opcional)",
+			Optional:                  true,
+			EntryFile:                 "zetajs.mjs",
+			EstimatedSizeMB:           70,
+			MaxInstallerBudgetMB:      95,
+			MaxAndroidRAMMB:           384,
+			Capabilities:              []string{"office-pub", "office-doc", "office-ppt", "office-odp", "office-wasm"},
+			NeedsCrossOriginIsolation: true,
+			MinEngine:                 "1.0.0",
+			Warnings: []string{
+				"Paquete muy pesado (~70 MB de descarga) y alto uso de RAM (~384 MB en teléfonos). En PC preferí LibreOffice local si ya lo tenés instalado; requiere COOP/COEP.",
+			},
 		},
 	}
 }
@@ -112,7 +233,12 @@ func PackDirPath(stateDir string, spec OfficialPackSpec) string {
 	return filepath.Join(stateDir, "packs", spec.ID+"@"+spec.PinnedVersion)
 }
 
-// InspectInstalledPacks verifica en disco cada uno de los 4 paquetes oficiales sin red.
+// PackVersionDir devuelve <stateDir>/packs/<id>@<version>.
+func PackVersionDir(stateDir, id, version string) string {
+	return filepath.Join(stateDir, "packs", id+"@"+version)
+}
+
+// InspectInstalledPacks verifica en disco cada uno de los paquetes oficiales sin red.
 func InspectInstalledPacks(stateDir string) []PackStatus {
 	specs := OfficialOptionalPacks()
 	out := make([]PackStatus, 0, len(specs))
@@ -123,7 +249,7 @@ func InspectInstalledPacks(stateDir string) []PackStatus {
 			PackDir:          dir,
 		}
 		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-			st.OfflineNote = fmt.Sprintf("Módulo opcional %s no instalado. Colocá el paquete offline verificado por SHA-256 en %s (cero CDN).", spec.DisplayName, dir)
+			st.OfflineNote = fmt.Sprintf("Módulo opcional %s no instalado. Instalalo con confirmación o importá su .zip firmado offline (cero CDN).", spec.DisplayName)
 			out = append(out, st)
 			continue
 		}
@@ -135,7 +261,7 @@ func InspectInstalledPacks(stateDir string) []PackStatus {
 			continue
 		}
 		if m.ID != spec.ID || m.Version != spec.PinnedVersion {
-			st.VerifyError = fmt.Sprintf("pack.json (%s@%s) no coincide con la versión fija esperada (%s@%s)", m.ID, m.Version, spec.ID, spec.PinnedVersion)
+			st.VerifyError = fmt.Sprintf("manifiesto (%s@%s) no coincide con la versión fija esperada (%s@%s)", m.ID, m.Version, spec.ID, spec.PinnedVersion)
 			out = append(out, st)
 			continue
 		}
@@ -146,6 +272,7 @@ func InspectInstalledPacks(stateDir string) []PackStatus {
 			}
 		}
 		st.Verified = true
+		st.InstalledVersion = m.Version
 		st.TotalBytes = total
 		st.FileCount = len(m.Files)
 		out = append(out, st)
@@ -154,14 +281,14 @@ func InspectInstalledPacks(stateDir string) []PackStatus {
 }
 
 // ResolveVerifiedPackFile verifica criptográficamente el paquete completo en stateDir
-// y devuelve la ruta absoluta en disco del archivo solicitado solo si figura en pack.json.
+// y devuelve la ruta absoluta en disco del archivo solicitado solo si figura en el manifiesto.
 func ResolveVerifiedPackFile(stateDir, packID, relFile string) (string, error) {
 	spec, ok := FindOfficialPack(packID)
 	if !ok {
 		return "", fmt.Errorf("packs: paquete opcional desconocido %q", packID)
 	}
-	cleanRel := filepath.ToSlash(strings.TrimSpace(relFile))
-	if cleanRel == "" || strings.HasPrefix(cleanRel, "/") || strings.Contains(cleanRel, "..") || strings.ContainsRune(cleanRel, 0) {
+	cleanRel, err := cleanPackRelPath(relFile)
+	if err != nil {
 		return "", errors.New("packs: ruta de archivo inválida")
 	}
 	dir := PackDirPath(stateDir, spec)
@@ -177,5 +304,5 @@ func ResolveVerifiedPackFile(stateDir, packID, relFile string) (string, error) {
 			return filepath.Join(dir, filepath.FromSlash(cleanRel)), nil
 		}
 	}
-	return "", fmt.Errorf("packs: archivo %q no declarado en pack.json verificado de %s", cleanRel, spec.ID)
+	return "", fmt.Errorf("packs: archivo %q no declarado en manifiesto verificado de %s", cleanRel, spec.ID)
 }

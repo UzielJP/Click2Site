@@ -6,6 +6,7 @@ package daemon
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -19,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"click2site/internal/packs"
 	"click2site/internal/provider"
 	"click2site/internal/release"
 	"click2site/internal/secrets"
@@ -41,6 +43,7 @@ type Options struct {
 	SupervisorCfg  supervisor.Config                            // cero => DefaultConfig
 	Secrets        *secrets.Store                               // nil => llavero del SO (o aislado en SUISO_DIR)
 	ProviderLookup func(name string) (provider.Provider, error) // nil => provider.Lookup
+	PacksPublicKey ed25519.PublicKey                            // nil => carga trusted-pubkey.txt / env (fail-closed)
 }
 
 // Daemon es el proceso de larga vida.
@@ -60,6 +63,7 @@ type Daemon struct {
 	shareTunnels map[string]*shareTunnel
 	secrets      *secrets.Store
 	logs         *logStore
+	packsMgr     *packs.Manager
 
 	ctx    context.Context
 	cancel context.CancelFunc
