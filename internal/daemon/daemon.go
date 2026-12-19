@@ -58,6 +58,8 @@ type Daemon struct {
 	previews     map[string]*previewInstance
 	shares       *share.Manager
 	shareTunnels map[string]*shareTunnel
+	siteAuth     map[string]*server.MultiUserStore
+	yjs          *share.YjsRelay
 	secrets      *secrets.Store
 	logs         *logStore
 
@@ -84,6 +86,7 @@ type site struct {
 	serverCfg        server.SiteConfig
 	activeTunnelMode string
 	onPasswordRehash func(string)
+	multiUser        *server.MultiUserStore
 	srv              *server.Server
 	sup              *supervisor.Site
 	supCancel        context.CancelFunc
@@ -136,6 +139,7 @@ func New(opts Options) (*Daemon, error) {
 		previews:     make(map[string]*previewInstance),
 		shares:       share.NewManager(),
 		shareTunnels: make(map[string]*shareTunnel),
+		siteAuth:     make(map[string]*server.MultiUserStore),
 		secrets:      secStore,
 		logs:         newLogStore(filepath.Join(stateDir, "logs"), 500),
 	}
@@ -286,10 +290,12 @@ func (d *Daemon) startSiteWithConfig(cfg state.Site, serverCfg server.SiteConfig
 		d.mu.Unlock()
 	}
 
+	existingAuth, _ := d.openSiteMultiUser(cfg.Name, false)
 	st := &site{
 		cfg:        cfg,
 		releaseDir: releaseDir,
 		serverCfg:  serverCfg,
+		multiUser:  existingAuth,
 		supDone:    make(chan struct{}),
 	}
 	st.onPasswordRehash = func(newHash string) {
@@ -536,6 +542,13 @@ func (d *Daemon) stopAll() {
 	if d.shares != nil {
 		d.shares.CloseAll()
 	}
+	d.mu.Lock()
+	yjsRelay := d.yjs
+	d.yjs = nil
+	d.mu.Unlock()
+	if yjsRelay != nil {
+		yjsRelay.Close()
+	}
 }
 
 func (d *Daemon) stopAllPreviews() {
@@ -608,6 +621,7 @@ func (st *site) restartServer() error {
 	releaseDir := st.releaseDir
 	serverCfg := st.serverCfg
 	pwHash := st.cfg.PasswordHash
+	muStore := st.multiUser
 	trustCF := isCloudflareTunnelMode(st.activeTunnelMode)
 	addr := fmt.Sprintf("127.0.0.1:%d", st.cfg.Port)
 	st.srv = nil
@@ -624,6 +638,7 @@ func (st *site) restartServer() error {
 		Addr:                   addr,
 		SiteConfig:             serverCfg,
 		PasswordHash:           pwHash,
+		MultiUser:              muStore,
 		TrustCloudflareHeaders: trustCF,
 		OnPasswordRehash:       st.onPasswordRehash,
 	})
@@ -657,6 +672,17 @@ func (st *site) setPasswordHash(hash string) {
 	st.mu.Unlock()
 	if srv != nil {
 		srv.SetPasswordHash(hash)
+	}
+}
+
+// setMultiUser adjunta o actualiza en caliente el almacén multiusuario (PEC-404).
+func (st *site) setMultiUser(store *server.MultiUserStore) {
+	st.mu.Lock()
+	st.multiUser = store
+	srv := st.srv
+	st.mu.Unlock()
+	if srv != nil {
+		srv.SetMultiUser(store)
 	}
 }
 

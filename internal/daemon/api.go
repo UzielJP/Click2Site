@@ -100,6 +100,7 @@ func (d *Daemon) api() http.Handler {
 	mux.HandleFunc("/sites/fallback", d.handleSiteFallback)
 	mux.HandleFunc("/cloudflare/verify", d.handleCloudflareVerify)
 	d.registerExplorerAndShareRoutes(mux)
+	d.registerShareLiveRoutes(mux)
 	return d.auth(mux)
 }
 

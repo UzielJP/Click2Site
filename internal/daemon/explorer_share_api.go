@@ -1018,6 +1018,8 @@ func (d *Daemon) handleShareCreate(w http.ResponseWriter, r *http.Request) {
 	res, err := d.shares.Create(share.CreateOptions{
 		Root:           abs,
 		MetaDir:        metaDir,
+		InboxBaseDir:   filepath.Join(d.stateDir, "share-inbox"),
+		YjsLogDir:      filepath.Join(d.stateDir, "share-yjs"),
 		AllowDownload:  req.AllowDownload,
 		AllowEditLink:  req.AllowEditLink,
 		ForceFollow:    req.ForceFollow,
