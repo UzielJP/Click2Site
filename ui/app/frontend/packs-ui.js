@@ -4628,8 +4628,25 @@
 
     let reqSeq = 0;
 
+    function resolveTargetOrigin() {
+      try {
+        const hostUrl = client.packFileUrl('office-wasm', assets.hostHtml);
+        if (/^https?:\/\//i.test(hostUrl)) return new URL(hostUrl).origin;
+      } catch (_) {}
+      const cfg = client.getConfig ? client.getConfig() : null;
+      if (cfg && cfg.baseURL) {
+        try { return new URL(cfg.baseURL).origin; } catch (_) {}
+      }
+      if (global.location && global.location.origin && global.location.origin !== 'null') {
+        return global.location.origin;
+      }
+      return '';
+    }
+
     function sendConvertToHost(fileName, arrayBuffer) {
       if (!iframe || !iframe.contentWindow) return;
+      const targetOrigin = resolveTargetOrigin();
+      if (!targetOrigin) return;
       const copy = arrayBuffer.slice(0);
       reqSeq += 1;
       iframe.contentWindow.postMessage({
@@ -4637,7 +4654,7 @@
         id: 'off-' + Date.now() + '-' + reqSeq,
         name: fileName || 'documento.odt',
         buffer: copy
-      }, '*', [copy]);
+      }, targetOrigin, [copy]);
       progress.set(25);
       status.textContent = 'Convirtiendo "' + fileName + '" en Office WASM (COOP/COEP)…';
     }
@@ -4705,9 +4722,7 @@
       clearNode(frameStage);
       frameStage.appendChild(iframe);
 
-      const expectedOrigin = (client.getConfig && client.getConfig().baseURL)
-        ? new URL(client.getConfig().baseURL).origin
-        : (global.location && global.location.origin ? global.location.origin : '');
+      const expectedOrigin = resolveTargetOrigin();
 
       msgListener = (ev) => {
         if (!iframe || ev.source !== iframe.contentWindow) return;
@@ -4812,7 +4827,10 @@
         }
         if (iframe) {
           try {
-            if (iframe.contentWindow) iframe.contentWindow.postMessage({ type: 'suiso-office-terminate' }, '*');
+            const targetOrigin = resolveTargetOrigin();
+            if (iframe.contentWindow && targetOrigin) {
+              iframe.contentWindow.postMessage({ type: 'suiso-office-shutdown' }, targetOrigin);
+            }
           } catch (_) {}
           try { iframe.src = 'about:blank'; } catch (_) {}
           try { if (iframe.parentNode) iframe.parentNode.removeChild(iframe); } catch (_) {}
