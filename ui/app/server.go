@@ -356,7 +356,7 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("/api/editor/code", s.handleEditorCode)
 	apiMux.HandleFunc("/api/editor/create-post", s.handleEditorCreatePost)
 	apiMux.HandleFunc("/api/shutdown", s.handleShutdown)
-	s.registerStandaloneRoutes(apiMux)
+	s.registerStandaloneRoutes(mux, apiMux)
 	s.registerExplorerAndShareProxy(mux, apiMux)
 
 	mux.Handle("/api/", s.requireToken(apiMux))

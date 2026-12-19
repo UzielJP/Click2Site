@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -201,11 +202,25 @@ func (s *Server) ResolveStandalonePath(sessionID, relPath string) (string, Stand
 	return resolved, copySess, nil
 }
 
-func (s *Server) registerStandaloneRoutes(apiMux *http.ServeMux) {
+func (s *Server) registerStandaloneRoutes(mux, apiMux *http.ServeMux) {
 	apiMux.HandleFunc("/api/standalone/open", s.handleStandaloneOpen)
 	apiMux.HandleFunc("/api/standalone/list", s.handleStandaloneList)
 	apiMux.HandleFunc("/api/standalone/file", s.handleStandaloneFile)
 	apiMux.HandleFunc("/api/standalone/confirm-edit", s.handleStandaloneConfirmEdit)
+	// Ruta de lectura multimedia con token por cabecera o query (?t=), análoga a /explorer-file,
+	// para que <img>, <video>, <audio>, <iframe> y <object> funcionen al usar "Abrir con Suiso" en PC.
+	mux.HandleFunc("/standalone-file", func(w http.ResponseWriter, r *http.Request) {
+		tok := r.Header.Get("X-UI-Token")
+		if tok == "" {
+			tok = r.URL.Query().Get("t")
+		}
+		if subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) != 1 {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "no autorizado"})
+			return
+		}
+		s.TouchActivity()
+		s.handleStandaloneFile(w, r)
+	})
 }
 
 func (s *Server) handleStandaloneOpen(w http.ResponseWriter, r *http.Request) {

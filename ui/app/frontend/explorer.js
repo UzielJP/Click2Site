@@ -1478,7 +1478,7 @@
       host.style.cssText = 'flex:1;min-height:0;display:flex;flex-direction:column;gap:8px';
       body.append(banner, host);
 
-      const fileURL = '/api/standalone/file?id=' + encodeURIComponent(sess.id) + '&path=' + encodeURIComponent(sess.relPath);
+      const fileURL = '/standalone-file?id=' + encodeURIComponent(sess.id) + '&path=' + encodeURIComponent(sess.relPath) + '&t=' + encodeURIComponent(token);
       const archivo = Object.assign({}, entry, { url: fileURL });
       const contexto = {
         root: st.root,
