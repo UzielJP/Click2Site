@@ -35,6 +35,7 @@ func (r *Room) handler() http.Handler {
 	mux.HandleFunc("/__share/api/upload/chunk", r.requireEditor(r.handleUploadChunk))
 	mux.HandleFunc("/__share/api/upload/finish", r.requireEditor(r.handleUploadFinish))
 	mux.HandleFunc("/__share/api/history", r.requireGuest(r.handleHistory))
+	r.registerLiveGuestRoutes(mux)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -255,8 +256,8 @@ func (r *Room) isForceFollowFor(gs *guestSession) bool {
 
 func (r *Room) handleMe(w http.ResponseWriter, req *http.Request, gs *guestSession) {
 	r.mu.Lock()
-	pres := r.presenter
 	ff := r.forceFollow && gs.role == "view"
+	snap := r.liveSnapshotLocked(gs.id)
 	r.mu.Unlock()
 	writeShareJSON(w, http.StatusOK, map[string]any{
 		"guestId":       gs.id,
@@ -266,11 +267,17 @@ func (r *Room) handleMe(w http.ResponseWriter, req *http.Request, gs *guestSessi
 		"allowDownload": r.allowDownload || gs.role == "edit",
 		"forceFollow":   ff,
 		"rootName":      filepath.Base(r.store.Root()),
-		"presenter":     pres,
+		"presenter":     snap.Presenter,
+		"seq":           snap.Seq,
+		"serverNowMs":   snap.ServerNowMs,
+		"laser":         snap.Laser,
+		"watchParty":    snap.WatchParty,
+		"polls":         snap.Polls,
+		"inboxEnabled":  true,
 	})
 }
 
-// handlePoll implementa long polling (sin SSE) para sincronización en <2s (H3-04).
+// handlePoll implementa long polling (sin SSE) para sincronización en <2s (H3-04, PEC-803..806).
 func (r *Room) handlePoll(w http.ResponseWriter, req *http.Request, gs *guestSession) {
 	since, _ := strconv.ParseUint(req.URL.Query().Get("since"), 10, 64)
 	if f := req.URL.Query().Get("following"); f == "0" || f == "false" {
@@ -289,14 +296,23 @@ func (r *Room) handlePoll(w http.ResponseWriter, req *http.Request, gs *guestSes
 	if r.presenter.Seq > since || r.closed || gs.revoked {
 		revoked := gs.revoked
 		closed := r.closed
-		pres := r.presenter
+		snap := r.liveSnapshotLocked(gs.id)
 		ff := r.forceFollow && gs.role == "view"
 		r.mu.Unlock()
 		if revoked || closed {
 			http.Error(w, "sesión revocada", http.StatusUnauthorized)
 			return
 		}
-		writeShareJSON(w, http.StatusOK, map[string]any{"presenter": pres, "forceFollow": ff})
+		writeShareJSON(w, http.StatusOK, map[string]any{
+			"seq":           snap.Seq,
+			"serverNowMs":   snap.ServerNowMs,
+			"presenter":     snap.Presenter,
+			"forceFollow":   ff,
+			"laser":         snap.Laser,
+			"watchParty":    snap.WatchParty,
+			"polls":         snap.Polls,
+			"remoteCommand": snap.RemoteCommand,
+		})
 		return
 	}
 	ch := r.notifyCh
@@ -315,14 +331,23 @@ func (r *Room) handlePoll(w http.ResponseWriter, req *http.Request, gs *guestSes
 	r.mu.Lock()
 	revoked := gs.revoked
 	closed := r.closed
-	pres := r.presenter
+	snap := r.liveSnapshotLocked(gs.id)
 	ff := r.forceFollow && gs.role == "view"
 	r.mu.Unlock()
 	if revoked || closed {
 		http.Error(w, "sesión revocada", http.StatusUnauthorized)
 		return
 	}
-	writeShareJSON(w, http.StatusOK, map[string]any{"presenter": pres, "forceFollow": ff})
+	writeShareJSON(w, http.StatusOK, map[string]any{
+		"seq":           snap.Seq,
+		"serverNowMs":   snap.ServerNowMs,
+		"presenter":     snap.Presenter,
+		"forceFollow":   ff,
+		"laser":         snap.Laser,
+		"watchParty":    snap.WatchParty,
+		"polls":         snap.Polls,
+		"remoteCommand": snap.RemoteCommand,
+	})
 }
 
 func (r *Room) handleList(w http.ResponseWriter, req *http.Request, gs *guestSession) {
@@ -576,11 +601,17 @@ func (r *Room) canAccessPath(gs *guestSession, relPath string) bool {
 	r.mu.Lock()
 	ff := r.forceFollow && gs.role == "view"
 	allowed := r.presenter.RelPath
+	wpActive := r.watchParty.Active
+	wpPath := r.watchParty.RelPath
 	r.mu.Unlock()
 	if !ff {
 		return true
 	}
-	return allowed != "" && path.Clean("/"+clean) == path.Clean("/"+allowed)
+	cleaned := path.Clean("/" + clean)
+	if allowed != "" && cleaned == path.Clean("/"+allowed) {
+		return true
+	}
+	return wpActive && wpPath != "" && cleaned == path.Clean("/"+wpPath)
 }
 
 func (r *Room) matchLinkToken(raw string) (string, bool) {

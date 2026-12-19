@@ -190,19 +190,38 @@ func newAuthGate(s *Server, next http.Handler) *authGate {
 
 func (g *authGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	hash := g.s.currentPasswordHash()
-	if hash == "" {
+	mu := g.s.currentMultiUser()
+	hasMulti := mu != nil && mu.HasUsers()
+	if hash == "" && !hasMulti {
 		g.next.ServeHTTP(w, r)
 		return
 	}
 
-	// Nunca aceptar contraseñas en la URL (R4).
-	if r.URL.Query().Has("password") || r.URL.Query().Has("pass") || r.URL.Query().Has("pwd") {
+	// Nunca aceptar contraseñas ni códigos TOTP en la URL (R4).
+	q := r.URL.Query()
+	if q.Has("password") || q.Has("pass") || q.Has("pwd") || q.Has("totp") || q.Has("otp") {
 		w.Header().Set("Cache-Control", "no-store")
-		http.Error(w, "La contraseña nunca se acepta en la URL.", http.StatusBadRequest)
+		http.Error(w, "La contraseña y los códigos 2FA nunca se aceptan en la URL.", http.StatusBadRequest)
 		return
 	}
 
+	clientIP := g.clientKeyFromRequest(r)
+
 	if r.URL.Path == authLogoutPath && r.Method == http.MethodPost {
+		if hasMulti {
+			if c, err := r.Cookie(authCookieName); err == nil {
+				if uname, ok := g.verifyMultiUserCookie(c.Value, mu); ok {
+					mu.LogAudit(AuditEvent{
+						Username: uname,
+						Action:   "logout",
+						Outcome:  "info",
+						ClientIP: clientIP,
+						Method:   r.Method,
+						Path:     r.URL.Path,
+					})
+				}
+			}
+		}
 		http.SetCookie(w, &http.Cookie{
 			Name:     authCookieName,
 			Value:    "",
@@ -215,22 +234,31 @@ func (g *authGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 1. Validar cookie de sesión firmada.
-	if c, err := r.Cookie(authCookieName); err == nil && g.verifyCookie(c.Value, hash) {
-		if r.URL.Path == authLoginPath {
-			http.Redirect(w, r, "/", http.StatusSeeOther)
+	// 1. Validar cookie de sesión firmada (multiusuario PEC-404 o contraseña única heredada).
+	if c, err := r.Cookie(authCookieName); err == nil {
+		validSession := false
+		if hasMulti {
+			if _, ok := g.verifyMultiUserCookie(c.Value, mu); ok {
+				validSession = true
+			}
+		}
+		if !validSession && hash != "" && g.verifyCookie(c.Value, hash) {
+			validSession = true
+		}
+		if validSession {
+			if r.URL.Path == authLoginPath {
+				http.Redirect(w, r, "/", http.StatusSeeOther)
+				return
+			}
+			g.next.ServeHTTP(w, r)
 			return
 		}
-		g.next.ServeHTTP(w, r)
-		return
 	}
-
-	clientIP := g.clientKeyFromRequest(r)
 
 	// 2. Validar formulario POST /__c2s_login.
 	if r.URL.Path == authLoginPath && r.Method == http.MethodPost {
 		if g.isRateLimited(clientIP) {
-			g.renderLogin(w, r, http.StatusTooManyRequests, "Demasiados intentos fallidos. Esperá unos minutos antes de volver a probar.")
+			g.renderLoginMode(w, r, http.StatusTooManyRequests, "Demasiados intentos fallidos. Esperá unos minutos antes de volver a probar.", hasMulti, hash != "")
 			return
 		}
 		if !waitWithContext(r.Context(), g.globalSlowdownDelay()) {
@@ -238,17 +266,47 @@ func (g *authGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)
 		if err := r.ParseForm(); err != nil {
-			g.renderLogin(w, r, http.StatusBadRequest, "Solicitud inválida.")
+			g.renderLoginMode(w, r, http.StatusBadRequest, "Solicitud inválida.", hasMulti, hash != "")
 			return
 		}
+		uname := strings.TrimSpace(r.PostFormValue("username"))
 		pw := r.PostFormValue("password")
-		if !VerifyPassword(pw, hash) {
-			g.recordFailure(clientIP)
-			if g.isRateLimited(clientIP) {
-				g.renderLogin(w, r, http.StatusTooManyRequests, "Demasiados intentos fallidos. Esperá unos minutos antes de volver a probar.")
+		totpCode := strings.TrimSpace(r.PostFormValue("totp"))
+
+		if hasMulti && (uname != "" || hash == "") {
+			user, err := mu.Authenticate(uname, pw, totpCode, time.Now().UTC(), clientIP, r.Method, r.URL.Path)
+			if err != nil {
+				g.recordFailure(clientIP)
+				if g.isRateLimited(clientIP) {
+					g.renderLoginMode(w, r, http.StatusTooManyRequests, "Demasiados intentos fallidos. Esperá unos minutos antes de volver a probar.", hasMulti, hash != "")
+					return
+				}
+				msg := "Usuario o contraseña incorrectos."
+				switch {
+				case errors.Is(err, ErrTOTPRequired):
+					msg = "Ingresá tu código de 6 dígitos (TOTP 2FA)."
+				case errors.Is(err, ErrInvalidTOTPCode), errors.Is(err, ErrTOTPReplay):
+					msg = "Código TOTP inválido o ya utilizado."
+				case errors.Is(err, ErrUserRevoked):
+					msg = "Esta cuenta fue revocada por el administrador."
+				}
+				g.renderLoginMode(w, r, http.StatusUnauthorized, msg, hasMulti, hash != "")
 				return
 			}
-			g.renderLogin(w, r, http.StatusUnauthorized, "Contraseña incorrecta.")
+			g.clearFailures(clientIP)
+			g.setMultiUserSessionCookie(w, r, user)
+			target := sanitizeNextRedirect(r.PostFormValue("next"))
+			http.Redirect(w, r, target, http.StatusSeeOther)
+			return
+		}
+
+		if hash == "" || !VerifyPassword(pw, hash) {
+			g.recordFailure(clientIP)
+			if g.isRateLimited(clientIP) {
+				g.renderLoginMode(w, r, http.StatusTooManyRequests, "Demasiados intentos fallidos. Esperá unos minutos antes de volver a probar.", hasMulti, hash != "")
+				return
+			}
+			g.renderLoginMode(w, r, http.StatusUnauthorized, "Contraseña incorrecta.", hasMulti, hash != "")
 			return
 		}
 		g.clearFailures(clientIP)
@@ -260,7 +318,7 @@ func (g *authGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 3. Validar HTTP Basic Auth opcional (p. ej. clientes API / scripts).
-	if _, pass, ok := r.BasicAuth(); ok {
+	if user, pass, ok := r.BasicAuth(); ok {
 		if g.isRateLimited(clientIP) {
 			w.Header().Set("Retry-After", strconv.Itoa(int(g.window.Seconds())))
 			http.Error(w, "Demasiados intentos fallidos.", http.StatusTooManyRequests)
@@ -269,7 +327,27 @@ func (g *authGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !waitWithContext(r.Context(), g.globalSlowdownDelay()) {
 			return
 		}
-		if VerifyPassword(pass, hash) {
+		if hasMulti && (strings.TrimSpace(user) != "" || hash == "") {
+			totpHdr := strings.TrimSpace(r.Header.Get("X-Suiso-TOTP"))
+			if totpHdr == "" {
+				totpHdr = strings.TrimSpace(r.Header.Get("X-TOTP-Code"))
+			}
+			if _, err := mu.Authenticate(user, pass, totpHdr, time.Now().UTC(), clientIP, r.Method, r.URL.Path); err == nil {
+				g.clearFailures(clientIP)
+				g.next.ServeHTTP(w, r)
+				return
+			}
+			g.recordFailure(clientIP)
+			if g.isRateLimited(clientIP) {
+				w.Header().Set("Retry-After", strconv.Itoa(int(g.window.Seconds())))
+				http.Error(w, "Demasiados intentos fallidos.", http.StatusTooManyRequests)
+				return
+			}
+			w.Header().Set("WWW-Authenticate", `Basic realm="Suiso - Acceso multiusuario"`)
+			http.Error(w, "Credenciales inválidas.", http.StatusUnauthorized)
+			return
+		}
+		if hash != "" && VerifyPassword(pass, hash) {
 			g.clearFailures(clientIP)
 			g.upgradeHashIfNeeded(pass, hash)
 			g.next.ServeHTTP(w, r)
@@ -286,8 +364,8 @@ func (g *authGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 4. Ninguna credencial válida -> pedir contraseña antes de servir nada.
-	g.renderLogin(w, r, http.StatusUnauthorized, "")
+	// 4. Ninguna credencial válida -> pedir autenticación antes de servir nada.
+	g.renderLoginMode(w, r, http.StatusUnauthorized, "", hasMulti, hash != "")
 }
 
 func (g *authGate) upgradeHashIfNeeded(password, currentHash string) string {
@@ -345,6 +423,58 @@ func (g *authGate) signToken(payload, hash string) string {
 	mac.Write([]byte("|"))
 	mac.Write([]byte(payload))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func (g *authGate) setMultiUserSessionCookie(w http.ResponseWriter, r *http.Request, user SiteUser) {
+	exp := time.Now().Add(authSessionTTL).Unix()
+	encUser := base64.RawURLEncoding.EncodeToString([]byte(user.Username))
+	verStr := strconv.Itoa(user.TokenVersion)
+	expStr := strconv.FormatInt(exp, 10)
+	payload := "u." + encUser + "." + verStr + "." + expStr
+	sig := g.signToken(payload, user.PasswordHash)
+	trustCF, trustXFF := g.s.trustProxyHeaders()
+	proxiedHTTPS := (trustCF || trustXFF) && isLoopbackIP(remoteIPFromAddr(r.RemoteAddr)) &&
+		strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	secure := r.TLS != nil || proxiedHTTPS
+	http.SetCookie(w, &http.Cookie{
+		Name:     authCookieName,
+		Value:    payload + "." + sig,
+		Path:     "/",
+		MaxAge:   int(authSessionTTL.Seconds()),
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (g *authGate) verifyMultiUserCookie(val string, mu *MultiUserStore) (string, bool) {
+	parts := strings.Split(val, ".")
+	if len(parts) != 5 || parts[0] != "u" {
+		return "", false
+	}
+	rawUser, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil || len(rawUser) == 0 {
+		return "", false
+	}
+	uname := string(rawUser)
+	tokVer, err := strconv.Atoi(parts[2])
+	if err != nil || tokVer <= 0 {
+		return "", false
+	}
+	exp, err := strconv.ParseInt(parts[3], 10, 64)
+	if err != nil || time.Now().Unix() > exp {
+		return "", false
+	}
+	user, ok := mu.lookupActiveSessionUser(uname, tokVer)
+	if !ok {
+		return "", false
+	}
+	payload := parts[0] + "." + parts[1] + "." + parts[2] + "." + parts[3]
+	want := g.signToken(payload, user.PasswordHash)
+	if subtle.ConstantTimeCompare([]byte(parts[4]), []byte(want)) != 1 {
+		return "", false
+	}
+	return user.Username, true
 }
 
 func (g *authGate) isRateLimited(ip string) bool {
@@ -521,6 +651,78 @@ func sanitizeNextRedirect(raw string) string {
 		return "/"
 	}
 	return raw
+}
+
+func (g *authGate) renderLoginMode(w http.ResponseWriter, r *http.Request, status int, errMsg string, multiUser, allowLegacyPw bool) {
+	if !multiUser {
+		g.renderLogin(w, r, status, errMsg)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
+	if status == http.StatusTooManyRequests {
+		w.Header().Set("Retry-After", strconv.Itoa(int(g.window.Seconds())))
+	}
+	w.WriteHeader(status)
+
+	nextPath := sanitizeNextRedirect(r.URL.RequestURI())
+	if r.URL.Path == authLoginPath {
+		nextPath = sanitizeNextRedirect(r.PostFormValue("next"))
+	}
+	errHTML := ""
+	if errMsg != "" {
+		errHTML = `<div class="err" role="alert">` + html.EscapeString(errMsg) + `</div>`
+	}
+	userReq := "required"
+	if allowLegacyPw {
+		userReq = ""
+	}
+	page := `<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sitio protegido · Acceso multiusuario</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;font-family:"Segoe UI",system-ui,sans-serif;background:linear-gradient(160deg,#dff3ff 0%,#eef9ff 48%,#d2f0df 100%);color:#102a43}
+  .card{width:100%;max-width:430px;background:rgba(255,255,255,.90);border:1px solid rgba(255,255,255,.95);border-radius:16px;box-shadow:0 16px 40px rgba(15,61,94,.16),inset 0 1px 0 #fff;padding:24px}
+  .badge{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;color:#0b5d8a;background:linear-gradient(180deg,#e9f7ff,#cdeeff);border:1px solid #9bd3f4;margin-bottom:10px}
+  h1{margin:0 0 8px;font-size:21px;color:#0f2f4c}
+  p{margin:0 0 14px;font-size:14px;line-height:1.45;color:#33536d}
+  label{display:block;font-size:13px;font-weight:600;margin:10px 0 6px;color:#123859}
+  input{width:100%;padding:10px 12px;border-radius:9px;border:1px solid #8eb8d6;font-size:15px;outline:none;background:#fff}
+  input:focus{border-color:#0f82c4;box-shadow:0 0 0 3px rgba(15,130,196,.18)}
+  button{margin-top:16px;width:100%;padding:11px 16px;border-radius:10px;border:1px solid #167346;background:linear-gradient(180deg,#59d185 0%,#28a45c 52%,#1f8e4d 100%);color:#fff;font-weight:700;font-size:15px;cursor:pointer;box-shadow:0 3px 8px rgba(31,142,77,.25),inset 0 1px 0 rgba(255,255,255,.55)}
+  .err{margin:0 0 12px;padding:10px 12px;border-radius:9px;background:#fff1f0;border:1px solid #f4a4a0;color:#9b1c1c;font-size:13px;font-weight:600}
+  .note{margin-top:14px;padding:10px 12px;border-radius:9px;background:#f0f7fc;border:1px solid #cfe4f5;font-size:12px;color:#3c5b74;line-height:1.4}
+</style>
+</head>
+<body>
+  <main class="card">
+    <span class="badge">Nivel 4 · Multiusuario + TOTP 2FA</span>
+    <h1>Iniciar sesión</h1>
+    <p>Ingresá con tu cuenta local autorizada para este sitio.</p>
+    ` + errHTML + `
+    <form method="post" action="` + authLoginPath + `">
+      <input type="hidden" name="next" value="` + html.EscapeString(nextPath) + `">
+      <label for="uname">Usuario</label>
+      <input id="uname" name="username" type="text" autocomplete="username" ` + userReq + ` autofocus>
+      <label for="pw">Contraseña</label>
+      <input id="pw" name="password" type="password" autocomplete="current-password" required>
+      <label for="totp">Código 2FA (TOTP 6 dígitos, si está activado)</label>
+      <input id="totp" name="totp" type="text" inputmode="numeric" pattern="[0-9 ]{0,8}" autocomplete="one-time-code" placeholder="000000">
+      <button type="submit">Entrar al sitio</button>
+    </form>
+    <div class="note">
+      Acceso auditado localmente. Las cuentas revocadas pierden su sesión al instante.
+    </div>
+  </main>
+</body>
+</html>`
+	_, _ = w.Write([]byte(page))
 }
 
 func (g *authGate) renderLogin(w http.ResponseWriter, r *http.Request, status int, errMsg string) {

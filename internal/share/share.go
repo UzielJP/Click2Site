@@ -48,6 +48,8 @@ type CreateOptions struct {
 	MaxUploadBytes int64         // 0 => 32 MiB
 	MaxRoomQuota   int64         // 0 => 256 MiB
 	AllowSecrets   bool          // confirmación explícita si el escáner detectó secretos
+	InboxBaseDir   string        // carpeta externa para buzón aislado (<stateDir>/share-inbox)
+	YjsLogDir      string        // carpeta externa opcional para log append-only de Yjs
 }
 
 // PresenterState describe qué está mostrando el dueño (H3-04, H3-06, PEC-803).
@@ -80,30 +82,37 @@ type GuestInfo struct {
 
 // RoomSummary resume una sala para el panel del dueño (PEC-810).
 type RoomSummary struct {
-	ID                string         `json:"id"`
-	Root              string         `json:"root"`
-	RootName          string         `json:"rootName"`
-	GuestBaseURL      string         `json:"guestBaseUrl"`
-	GuestPort         int            `json:"guestPort"`
-	AllowDownload     bool           `json:"allowDownload"`
-	HasEditLink       bool           `json:"hasEditLink"`
-	ForceFollow       bool           `json:"forceFollow"`
-	PasswordProtected bool           `json:"passwordProtected"`
-	CreatedAt         string         `json:"createdAt"`
-	ExpiresAt         string         `json:"expiresAt"`
-	GuestCount        int            `json:"guestCount"`
-	Guests            []GuestInfo    `json:"guests"`
-	Presenter         PresenterState `json:"presenter"`
+	ID                string          `json:"id"`
+	Root              string          `json:"root"`
+	RootName          string          `json:"rootName"`
+	GuestBaseURL      string          `json:"guestBaseUrl"`
+	GuestPort         int             `json:"guestPort"`
+	AllowDownload     bool            `json:"allowDownload"`
+	HasEditLink       bool            `json:"hasEditLink"`
+	ForceFollow       bool            `json:"forceFollow"`
+	PasswordProtected bool            `json:"passwordProtected"`
+	CreatedAt         string          `json:"createdAt"`
+	ExpiresAt         string          `json:"expiresAt"`
+	GuestCount        int             `json:"guestCount"`
+	Guests            []GuestInfo     `json:"guests"`
+	Presenter         PresenterState  `json:"presenter"`
+	Laser             LaserState      `json:"laser"`
+	WatchParty        WatchPartyState `json:"watchParty"`
+	InboxCount        int             `json:"inboxCount"`
+	PollCount         int             `json:"pollCount"`
+	HasRemote         bool            `json:"hasRemote"`
 }
 
 // CreateResult incluye los links generados una sola vez (los tokens nunca se
 // guardan en texto plano; el servidor conserva solo su hash SHA-256).
 type CreateResult struct {
-	Summary   RoomSummary `json:"summary"`
-	ViewURL   string      `json:"viewUrl"`
-	EditURL   string      `json:"editUrl,omitempty"`
-	ViewQRSvg string      `json:"viewQrSvg"`
-	EditQRSvg string      `json:"editQrSvg,omitempty"`
+	Summary     RoomSummary `json:"summary"`
+	ViewURL     string      `json:"viewUrl"`
+	EditURL     string      `json:"editUrl,omitempty"`
+	ViewQRSvg   string      `json:"viewQrSvg"`
+	EditQRSvg   string      `json:"editQrSvg,omitempty"`
+	RemoteURL   string      `json:"remoteUrl,omitempty"`
+	RemoteQRSvg string      `json:"remoteQrSvg,omitempty"`
 }
 
 // SecretScanReport resume el escaneo previo antes de compartir (H3-01).
@@ -169,6 +178,20 @@ type Room struct {
 	uploadedBytes int64
 	joinFails     map[string][]time.Time
 	pollTimeout   time.Duration
+
+	// Funciones en vivo (PEC-803..806, encuestas y relay Yjs)
+	laser             LaserState
+	watchParty        WatchPartyState
+	remoteTokenHashes [][32]byte
+	remoteCookies     map[string]bool
+	lastRemoteCmd     *RemoteCommand
+	inboxDir          string
+	inboxOwnedTmp     bool
+	inboxUploads      map[string]*inboxUploadSession
+	inboxPendingBytes int64
+	polls             map[string]*pollRecord
+	pollOrder         []string
+	yjs               *YjsRelay
 }
 
 // Manager administra todas las salas compartidas activas del dueño (PEC-810).
@@ -333,6 +356,10 @@ func (m *Manager) Create(opts CreateOptions) (CreateResult, error) {
 		joinFails:      make(map[string][]time.Time),
 		pollTimeout:    defaultPollTimeout,
 	}
+	if err := room.initLiveState(opts.InboxBaseDir, opts.YjsLogDir); err != nil {
+		_ = ln.Close()
+		return CreateResult{}, err
+	}
 	room.http = &http.Server{
 		Handler:           room.handler(),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -355,10 +382,13 @@ func (m *Manager) Create(opts CreateOptions) (CreateResult, error) {
 		_ = m.Close(room.id)
 		return CreateResult{}, err
 	}
+	remoteLink, _ := room.IssueRemoteToken(baseURL)
 	res := CreateResult{
-		Summary:   room.Summary(),
-		ViewURL:   viewURL,
-		ViewQRSvg: viewQR.SVG(5),
+		Summary:     room.Summary(),
+		ViewURL:     viewURL,
+		ViewQRSvg:   viewQR.SVG(5),
+		RemoteURL:   remoteLink.URL,
+		RemoteQRSvg: remoteLink.QRSvg,
 	}
 	if opts.AllowEditLink {
 		res.EditURL = baseURL + "/#token=" + editToken
@@ -439,8 +469,14 @@ func (r *Room) Close() error {
 		_ = os.Remove(u.tempPath)
 		delete(r.uploads, id)
 	}
+	r.closeLiveStateLocked()
+	ownedTmp := r.inboxOwnedTmp
+	tmpInboxDir := r.inboxDir
 	r.broadcastLocked()
 	r.mu.Unlock()
+	if ownedTmp && tmpInboxDir != "" {
+		_ = os.RemoveAll(tmpInboxDir)
+	}
 
 	// Dar una ventana breve para vaciar respuestas en curso y, si algún invitado
 	// mantiene un socket abierto (descarga/keep-alive), cortar al instante (H3-03).
@@ -475,6 +511,7 @@ func (r *Room) Summary() RoomSummary {
 		})
 	}
 	sort.Slice(guests, func(i, j int) bool { return guests[i].JoinedAt < guests[j].JoinedAt })
+	now := time.Now().UTC()
 	return RoomSummary{
 		ID:                r.id,
 		Root:              r.store.Root(),
@@ -490,6 +527,11 @@ func (r *Room) Summary() RoomSummary {
 		GuestCount:        len(guests),
 		Guests:            guests,
 		Presenter:         r.presenter,
+		Laser:             r.laserSnapshotLocked(now),
+		WatchParty:        computeWatchPartyLive(r.watchParty, now),
+		InboxCount:        r.inboxCountLocked(),
+		PollCount:         len(r.polls),
+		HasRemote:         len(r.remoteTokenHashes) > 0,
 	}
 }
 

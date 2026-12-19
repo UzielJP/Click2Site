@@ -101,6 +101,7 @@ func (d *Daemon) api() http.Handler {
 	mux.HandleFunc("/cloudflare/verify", d.handleCloudflareVerify)
 	d.registerExplorerAndShareRoutes(mux)
 	d.registerLibreOfficeRoutes(mux)
+	d.registerShareLiveRoutes(mux)
 	return d.auth(mux)
 }
 

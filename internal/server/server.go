@@ -19,19 +19,20 @@ const defaultMaxConns = 128
 
 // Options configura el servidor estático.
 type Options struct {
-	Root                        string        // directorio de la release a servir
-	Addr                        string        // solo loopback, formato host:puerto
-	SiteConfig                  SiteConfig    // .prompt2site.json ya parseado (cero si no existe)
-	MaxConns                    int           // 0 => defaultMaxConns
-	PasswordHash                string        // PV-1: hash PBKDF2-SHA256 salado opcional (vacío = público)
-	AuthMaxAttempts             int           // 0 => defaultMaxAuthRetries (8)
-	AuthWindow                  time.Duration // 0 => defaultAuthWindow (5m)
-	TrustCloudflareHeaders      bool          // FG-001: confiar en CF-Connecting-IP solo tras túnel Cloudflare (quick/named)
-	TrustForwardedFor           bool          // FG-001: confiar en X-Forwarded-For solo tras proxy inverso propio
-	AuthGlobalSlowdownThreshold int           // FG-001: fallos globales en ventana antes de demorar (0 => max(16, AuthMaxAttempts*2))
-	AuthGlobalSlowdownStep      time.Duration // FG-001: demora por fallo extra global (0 => 250ms; <0 desactiva)
-	AuthGlobalSlowdownMax       time.Duration // FG-001: tope de demora global por intento (0 => 2s)
-	OnPasswordRehash            func(string)  // FG-002: callback invocado al rehashear un hash legado al iniciar sesión
+	Root                        string          // directorio de la release a servir
+	Addr                        string          // solo loopback, formato host:puerto
+	SiteConfig                  SiteConfig      // .prompt2site.json ya parseado (cero si no existe)
+	MaxConns                    int             // 0 => defaultMaxConns
+	PasswordHash                string          // PV-1: hash PBKDF2-SHA256 salado opcional (vacío = público)
+	MultiUser                   *MultiUserStore // PEC-404: cuentas locales opcionales por sitio con TOTP 2FA y audit.jsonl
+	AuthMaxAttempts             int             // 0 => defaultMaxAuthRetries (8)
+	AuthWindow                  time.Duration   // 0 => defaultAuthWindow (5m)
+	TrustCloudflareHeaders      bool            // FG-001: confiar en CF-Connecting-IP solo tras túnel Cloudflare (quick/named)
+	TrustForwardedFor           bool            // FG-001: confiar en X-Forwarded-For solo tras proxy inverso propio
+	AuthGlobalSlowdownThreshold int             // FG-001: fallos globales en ventana antes de demorar (0 => max(16, AuthMaxAttempts*2))
+	AuthGlobalSlowdownStep      time.Duration   // FG-001: demora por fallo extra global (0 => 250ms; <0 desactiva)
+	AuthGlobalSlowdownMax       time.Duration   // FG-001: tope de demora global por intento (0 => 2s)
+	OnPasswordRehash            func(string)    // FG-002: callback invocado al rehashear un hash legado al iniciar sesión
 
 	ReadHeaderTimeout time.Duration // 0 => 5 s
 	ReadTimeout       time.Duration // 0 => 10 s
@@ -43,10 +44,11 @@ type Options struct {
 type Server struct {
 	opts                   Options
 	mu                     sync.RWMutex
-	root                   string // raíz absoluta con symlinks resueltos
-	passwordHash           string // PV-1: solo hash salado, nunca texto plano
-	trustCloudflareHeaders bool   // FG-001: verdadero solo con túnel Cloudflare activo
-	trustForwardedFor      bool   // FG-001: verdadero solo con proxy propio configurado
+	root                   string          // raíz absoluta con symlinks resueltos
+	passwordHash           string          // PV-1: solo hash salado, nunca texto plano
+	multiUser              *MultiUserStore // PEC-404: almacén opcional de usuarios por sitio
+	trustCloudflareHeaders bool            // FG-001: verdadero solo con túnel Cloudflare activo
+	trustForwardedFor      bool            // FG-001: verdadero solo con proxy propio configurado
 	handler                http.Handler
 	http                   *http.Server
 	ln                     net.Listener
@@ -83,6 +85,7 @@ func New(opts Options) (*Server, error) {
 		opts:                   opts,
 		root:                   root,
 		passwordHash:           opts.PasswordHash,
+		multiUser:              opts.MultiUser,
 		trustCloudflareHeaders: opts.TrustCloudflareHeaders,
 		trustForwardedFor:      opts.TrustForwardedFor,
 		maxConns:               maxConns,
@@ -145,6 +148,19 @@ func (s *Server) currentPasswordHash() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.passwordHash
+}
+
+// SetMultiUser actualiza atómicamente el almacén multiusuario (PEC-404) sin reiniciar el servidor.
+func (s *Server) SetMultiUser(store *MultiUserStore) {
+	s.mu.Lock()
+	s.multiUser = store
+	s.mu.Unlock()
+}
+
+func (s *Server) currentMultiUser() *MultiUserStore {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.multiUser
 }
 
 // upgradePasswordHash reemplaza el hash solo si sigue siendo expectedOld (CAS),
