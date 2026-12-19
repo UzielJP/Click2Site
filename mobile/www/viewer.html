@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#1688d8">
+  <title>Suiso · Visor</title>
+  <link rel="stylesheet" href="./mobile.css">
+</head>
+<body>
+  <section id="v-standalone-shell" class="m-viewer-overlay" role="main">
+    <header class="m-viewer-topbar">
+      <button id="v-close" class="m-circle m-viewer-back" type="button" aria-label="Volver" title="Volver">‹</button>
+      <div class="m-viewer-titles">
+        <strong id="v-title">Abriendo archivo…</strong>
+        <div id="v-sub" class="m-viewer-sub">Suiso · Visor local sin internet</div>
+      </div>
+      <div id="v-multi-nav" style="display:none;align-items:center;gap:4px">
+        <button id="v-prev" class="m-circle" type="button" aria-label="Archivo anterior">‹</button>
+        <span id="v-counter" style="font-size:11px;font-weight:700;color:#1b527b">1/1</span>
+        <button id="v-next" class="m-circle" type="button" aria-label="Archivo siguiente">›</button>
+      </div>
+      <button id="v-save-btn" class="m-btn" type="button" title="Guardar en Mis archivos" hidden>💾</button>
+      <button id="v-open-app" class="m-btn" type="button" title="Abrir explorador Suiso">📁</button>
+    </header>
+    <div id="v-body" class="m-viewer-body">
+      <p class="m-empty">Preparando visor local…</p>
+    </div>
+  </section>
+
+  <div id="v-toast" class="m-toast" hidden></div>
+
+  <script src="./shared/explorer-core.js"></script>
+  <script src="./shared/file-adapter-contract.js"></script>
+  <script src="./shared/file-adapter.js"></script>
+  <script src="./shared/vendor-loader.js"></script>
+  <script src="./shared/viewers.js"></script>
+  <script src="./shared/viewers-docs.js"></script>
+  <script>
+  (function () {
+    const $ = (id) => document.getElementById(id);
+    const core = window.FischglasCore;
+    const ad = window.FischglasAdapter;
+    const bridge = window.FischglasViewerNative || window.FischglasNative || null;
+
+    let files = [];
+    let currentIdx = 0;
+    let activeHandle = null;
+    let isSendIntent = false;
+
+    function toast(msg) {
+      const t = $('v-toast');
+      if (!t) return;
+      t.textContent = msg;
+      t.hidden = false;
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => { t.hidden = true; }, 3200);
+    }
+
+    async function renderFile(idx) {
+      if (!files.length) {
+        $('v-title').textContent = 'Sin archivo';
+        $('v-sub').textContent = 'No se recibió ningún archivo legible.';
+        $('v-body').innerHTML = '<p class="m-empty">No pudimos leer el archivo recibido. Probá abrirlo desde el explorador de Suiso.</p>';
+        return;
+      }
+      currentIdx = Math.max(0, Math.min(files.length - 1, idx));
+      const item = files[currentIdx];
+
+      if (activeHandle && typeof activeHandle.cerrar === 'function') {
+        try { activeHandle.cerrar(); } catch {}
+        activeHandle = null;
+      }
+
+      const multi = $('v-multi-nav');
+      if (files.length > 1) {
+        multi.style.display = 'flex';
+        $('v-counter').textContent = (currentIdx + 1) + '/' + files.length;
+        $('v-prev').disabled = currentIdx <= 0;
+        $('v-next').disabled = currentIdx >= files.length - 1;
+      } else {
+        multi.style.display = 'none';
+      }
+
+      const saveBtn = $('v-save-btn');
+      if (saveBtn) saveBtn.hidden = !isSendIntent;
+
+      const fileName = item.fileName || 'archivo';
+      const ext = fileName.includes('.') ? fileName.slice(fileName.lastIndexOf('.')).toLowerCase() : '';
+      const viewerId = core && core.classifyViewerExtension ? core.classifyViewerExtension(fileName) : '';
+      const entry = {
+        name: fileName,
+        relPath: fileName,
+        size: Number(item.sizeBytes || 0),
+        ext,
+        viewerId,
+        category: viewerId,
+        editable: false
+      };
+      const mod = window.FischglasViewers.findForEntry(entry);
+
+      $('v-title').textContent = fileName;
+      $('v-sub').textContent = (core ? core.fmtSize(entry.size) : (entry.size + ' B')) + ' · ' + mod.nombre + ' · Solo lectura';
+
+      const body = $('v-body');
+      body.textContent = '';
+
+      if (!window.__FG_ENGINE__ || !window.__FG_ENGINE__.baseURL) {
+        if (bridge && typeof bridge.ensureEngine === 'function') {
+          try {
+            const raw = bridge.ensureEngine();
+            const parsed = raw ? JSON.parse(raw) : null;
+            if (parsed && parsed.baseURL && parsed.token) {
+              window.__FG_ENGINE__ = Object.assign({}, window.__FG_ENGINE__ || {}, parsed);
+            }
+          } catch {}
+        }
+      }
+
+      if (!window.__FG_ENGINE__ || !window.__FG_ENGINE__.baseURL) {
+        body.innerHTML = '<div class="m-card"><h3>Motor local iniciando…</h3><p>Esperá un segundo mientras arranca el motor local de Suiso en 127.0.0.1.</p></div>';
+        return;
+      }
+
+      const rootDir = item.cacheDir || '';
+      try {
+        activeHandle = await mod.abrir(
+          body,
+          Object.assign({}, entry, { url: ad.fileURL(rootDir, fileName, false) }),
+          {
+            root: rootDir,
+            adapter: ad,
+            puedeGuardar: false,
+            standalone: true,
+            notificar: toast,
+            onRefresh: () => {},
+            onPlayAudio: (a) => {
+              if (bridge && typeof bridge.updateMediaState === 'function') {
+                try { bridge.updateMediaState(String((a && a.name) || fileName), 'Suiso', true); } catch {}
+              }
+            }
+          }
+        );
+      } catch (err) {
+        body.textContent = 'No se pudo abrir el archivo: ' + (err && err.message ? err.message : String(err));
+      }
+    }
+
+    window.__FG_UPDATE_ENGINE__ = function (cfg) {
+      if (!cfg || !cfg.baseURL || !cfg.token) return;
+      const had = !!(window.__FG_ENGINE__ && window.__FG_ENGINE__.baseURL);
+      window.__FG_ENGINE__ = Object.assign({}, window.__FG_ENGINE__ || {}, cfg);
+      if (!had && files.length) {
+        renderFile(currentIdx);
+      }
+    };
+
+    window.__FG_OPEN_VIEWER_FILES__ = function (payload) {
+      if (!payload) return;
+      files = Array.isArray(payload.files) ? payload.files : [];
+      isSendIntent = !!payload.isSend;
+      renderFile(0);
+    };
+
+    window.__FG_VIEWER_BACK__ = function () {
+      return false;
+    };
+
+    $('v-close').onclick = () => {
+      if (activeHandle && typeof activeHandle.cerrar === 'function') {
+        try { activeHandle.cerrar(); } catch {}
+      }
+      if (bridge && typeof bridge.closeViewer === 'function') {
+        bridge.closeViewer();
+      } else {
+        window.history.back();
+      }
+    };
+
+    $('v-open-app').onclick = () => {
+      if (bridge && typeof bridge.openMainExplorer === 'function') {
+        bridge.openMainExplorer();
+      }
+    };
+
+    $('v-save-btn').onclick = () => {
+      const item = files[currentIdx];
+      if (!item || !bridge || typeof bridge.saveCurrentToDownloads !== 'function') return;
+      try {
+        const saved = bridge.saveCurrentToDownloads(item.cacheDir, item.fileName);
+        if (saved) toast('Guardado en: ' + saved);
+        else toast('No se pudo guardar en Descargas (revisá permisos de almacenamiento).');
+      } catch (e) {
+        toast('Error al guardar: ' + e.message);
+      }
+    };
+
+    $('v-prev').onclick = () => { if (currentIdx > 0) renderFile(currentIdx - 1); };
+    $('v-next').onclick = () => { if (currentIdx + 1 < files.length) renderFile(currentIdx + 1); };
+
+    if (window.__FG_STANDALONE__ && window.__FG_STANDALONE__.ready) {
+      files = Array.isArray(window.__FG_STANDALONE__.files) ? window.__FG_STANDALONE__.files : [];
+      isSendIntent = !!window.__FG_STANDALONE__.isSend;
+      renderFile(0);
+    }
+  })();
+  </script>
+</body>
+</html>
