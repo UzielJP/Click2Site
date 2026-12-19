@@ -108,9 +108,18 @@ test('classifyViewerExtension mapea los 20 formatos + unsupported (21 visores)',
   }
   assert.equal(seen.size, 21);
 
-  // Formatos adicionales incorporados (CBR, XLS/ODS, ODT/ODP, RTF, PUB/DOC/PPT, 3D, SQLite, Jupyter, Diff, código).
+  // Formatos adicionales incorporados (CBR/CB7, RAR/7Z/XZ, HEIC/HEIF/TIFF/PSD, XLS/ODS, ODT/ODP, RTF, PUB/DOC/PPT, 3D, SQLite, Jupyter, Diff, código).
   const extra = {
     'tomo1.cbr': 'cbz',
+    'tomo2.cb7': 'cbz',
+    'archivo.rar': 'archive',
+    'respaldo.7z': 'archive',
+    'paquete.xz': 'archive',
+    'foto-iphone.heic': 'image',
+    'foto-hdr.heif': 'image',
+    'escaner.tif': 'image',
+    'impresion.tiff': 'image',
+    'diseno.psd': 'image',
     'planilla.xls': 'xlsx',
     'calc.ods': 'xlsx',
     'escrito.odt': 'odt',

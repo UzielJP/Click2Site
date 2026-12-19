@@ -383,6 +383,14 @@ func classifyFile(ext, name string) (cat, viewerID string, viewable, editable, i
 			mimeType = "image/" + strings.TrimPrefix(ext, ".")
 		}
 		return "image", "image", true, true, false, mimeType
+	case ".heic":
+		return "image", "image", true, true, false, "image/heic"
+	case ".heif":
+		return "image", "image", true, true, false, "image/heif"
+	case ".tif", ".tiff":
+		return "image", "image", true, true, false, "image/tiff"
+	case ".psd":
+		return "image", "image", true, true, false, "image/vnd.adobe.photoshop"
 	case ".svg":
 		return "web", "isolated-web", true, true, true, "image/svg+xml"
 	case ".html", ".htm":
@@ -424,10 +432,18 @@ func classifyFile(ext, name string) (cat, viewerID string, viewable, editable, i
 			mimeType = "application/zip"
 		}
 		return "archive", "archive", true, false, false, mimeType
+	case ".rar":
+		return "archive", "archive", true, false, false, "application/vnd.rar"
+	case ".7z":
+		return "archive", "archive", true, false, false, "application/x-7z-compressed"
+	case ".xz":
+		return "archive", "archive", true, false, false, "application/x-xz"
 	case ".cbz":
 		return "ebook", "cbz", true, false, false, "application/vnd.comicbook+zip"
 	case ".cbr":
 		return "ebook", "cbz", true, false, false, "application/vnd.comicbook-rar"
+	case ".cb7":
+		return "ebook", "cbz", true, false, false, "application/x-cb7"
 	case ".epub":
 		return "ebook", "epub", true, false, false, "application/epub+zip"
 	case ".apk":

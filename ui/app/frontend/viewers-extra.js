@@ -14,8 +14,241 @@
   if (!V) return;
   const { register, el, fmtSize } = V;
 
-  function renderRichDocument(contenedor, doc) {
+  // 0. DECODIFICADORES OFFLINE DE IMÁGENES ESPECIALES (.heic/.heif, .tif/.tiff, .psd)
+  async function decodeSpecialImage(archivo, ctx, ui) {
+    const ext = String(ui && ui.ext || archivo.ext || '').toLowerCase();
+    const cleanups = [];
+    const buf = await V.fetchFileBuffer(archivo, ctx);
+
+    if (ext === '.heic' || ext === '.heif') {
+      ui.status.textContent = 'Decodificando HEIC/HEIF (heic2any offline)…';
+      const heic2any = await global.SuisoVendor.loadHeic2Any();
+      const srcBlob = new Blob([buf], { type: ext === '.heif' ? 'image/heif' : 'image/heic' });
+      const converted = await heic2any({ blob: srcBlob, toType: 'image/png', quality: 0.92 });
+      const outBlob = Array.isArray(converted) ? converted[0] : converted;
+      const objUrl = URL.createObjectURL(outBlob);
+      cleanups.push(() => { try { URL.revokeObjectURL(objUrl); } catch {} });
+      ui.img.src = objUrl;
+      ui.img.onload = () => {
+        ui.status.textContent = ext.toUpperCase().slice(1) + ' decodificado offline · ' + ui.img.naturalWidth + ' × ' + ui.img.naturalHeight + ' px';
+        if (ui.applyImgZoom) ui.applyImgZoom();
+      };
+      return { cleanup: () => cleanups.forEach((fn) => fn()) };
+    }
+
+    if (ext === '.tif' || ext === '.tiff') {
+      ui.status.textContent = 'Decodificando TIFF (UTIF2 offline)…';
+      const UTIF = await global.SuisoVendor.loadUTIF();
+      const ifds = UTIF.decode(buf);
+      if (!ifds || !ifds.length) throw new Error('Archivo TIFF vacío o dañado.');
+
+      let activePage = 0;
+      const pageUrls = new Map();
+
+      function showTiffPage(idx) {
+        activePage = Math.max(0, Math.min(ifds.length - 1, idx));
+        const ifd = ifds[activePage];
+        if (!pageUrls.has(activePage)) {
+          UTIF.decodeImage(buf, ifd);
+          const rgba = UTIF.toRGBA8(ifd);
+          const w = ifd.width || 1;
+          const h = ifd.height || 1;
+          const cv = document.createElement('canvas');
+          cv.width = w;
+          cv.height = h;
+          const c2d = cv.getContext('2d');
+          const imgData = c2d.createImageData(w, h);
+          imgData.data.set(rgba);
+          c2d.putImageData(imgData, 0, 0);
+          pageUrls.set(activePage, { url: cv.toDataURL('image/png'), w, h });
+        }
+        const rendered = pageUrls.get(activePage);
+        ui.img.src = rendered.url;
+        ui.status.textContent = 'TIFF · ' + rendered.w + ' × ' + rendered.h + ' px' + (ifds.length > 1 ? (' · Pág. ' + (activePage + 1) + '/' + ifds.length) : '');
+        if (ui.applyImgZoom) ui.applyImgZoom();
+      }
+
+      if (ifds.length > 1 && ui.specialBox) {
+        ui.specialBox.classList.remove('hidden');
+        ui.specialBox.textContent = '';
+        const pBar = el('div', { className: 'v-toolbar' });
+        const bPrev = el('button', { className: 'pill-btn silver sm', type: 'button' }, '‹ Pág. anterior');
+        const pLbl = el('strong', {}, 'Página 1 / ' + ifds.length);
+        const bNext = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Pág. siguiente ›');
+        const update = (next) => {
+          showTiffPage(next);
+          pLbl.textContent = 'Página ' + (activePage + 1) + ' / ' + ifds.length;
+          bPrev.disabled = activePage <= 0;
+          bNext.disabled = activePage >= ifds.length - 1;
+        };
+        bPrev.onclick = () => update(activePage - 1);
+        bNext.onclick = () => update(activePage + 1);
+        bPrev.disabled = true;
+        pBar.append(bPrev, pLbl, bNext);
+        ui.specialBox.appendChild(pBar);
+      }
+
+      showTiffPage(0);
+      return { cleanup: () => cleanups.forEach((fn) => fn()) };
+    }
+
+    if (ext === '.psd') {
+      ui.status.textContent = 'Decodificando Photoshop PSD (ag-psd offline)…';
+      const agPsd = await global.SuisoVendor.loadAgPsd();
+      const psd = agPsd.readPsd(buf, { skipLayerImageData: false, skipCompositeImageData: false });
+
+      function canvasToUrl(cv) {
+        return cv && typeof cv.toDataURL === 'function' ? cv.toDataURL('image/png') : '';
+      }
+
+      let compositeCanvas = psd.canvas || null;
+      if (!compositeCanvas && psd.width && psd.height) {
+        compositeCanvas = document.createElement('canvas');
+        compositeCanvas.width = psd.width;
+        compositeCanvas.height = psd.height;
+        const c2d = compositeCanvas.getContext('2d');
+        const drawLayers = (list) => {
+          (list || []).forEach((ly) => {
+            if (ly.hidden) return;
+            if (ly.children && ly.children.length) {
+              drawLayers(ly.children);
+            } else if (ly.canvas) {
+              c2d.save();
+              c2d.globalAlpha = ly.opacity != null ? ly.opacity : 1;
+              c2d.drawImage(ly.canvas, ly.left || 0, ly.top || 0);
+              c2d.restore();
+            }
+          });
+        };
+        drawLayers(psd.children);
+      }
+
+      const compUrl = canvasToUrl(compositeCanvas);
+      if (!compUrl) throw new Error('El PSD no contiene imagen compuesta ni capas renderizables.');
+      ui.img.src = compUrl;
+      ui.status.textContent = 'PSD · ' + (psd.width || ui.img.naturalWidth) + ' × ' + (psd.height || ui.img.naturalHeight) + ' px';
+      if (ui.applyImgZoom) ui.applyImgZoom();
+
+      // Panel discreto de capas para inspeccionar composición o capas individuales.
+      const flatLayers = [];
+      function collectLayers(list, depth) {
+        (list || []).forEach((ly) => {
+          flatLayers.push({ layer: ly, depth });
+          if (ly.children && ly.children.length) collectLayers(ly.children, depth + 1);
+        });
+      }
+      collectLayers(psd.children, 0);
+
+      if (flatLayers.length && ui.specialBox) {
+        ui.specialBox.classList.remove('hidden');
+        ui.specialBox.textContent = '';
+        const lBar = el('div', { className: 'v-toolbar' });
+        const selLayer = el('select', { className: 'aero-select sm', style: { maxWidth: '280px' }, 'aria-label': 'Capas PSD' });
+        selLayer.appendChild(el('option', { value: '-1' }, 'Vista compuesta (' + flatLayers.length + ' capas)'));
+        flatLayers.forEach((item, idx) => {
+          const ly = item.layer;
+          const prefix = item.depth > 0 ? '  '.repeat(Math.min(3, item.depth)) + '↳ ' : '';
+          const vis = ly.hidden ? ' [oculta]' : '';
+          selLayer.appendChild(el('option', { value: String(idx) }, prefix + (ly.name || ('Capa ' + (idx + 1))) + vis));
+        });
+        selLayer.onchange = () => {
+          const idx = Number(selLayer.value);
+          if (idx < 0) {
+            ui.img.src = compUrl;
+            ui.status.textContent = 'PSD compuesto · ' + psd.width + ' × ' + psd.height + ' px';
+          } else {
+            const ly = flatLayers[idx] && flatLayers[idx].layer;
+            const u = ly && ly.canvas ? canvasToUrl(ly.canvas) : '';
+            if (u) {
+              ui.img.src = u;
+              ui.status.textContent = 'Capa: ' + (ly.name || ('#' + (idx + 1))) + ' (' + ly.canvas.width + ' × ' + ly.canvas.height + ' px)';
+            } else {
+              ui.img.src = compUrl;
+              ui.status.textContent = 'Capa sin mapa de píxeles propio (mostrando compuesta).';
+            }
+          }
+          if (ui.applyImgZoom) ui.applyImgZoom();
+        };
+        lBar.append(el('span', { className: 'muted-note' }, 'Capas PSD:'), selLayer);
+        ui.specialBox.appendChild(lBar);
+      }
+
+      return { cleanup: () => cleanups.forEach((fn) => fn()) };
+    }
+
+    ui.img.src = archivo.url;
+    return { cleanup: () => {} };
+  }
+  V.decodeSpecialImage = decodeSpecialImage;
+
+  // Helper natural para puente local LibreOffice en PC (.pub/.doc/.ppt/.odt/.odp):
+  // si soffice está instalado en PC, renderiza silenciosamente en PDF.js con un toggle discreto
+  // "Vista sin formato / extraer texto"; si no está instalado (o en Android), usa el visor offline sin alertas.
+  async function openWithNaturalLibreOffice(contenedor, archivo, ctx, renderOfflineFn) {
+    let loAvailable = false;
+    if (ctx.adapter && typeof ctx.adapter.officeCapabilities === 'function' && typeof ctx.adapter.fetchOfficePdfBuffer === 'function') {
+      try {
+        const caps = await ctx.adapter.officeCapabilities();
+        loAvailable = !!(caps && caps.available);
+      } catch {}
+    }
+
+    let closed = false;
+    let activeHandle = null;
+
+    async function showOffline(canSwitchBackToLO) {
+      if (activeHandle && activeHandle.cerrar) { try { activeHandle.cerrar(); } catch {} activeHandle = null; }
+      const backBtn = canSwitchBackToLO
+        ? el('button', { className: 'pill-btn blue sm', type: 'button' }, 'Vista fiel (LibreOffice)')
+        : null;
+      if (backBtn) backBtn.onclick = () => { showLibreOffice(); };
+      activeHandle = await renderOfflineFn(backBtn);
+    }
+
+    async function showLibreOffice() {
+      if (activeHandle && activeHandle.cerrar) { try { activeHandle.cerrar(); } catch {} activeHandle = null; }
+      const bRaw = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Vista sin formato / extraer texto');
+      bRaw.onclick = () => { showOffline(true); };
+      activeHandle = await V.renderPDFViewer(contenedor, archivo, ctx, {
+        loadingText: 'Preparando vista fiel con LibreOffice local…',
+        badgeText: 'LibreOffice local',
+        memKey: 'fg_office_pdf_' + archivo.relPath,
+        extraButtons: [bRaw],
+        enablePdfLibStudio: false,
+        loadBuffer: () => ctx.adapter.fetchOfficePdfBuffer(ctx.root, archivo.relPath),
+        fallbackUrl: ctx.adapter.officePdfURL ? ctx.adapter.officePdfURL(ctx.root, archivo.relPath) : archivo.url,
+        onError: async () => {
+          // Degradación completamente natural al visor offline Go/JS sin popups de error.
+          if (!closed) {
+            await showOffline(false);
+          }
+          return { irA() {}, cerrar() {} };
+        }
+      });
+    }
+
+    if (loAvailable && typeof V.renderPDFViewer === 'function') {
+      await showLibreOffice();
+    } else {
+      await showOffline(false);
+    }
+
+    return {
+      irA(pos) { if (activeHandle && activeHandle.irA) activeHandle.irA(pos); },
+      cerrar() {
+        closed = true;
+        if (activeHandle && activeHandle.cerrar) { try { activeHandle.cerrar(); } catch {} activeHandle = null; }
+      }
+    };
+  }
+
+  function renderRichDocument(contenedor, doc, extraToolbarBtn) {
     contenedor.textContent = '';
+    if (extraToolbarBtn) {
+      const bar = el('div', { className: 'v-toolbar' });
+      bar.appendChild(extraToolbarBtn);
+      contenedor.appendChild(bar);
+    }
     if (doc.notice) {
       contenedor.appendChild(el('div', { className: 'aero-callout-blue' }, doc.notice));
     }
@@ -50,99 +283,104 @@
     contenedor.appendChild(page);
   }
 
-  // 1. LIBREOFFICE WRITER (.odt)
+  // 1. LIBREOFFICE WRITER (.odt) — natural PC bridge + offline Go parser
   register({
     id: 'odt',
     nombre: 'OpenDocument (.odt)',
     extensiones: ['.odt'],
     puedeEditar: false,
     async abrir(contenedor, archivo, ctx) {
-      contenedor.textContent = 'Leyendo documento OpenDocument (.odt)…';
-      const doc = await ctx.adapter.readODT(ctx.root, archivo.relPath);
-      renderRichDocument(contenedor, doc);
-      return { irA() {}, cerrar() {} };
+      return openWithNaturalLibreOffice(contenedor, archivo, ctx, async (backBtn) => {
+        contenedor.textContent = 'Leyendo documento OpenDocument (.odt)…';
+        const doc = await ctx.adapter.readODT(ctx.root, archivo.relPath);
+        renderRichDocument(contenedor, doc, backBtn);
+        return { irA() {}, cerrar() {} };
+      });
     }
   });
 
-  // 2. LIBREOFFICE IMPRESS (.odp) — pantalla completa de diapositivas
+  // 2. LIBREOFFICE IMPRESS (.odp) — natural PC bridge + pantalla completa offline
   register({
     id: 'odp',
     nombre: 'Presentación (.odp)',
     extensiones: ['.odp'],
     puedeEditar: false,
     async abrir(contenedor, archivo, ctx) {
-      contenedor.textContent = 'Leyendo presentación OpenDocument (.odp)…';
-      const pres = await ctx.adapter.readODP(ctx.root, archivo.relPath);
-      contenedor.textContent = '';
-      let idx = 0;
+      return openWithNaturalLibreOffice(contenedor, archivo, ctx, async (backBtn) => {
+        contenedor.textContent = 'Leyendo presentación OpenDocument (.odp)…';
+        const pres = await ctx.adapter.readODP(ctx.root, archivo.relPath);
+        contenedor.textContent = '';
+        let idx = 0;
 
-      const bar = el('div', { className: 'v-toolbar' });
-      const bPrev = el('button', { className: 'pill-btn silver sm', type: 'button' }, '‹ Anterior');
-      const lbl = el('strong');
-      const bNext = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Siguiente ›');
-      bar.append(bPrev, lbl, bNext);
+        const bar = el('div', { className: 'v-toolbar' });
+        const bPrev = el('button', { className: 'pill-btn silver sm', type: 'button' }, '‹ Anterior');
+        const lbl = el('strong');
+        const bNext = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Siguiente ›');
+        bar.append(bPrev, lbl, bNext);
+        if (backBtn) bar.appendChild(backBtn);
 
-      const stageWrap = el('div', { className: 'v-pptx-wrap' });
-      const stage = el('div', { className: 'v-pptx-stage' });
-      stageWrap.appendChild(stage);
-      const thumbs = el('div', { className: 'v-pptx-thumbs' });
-      contenedor.append(bar, stageWrap, thumbs);
+        const stageWrap = el('div', { className: 'v-pptx-wrap' });
+        const stage = el('div', { className: 'v-pptx-stage' });
+        stageWrap.appendChild(stage);
+        const thumbs = el('div', { className: 'v-pptx-thumbs' });
+        contenedor.append(bar, stageWrap, thumbs);
 
-      function draw() {
-        const s = pres.slides[idx];
-        lbl.textContent = 'Diapositiva ' + (idx + 1) + ' / ' + pres.slides.length;
-        bPrev.disabled = idx <= 0;
-        bNext.disabled = idx >= pres.slides.length - 1;
-        stage.textContent = '';
-        thumbs.textContent = '';
-        (pres.slides || []).forEach((_, i) => {
-          const b = el('button', { className: 'v-pptx-thumb' + (i === idx ? ' active' : ''), type: 'button' }, String(i + 1));
-          b.onclick = () => { idx = i; draw(); };
-          thumbs.appendChild(b);
-        });
-        if (!s) return;
-        (s.placedImages || []).forEach((im) => {
-          const img = el('img', { src: im.dataUri, alt: im.name, className: 'v-pptx-img' });
-          if (im.wPercent > 0 && im.hPercent > 0) {
-            Object.assign(img.style, {
-              position: 'absolute',
-              left: im.xPercent + '%',
-              top: im.yPercent + '%',
-              width: im.wPercent + '%',
-              height: im.hPercent + '%'
-            });
-          }
-          stage.appendChild(img);
-        });
-        (s.boxes || []).forEach((bx) => {
-          const box = el('div', { className: 'v-pptx-box' }, bx.text);
-          if (bx.wPercent > 0) {
-            Object.assign(box.style, {
-              position: 'absolute',
-              left: bx.xPercent + '%',
-              top: bx.yPercent + '%',
-              width: bx.wPercent + '%',
-              minHeight: bx.hPercent + '%'
-            });
-          }
-          if (bx.fontPt) box.style.fontSize = Math.max(12, Math.min(28, bx.fontPt)) + 'px';
-          stage.appendChild(box);
-        });
-      }
+        function draw() {
+          const s = pres.slides[idx];
+          lbl.textContent = 'Diapositiva ' + (idx + 1) + ' / ' + pres.slides.length;
+          bPrev.disabled = idx <= 0;
+          bNext.disabled = idx >= pres.slides.length - 1;
+          stage.textContent = '';
+          thumbs.textContent = '';
+          (pres.slides || []).forEach((_, i) => {
+            const b = el('button', { className: 'v-pptx-thumb' + (i === idx ? ' active' : ''), type: 'button' }, String(i + 1));
+            b.onclick = () => { idx = i; draw(); };
+            thumbs.appendChild(b);
+          });
+          if (!s) return;
+          (s.placedImages || []).forEach((im) => {
+            const img = el('img', { src: im.dataUri, alt: im.name, className: 'v-pptx-img' });
+            if (im.wPercent > 0 && im.hPercent > 0) {
+              Object.assign(img.style, {
+                position: 'absolute',
+                left: im.xPercent + '%',
+                top: im.yPercent + '%',
+                width: im.wPercent + '%',
+                height: im.hPercent + '%'
+              });
+            }
+            stage.appendChild(img);
+          });
+          (s.boxes || []).forEach((bx) => {
+            const box = el('div', { className: 'v-pptx-box' }, bx.text);
+            if (bx.wPercent > 0) {
+              Object.assign(box.style, {
+                position: 'absolute',
+                left: bx.xPercent + '%',
+                top: bx.yPercent + '%',
+                width: bx.wPercent + '%',
+                minHeight: bx.hPercent + '%'
+              });
+            }
+            if (bx.fontPt) box.style.fontSize = Math.max(12, Math.min(28, bx.fontPt)) + 'px';
+            stage.appendChild(box);
+          });
+        }
 
-      bPrev.onclick = () => { if (idx > 0) { idx--; draw(); } };
-      bNext.onclick = () => { if (idx < pres.slides.length - 1) { idx++; draw(); } };
-      const unbindSwipe = V.attachSwipe ? V.attachSwipe(stageWrap, () => bNext.click(), () => bPrev.click()) : null;
-      const keyHandler = (ev) => {
-        if (ev.key === 'ArrowRight' || ev.key === ' ') { ev.preventDefault(); bNext.click(); }
-        else if (ev.key === 'ArrowLeft') { ev.preventDefault(); bPrev.click(); }
-      };
-      document.addEventListener('keydown', keyHandler);
-      draw();
-      return {
-        irA(pos) { if (String(pos).startsWith('slide=')) { idx = Math.max(0, Math.min(pres.slides.length - 1, Number(String(pos).slice(6)) || 0)); draw(); } },
-        cerrar() { if (unbindSwipe) unbindSwipe(); document.removeEventListener('keydown', keyHandler); }
-      };
+        bPrev.onclick = () => { if (idx > 0) { idx--; draw(); } };
+        bNext.onclick = () => { if (idx < pres.slides.length - 1) { idx++; draw(); } };
+        const unbindSwipe = V.attachSwipe ? V.attachSwipe(stageWrap, () => bNext.click(), () => bPrev.click()) : null;
+        const keyHandler = (ev) => {
+          if (ev.key === 'ArrowRight' || ev.key === ' ') { ev.preventDefault(); bNext.click(); }
+          else if (ev.key === 'ArrowLeft') { ev.preventDefault(); bPrev.click(); }
+        };
+        document.addEventListener('keydown', keyHandler);
+        draw();
+        return {
+          irA(pos) { if (String(pos).startsWith('slide=')) { idx = Math.max(0, Math.min(pres.slides.length - 1, Number(String(pos).slice(6)) || 0)); draw(); } },
+          cerrar() { if (unbindSwipe) unbindSwipe(); document.removeEventListener('keydown', keyHandler); }
+        };
+      });
     }
   });
 
@@ -160,17 +398,19 @@
     }
   });
 
-  // 4. BINARIOS LEGADOS OLE2 (.pub Publisher, .doc, .ppt)
+  // 4. BINARIOS LEGADOS OLE2 (.pub Publisher, .doc, .ppt) — natural PC bridge + offline Go extractor
   register({
     id: 'legacy-office',
     nombre: 'Documento legado (.pub/.doc/.ppt)',
     extensiones: ['.pub', '.doc', '.ppt'],
     puedeEditar: false,
     async abrir(contenedor, archivo, ctx) {
-      contenedor.textContent = 'Extrayendo vista previa del archivo binario legado…';
-      const doc = await ctx.adapter.readLegacyDoc(ctx.root, archivo.relPath);
-      renderRichDocument(contenedor, doc);
-      return { irA() {}, cerrar() {} };
+      return openWithNaturalLibreOffice(contenedor, archivo, ctx, async (backBtn) => {
+        contenedor.textContent = 'Extrayendo vista previa del archivo binario legado…';
+        const doc = await ctx.adapter.readLegacyDoc(ctx.root, archivo.relPath);
+        renderRichDocument(contenedor, doc, backBtn);
+        return { irA() {}, cerrar() {} };
+      });
     }
   });
 
@@ -400,6 +640,217 @@
     return normalizeMesh(verts, faces);
   }
 
+  function hasWebGLSupport() {
+    try {
+      const testCanvas = document.createElement('canvas');
+      return !!(testCanvas.getContext('webgl2') || testCanvas.getContext('webgl') || testCanvas.getContext('experimental-webgl'));
+    } catch {
+      return false;
+    }
+  }
+
+  async function openModel3DWebGL(contenedor, buf, ext) {
+    const THREE = await global.SuisoVendor.loadThreeJS();
+    contenedor.textContent = '';
+
+    let wireframe = false;
+    let shadowsOn = true;
+    let autoSpin = false;
+    let destroyed = false;
+    let rafId = 0;
+
+    const bar = el('div', { className: 'v-toolbar' });
+    const bWire = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Malla');
+    const bShadow = el('button', { className: 'pill-btn blue sm', type: 'button' }, 'Sombras');
+    const bSpin = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Auto-girar');
+    const bReset = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Restablecer');
+    const stats = el('span', { className: 'muted-note' }, 'WebGL PBR (Three.js offline) · Arrastrá para orbitar');
+    bar.append(bWire, bShadow, bSpin, bReset, stats);
+
+    const host = el('div', {
+      className: 'v-3d-canvas',
+      style: { width: '100%', height: 'calc(100vh - 165px)', minHeight: '360px', position: 'relative', overflow: 'hidden', borderRadius: '10px', background: 'linear-gradient(180deg, #e7f3fc 0%, #f5fafe 60%, #ddebf5 100%)' }
+    });
+    contenedor.append(bar, host);
+
+    const w0 = Math.max(320, host.clientWidth || 720);
+    const h0 = Math.max(300, host.clientHeight || 480);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: false });
+    renderer.setPixelRatio(Math.min(2, global.devicePixelRatio || 1));
+    renderer.setSize(w0, h0);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    if (THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
+    if (THREE.ACESFilmicToneMapping) {
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.1;
+    }
+    renderer.domElement.style.display = 'block';
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    host.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(45, w0 / h0, 0.01, 1000);
+
+    // Iluminación PBR de estudio (hemisferio + luz clave con sombra + luz de relleno)
+    const hemi = new THREE.HemisphereLight(0xf5fbff, 0x7c97ad, 0.95);
+    scene.add(hemi);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+    keyLight.position.set(4, 7, 5);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.width = 1024;
+    keyLight.shadow.mapSize.height = 1024;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+    const rimLight = new THREE.DirectionalLight(0x88cfff, 0.55);
+    rimLight.position.set(-5, 3, -4);
+    scene.add(rimLight);
+
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(24, 24),
+      new THREE.ShadowMaterial({ opacity: 0.18 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    const grid = new THREE.GridHelper(10, 20, 0x7aa7c7, 0xc3dceb);
+    grid.material.opacity = 0.45;
+    grid.material.transparent = true;
+    scene.add(grid);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+
+    let rootObj = null;
+    if (ext === '.glb' || ext === '.gltf') {
+      const loader = new THREE.GLTFLoader();
+      const gltf = await new Promise((resolve, reject) => {
+        loader.parse(ext === '.glb' ? buf : new TextDecoder().decode(buf), '', resolve, reject);
+      });
+      rootObj = gltf.scene || (gltf.scenes && gltf.scenes[0]) || new THREE.Group();
+    } else if (ext === '.stl') {
+      const loader = new THREE.STLLoader();
+      const geom = loader.parse(buf);
+      geom.computeVertexNormals();
+      const mat = new THREE.MeshStandardMaterial({ color: 0x3b95d6, metalness: 0.25, roughness: 0.45 });
+      rootObj = new THREE.Mesh(geom, mat);
+    } else if (ext === '.obj') {
+      const loader = new THREE.OBJLoader();
+      rootObj = loader.parse(new TextDecoder().decode(buf));
+    } else {
+      throw new Error('Formato 3D no reconocido: ' + ext);
+    }
+
+    let meshCount = 0;
+    let triCount = 0;
+    const materials = [];
+    rootObj.traverse((node) => {
+      if (!node.isMesh) return;
+      meshCount++;
+      node.castShadow = true;
+      node.receiveShadow = true;
+      if (node.geometry) {
+        if (!node.geometry.attributes.normal) node.geometry.computeVertexNormals();
+        if (node.geometry.index) triCount += Math.floor(node.geometry.index.count / 3);
+        else if (node.geometry.attributes.position) triCount += Math.floor(node.geometry.attributes.position.count / 3);
+      }
+      if (!node.material) {
+        node.material = new THREE.MeshStandardMaterial({ color: 0x4ca2e0, metalness: 0.2, roughness: 0.5 });
+      }
+      const list = Array.isArray(node.material) ? node.material : [node.material];
+      list.forEach((m) => materials.push(m));
+    });
+
+    // Normalizar tamaño y centrar sobre el plano Y=0
+    const box = new THREE.Box3().setFromObject(rootObj);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z) || 1;
+    const normScale = 2.6 / maxDim;
+    rootObj.scale.multiplyScalar(normScale);
+    rootObj.position.set(-center.x * normScale, -box.min.y * normScale, -center.z * normScale);
+    scene.add(rootObj);
+
+    const fitHeight = Math.max(0.6, (size.y * normScale) * 0.5);
+    function resetCamera() {
+      camera.position.set(3.2, fitHeight + 1.8, 3.6);
+      controls.target.set(0, fitHeight, 0);
+      controls.update();
+    }
+    resetCamera();
+
+    stats.textContent = 'WebGL PBR · ' + meshCount + ' malla(s) · ' + triCount.toLocaleString('es-AR') + ' triángulos · Arrastrá para orbitar';
+
+    bWire.onclick = () => {
+      wireframe = !wireframe;
+      bWire.textContent = wireframe ? 'Sólido' : 'Malla';
+      bWire.className = 'pill-btn ' + (wireframe ? 'blue' : 'silver') + ' sm';
+      materials.forEach((m) => { if ('wireframe' in m) m.wireframe = wireframe; });
+    };
+    bShadow.onclick = () => {
+      shadowsOn = !shadowsOn;
+      renderer.shadowMap.enabled = shadowsOn;
+      keyLight.castShadow = shadowsOn;
+      ground.visible = shadowsOn;
+      bShadow.className = 'pill-btn ' + (shadowsOn ? 'blue' : 'silver') + ' sm';
+      materials.forEach((m) => { m.needsUpdate = true; });
+    };
+    bSpin.onclick = () => {
+      autoSpin = !autoSpin;
+      bSpin.className = 'pill-btn ' + (autoSpin ? 'blue' : 'silver') + ' sm';
+    };
+    bReset.onclick = () => {
+      autoSpin = false;
+      bSpin.className = 'pill-btn silver sm';
+      wireframe = false;
+      bWire.textContent = 'Malla';
+      bWire.className = 'pill-btn silver sm';
+      materials.forEach((m) => { if ('wireframe' in m) m.wireframe = false; });
+      resetCamera();
+    };
+
+    const onResize = () => {
+      if (destroyed) return;
+      const w = Math.max(300, host.clientWidth || 720);
+      const h = Math.max(280, host.clientHeight || 480);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    };
+    global.addEventListener('resize', onResize);
+
+    function animate() {
+      if (destroyed) return;
+      rafId = requestAnimationFrame(animate);
+      if (autoSpin) rootObj.rotation.y += 0.008;
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    return {
+      irA() {},
+      cerrar() {
+        destroyed = true;
+        if (rafId) cancelAnimationFrame(rafId);
+        global.removeEventListener('resize', onResize);
+        try { controls.dispose(); } catch {}
+        scene.traverse((obj) => {
+          if (obj.geometry && obj.geometry.dispose) obj.geometry.dispose();
+          if (obj.material) {
+            const ms = Array.isArray(obj.material) ? obj.material : [obj.material];
+            ms.forEach((m) => { if (m && m.dispose) m.dispose(); });
+          }
+        });
+        try { renderer.dispose(); } catch {}
+      }
+    };
+  }
+
   register({
     id: 'model3d',
     nombre: 'Modelo 3D (.glb/.gltf/.stl/.obj)',
@@ -408,7 +859,18 @@
     async abrir(contenedor, archivo, ctx) {
       contenedor.textContent = 'Cargando modelo 3D…';
       const buf = await V.fetchFileBuffer(archivo, ctx);
-      const ext = String(archivo.ext || '').toLowerCase();
+      const ext = String(archivo.ext || '').toLowerCase() || (String(archivo.name || '').match(/\.[^.]+$/) || [''])[0].toLowerCase();
+
+      // 1. Intentar WebGL 3D real con Three.js (PBR, luces, sombras, texturas, OrbitControls).
+      if (hasWebGLSupport() && global.SuisoVendor && typeof global.SuisoVendor.loadThreeJS === 'function') {
+        try {
+          return await openModel3DWebGL(contenedor, buf, ext);
+        } catch (_) {
+          // Respaldo limpio al renderizador 2D por software si WebGL o el modelo falla.
+        }
+      }
+
+      // 2. Respaldo Canvas 2D software renderer cero-CDN (cuando no hay WebGL disponible).
       let mesh;
       if (ext === '.obj') mesh = parseOBJ(new TextDecoder().decode(buf));
       else if (ext === '.stl') mesh = parseSTL(buf);
@@ -423,7 +885,7 @@
       const bReset = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Restablecer');
       const bIn = el('button', { className: 'pill-btn silver sm', type: 'button' }, '+');
       const bOut = el('button', { className: 'pill-btn silver sm', type: 'button' }, '−');
-      const stats = el('span', { className: 'muted-note' }, mesh.verts.length + ' vértices · ' + mesh.faces.length + ' caras · Arrastrá para rotar');
+      const stats = el('span', { className: 'muted-note' }, 'Modo software 2D · ' + mesh.verts.length + ' vértices · ' + mesh.faces.length + ' caras · Arrastrá para rotar');
       bar.append(bWire, bOut, bIn, bReset, stats);
 
       const canvas = el('canvas', { className: 'v-3d-canvas' });

@@ -1,5 +1,8 @@
 Windows Registry Editor Version 5.00
 
+[HKEY_CURRENT_USER\Software\Classes\.cb7\OpenWithProgids]
+"Suiso.File"=""
+
 [HKEY_CURRENT_USER\Software\Classes\.cbr\OpenWithProgids]
 "Suiso.File"=""
 
@@ -23,6 +26,7 @@ Windows Registry Editor Version 5.00
 "ApplicationName"="Suiso"
 
 [HKEY_CURRENT_USER\Software\Suiso\Capabilities\FileAssociations]
+".cb7"="Suiso.File"
 ".cbr"="Suiso.File"
 ".cbz"="Suiso.File"
 ".epub"="Suiso.File"

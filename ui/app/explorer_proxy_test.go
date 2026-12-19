@@ -36,6 +36,12 @@ func TestExplorerAndShareProxyRespectsAuthAndLoopback(t *testing.T) {
 		case "/explorer/ebook/cbz/page":
 			w.Header().Set("Content-Type", "image/png")
 			_, _ = w.Write([]byte("PNGDATA"))
+		case "/explorer/docs/office-capabilities":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"available":true,"engine":"libreoffice"}`))
+		case "/explorer/docs/office-pdf":
+			w.Header().Set("Content-Type", "application/pdf")
+			_, _ = w.Write([]byte("%PDF-1.4"))
 		default:
 			http.NotFound(w, r)
 		}
@@ -107,6 +113,27 @@ func TestExplorerAndShareProxyRespectsAuthAndLoopback(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || rec.Body.String() != "PNGDATA" {
 		t.Fatalf("/explorer-cbz-page falló: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 5b. /api/explorer/docs/office-capabilities y /explorer-office-pdf exigen token UI y reenvían al demonio.
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/explorer/docs/office-capabilities", nil)
+	req.Header.Set("X-UI-Token", srv.Token())
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"available":true`) {
+		t.Fatalf("office-capabilities falló: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "http://127.0.0.1/explorer-office-pdf?root=/tmp&path=f.pub", nil)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("/explorer-office-pdf sin token debía dar 401, obtuve %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "http://127.0.0.1/explorer-office-pdf?root=/tmp&path=f.pub&t="+srv.Token(), nil)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.String() != "%PDF-1.4" {
+		t.Fatalf("/explorer-office-pdf falló: code=%d body=%s", rec.Code, rec.Body.String())
 	}
 
 	// 6. Escritura con Origin ajeno o Host ajeno se bloquea con 403 incluso con token UI válido.

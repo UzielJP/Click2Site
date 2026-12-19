@@ -298,6 +298,7 @@
 
   const VIEWER_EXT_MAP = {
     '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.webp': 'image', '.gif': 'image', '.bmp': 'image', '.ico': 'image', '.avif': 'image',
+    '.heic': 'image', '.heif': 'image', '.tif': 'image', '.tiff': 'image', '.psd': 'image',
     '.txt': 'text', '.log': 'text', '.js': 'text', '.mjs': 'text', '.cjs': 'text', '.ts': 'text', '.tsx': 'text', '.jsx': 'text',
     '.go': 'text', '.py': 'text', '.css': 'text', '.scss': 'text', '.less': 'text', '.xml': 'text', '.yml': 'text', '.yaml': 'text',
     '.ini': 'text', '.cfg': 'text', '.conf': 'text', '.toml': 'text', '.env': 'text', '.sh': 'text', '.ps1': 'text', '.bat': 'text', '.cmd': 'text',
@@ -314,10 +315,10 @@
     '.mp3': 'audio', '.wav': 'audio', '.ogg': 'audio', '.oga': 'audio', '.m4a': 'audio', '.flac': 'audio', '.aac': 'audio', '.opus': 'audio',
     '.mp4': 'video', '.webm': 'video', '.ogv': 'video', '.mov': 'video', '.mkv': 'video',
     '.html': 'isolated-web', '.htm': 'isolated-web', '.svg': 'isolated-web',
-    '.zip': 'archive', '.tar': 'archive', '.gz': 'archive', '.tgz': 'archive',
+    '.zip': 'archive', '.tar': 'archive', '.gz': 'archive', '.tgz': 'archive', '.rar': 'archive', '.7z': 'archive', '.xz': 'archive',
     '.apk': 'apk',
     '.epub': 'epub',
-    '.cbz': 'cbz', '.cbr': 'cbz',
+    '.cbz': 'cbz', '.cbr': 'cbz', '.cb7': 'cbz',
     '.xlsx': 'xlsx', '.xls': 'xlsx', '.ods': 'xlsx', '.xlsm': 'xlsx', '.xlsb': 'xlsx', '.fods': 'xlsx',
     '.docx': 'docx',
     '.pptx': 'pptx',

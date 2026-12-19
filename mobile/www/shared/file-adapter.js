@@ -32,6 +32,9 @@
     if (path.startsWith('/explorer-cbz-page?')) {
       return base + '/explorer/ebook/cbz/page?' + path.slice('/explorer-cbz-page?'.length);
     }
+    if (path.startsWith('/explorer-office-pdf?')) {
+      return base + '/explorer/docs/office-pdf?' + path.slice('/explorer-office-pdf?'.length);
+    }
     if (path.startsWith('/qr-image?')) {
       return base + '/qr?' + path.slice('/qr-image?'.length);
     }
@@ -393,6 +396,47 @@
 
     readLegacyDoc(root, relPath) {
       return apiFetch('/api/explorer/docs/legacy?' + qs({ root, path: relPath }));
+    },
+
+    officeCapabilities() {
+      const cfg = engineCfg();
+      if (cfg && cfg.platform === 'android') {
+        return Promise.resolve({ available: false, platform: 'android', formats: [] });
+      }
+      if (!DesktopHTTPAdapter._officeCapsPromise) {
+        DesktopHTTPAdapter._officeCapsPromise = apiFetch('/api/explorer/docs/office-capabilities').catch(() => ({
+          available: false,
+          formats: []
+        }));
+      }
+      return DesktopHTTPAdapter._officeCapsPromise;
+    },
+
+    officePdfURL(root, relPath) {
+      const cfg = engineCfg();
+      if (cfg && cfg.baseURL) {
+        return resolvePath('/explorer-office-pdf?' + qs({ root, path: relPath }));
+      }
+      return '/explorer-office-pdf?' + qs({ root, path: relPath, t: getUIToken() });
+    },
+
+    async fetchOfficePdfBuffer(root, relPath) {
+      const cfg = engineCfg();
+      const tokenHeader = (cfg && cfg.tokenHeader) || 'X-UI-Token';
+      const target = resolvePath('/api/explorer/docs/office-pdf?' + qs({ root, path: relPath }));
+      const res = await fetch(target, {
+        headers: { [tokenHeader]: getUIToken() },
+        cache: 'no-store'
+      });
+      if (!res.ok) {
+        const ct = res.headers.get('content-type') || '';
+        const payload = ct.includes('application/json') ? await res.json().catch(() => ({})) : {};
+        const err = new Error((payload && payload.error) || ('HTTP ' + res.status));
+        err.status = res.status;
+        err.code = payload && payload.code;
+        throw err;
+      }
+      return res.arrayBuffer();
     },
 
     listCBZ(root, relPath) {

@@ -1,69 +1,214 @@
-﻿{
-    "schemaVersion":  1,
-    "files":  [
-                  {
-                      "file":  "pdf.min.js",
-                      "package":  "pdfjs-dist",
-                      "version":  "3.11.174",
-                      "license":  "Apache-2.0",
-                      "origin":  "https://github.com/mozilla/pdf.js",
-                      "bytes":  320004,
-                      "sha256":  "5b5799e6f8c680663207ac5b42ee14eed2a406fa7af48f50c154f0c0b1566946"
-                  },
-                  {
-                      "file":  "pdf.worker.min.js",
-                      "package":  "pdfjs-dist",
-                      "version":  "3.11.174",
-                      "license":  "Apache-2.0",
-                      "origin":  "https://github.com/mozilla/pdf.js",
-                      "bytes":  1087212,
-                      "sha256":  "feabdf309770ed24bba31a5467836cdc8cf639c705af27d52b585b041bb8527b"
-                  },
-                  {
-                      "file":  "jszip.min.js",
-                      "package":  "jszip",
-                      "version":  "3.10.1",
-                      "license":  "MIT",
-                      "origin":  "https://github.com/Stuk/jszip",
-                      "bytes":  97630,
-                      "sha256":  "acc7e41455a80765b5fd9c7ee1b8078a6d160bbbca455aeae854de65c947d59e"
-                  },
-                  {
-                      "file":  "docx-preview.min.js",
-                      "package":  "docx-preview",
-                      "version":  "0.3.3",
-                      "license":  "Apache-2.0",
-                      "origin":  "https://github.com/VolodymyrBaydalka/docxjs",
-                      "bytes":  72265,
-                      "sha256":  "a94a542f2d2180bca47c2d11df9590cc23825b8190b0052255e1280c61f7f76d"
-                  },
-                  {
-                      "file":  "xlsx.full.min.js",
-                      "package":  "xlsx (SheetJS Community)",
-                      "version":  "0.20.3",
-                      "license":  "Apache-2.0",
-                      "origin":  "https://sheetjs.com/",
-                      "bytes":  951904,
-                      "sha256":  "cc015130aa8521e7f088f88898eba949ccdcbfb38df0bd129b44b7273c3a6f41"
-                  },
-                  {
-                      "file":  "sql-wasm.js",
-                      "package":  "sql.js",
-                      "version":  "1.12.0",
-                      "license":  "MIT",
-                      "origin":  "https://github.com/sql-js/sql.js",
-                      "bytes":  48863,
-                      "sha256":  "43a1f4a4e43a3869ae290c55e67ffe166652bdc5aba5561e0e04eed7bf9651ee"
-                  },
-                  {
-                      "file":  "sql-wasm.wasm",
-                      "package":  "sql.js",
-                      "version":  "1.12.0",
-                      "license":  "MIT",
-                      "origin":  "https://github.com/sql-js/sql.js",
-                      "bytes":  652953,
-                      "sha256":  "083460b3e9d428ebbbbaa03918ba55da33d810e0fb3470d4b5d8677b462b2c2b"
-                  }
-              ],
-    "offlineOnly":  true
+{
+  "schemaVersion": 1,
+  "offlineOnly": true,
+  "files": [
+    {
+      "file": "pdf.min.js",
+      "package": "pdfjs-dist",
+      "version": "3.11.174",
+      "license": "Apache-2.0",
+      "origin": "https://github.com/mozilla/pdf.js",
+      "bytes": 320004,
+      "sha256": "5b5799e6f8c680663207ac5b42ee14eed2a406fa7af48f50c154f0c0b1566946"
+    },
+    {
+      "file": "pdf.worker.min.js",
+      "package": "pdfjs-dist",
+      "version": "3.11.174",
+      "license": "Apache-2.0",
+      "origin": "https://github.com/mozilla/pdf.js",
+      "bytes": 1087212,
+      "sha256": "feabdf309770ed24bba31a5467836cdc8cf639c705af27d52b585b041bb8527b"
+    },
+    {
+      "file": "jszip.min.js",
+      "package": "jszip",
+      "version": "3.10.1",
+      "license": "MIT",
+      "origin": "https://github.com/Stuk/jszip",
+      "bytes": 97630,
+      "sha256": "acc7e41455a80765b5fd9c7ee1b8078a6d160bbbca455aeae854de65c947d59e"
+    },
+    {
+      "file": "docx-preview.min.js",
+      "package": "docx-preview",
+      "version": "0.3.3",
+      "license": "Apache-2.0",
+      "origin": "https://github.com/VolodymyrBaydalka/docxjs",
+      "bytes": 72265,
+      "sha256": "a94a542f2d2180bca47c2d11df9590cc23825b8190b0052255e1280c61f7f76d"
+    },
+    {
+      "file": "xlsx.full.min.js",
+      "package": "xlsx (SheetJS Community)",
+      "version": "0.20.3",
+      "license": "Apache-2.0",
+      "origin": "https://sheetjs.com/",
+      "bytes": 951904,
+      "sha256": "cc015130aa8521e7f088f88898eba949ccdcbfb38df0bd129b44b7273c3a6f41"
+    },
+    {
+      "file": "sql-wasm.js",
+      "package": "sql.js",
+      "version": "1.12.0",
+      "license": "MIT",
+      "origin": "https://github.com/sql-js/sql.js",
+      "bytes": 48863,
+      "sha256": "43a1f4a4e43a3869ae290c55e67ffe166652bdc5aba5561e0e04eed7bf9651ee"
+    },
+    {
+      "file": "sql-wasm.wasm",
+      "package": "sql.js",
+      "version": "1.12.0",
+      "license": "MIT",
+      "origin": "https://github.com/sql-js/sql.js",
+      "bytes": 652953,
+      "sha256": "083460b3e9d428ebbbbaa03918ba55da33d810e0fb3470d4b5d8677b462b2c2b"
+    },
+    {
+      "file": "chart.umd.min.js",
+      "package": "chart.js",
+      "version": "4.6.3",
+      "license": "MIT",
+      "origin": "https://github.com/chartjs/Chart.js",
+      "bytes": 222343,
+      "sha256": "aa7281a46b2bee72d57d87f710ff7d4e085b6c44681b0eb79556dd2513c96ea8"
+    },
+    {
+      "file": "PptxViewJS.min.js",
+      "package": "pptxviewjs",
+      "version": "1.2.0",
+      "license": "MIT",
+      "origin": "https://www.npmjs.com/package/pptxviewjs",
+      "note": "Removed unreachable cdnjs.cloudflare.com JSZip fallback for strict zero-CDN policy; local jszip.min.js is always loaded first.",
+      "bytes": 701013,
+      "sha256": "d983f3666b1d98be34e4dd12a838487e40bfef60e8c47842da86114ac58ed304"
+    },
+    {
+      "file": "libarchive.js",
+      "package": "libarchive.js",
+      "version": "2.0.2",
+      "license": "MIT",
+      "origin": "https://github.com/nika-begiashvili/libarchivejs",
+      "bytes": 8085,
+      "sha256": "7948329343f4039e3088bb9818af96b2e70fc7dac8a43b878ced4314de0c8f2a"
+    },
+    {
+      "file": "worker-bundle.js",
+      "package": "libarchive.js",
+      "version": "2.0.2",
+      "license": "MIT",
+      "origin": "https://github.com/nika-begiashvili/libarchivejs",
+      "bytes": 61634,
+      "sha256": "552fd4c4e96e677b8d1ee28b96eec3f7761f19ae9069b6df40c1848b3b632493"
+    },
+    {
+      "file": "libarchive.wasm",
+      "package": "libarchive.js",
+      "version": "2.0.2",
+      "license": "MIT (wrapper) / BSD-2-Clause (libarchive WASM)",
+      "origin": "https://github.com/nika-begiashvili/libarchivejs",
+      "bytes": 1002547,
+      "sha256": "8a66066ed3ea1e6db0469ec752d8fca888a6bf737c6cff21fdbcb62241a72424"
+    },
+    {
+      "file": "pdf-lib.min.js",
+      "package": "pdf-lib",
+      "version": "1.17.1",
+      "license": "MIT",
+      "origin": "https://github.com/Hopding/pdf-lib",
+      "bytes": 525099,
+      "sha256": "0f9a5cad07941f0826586c94e089d89b918c46e5c17cf2d5a3c6f666e3bc694f"
+    },
+    {
+      "file": "epub.min.js",
+      "package": "epubjs",
+      "version": "0.3.93",
+      "license": "BSD-2-Clause",
+      "origin": "https://github.com/futurepress/epub.js",
+      "bytes": 223875,
+      "sha256": "06eae15745107b4aa508c95538275251f69bfb9f1175621fc458d9f42ed082d4"
+    },
+    {
+      "file": "three.min.js",
+      "package": "three",
+      "version": "0.147.0",
+      "license": "MIT",
+      "origin": "https://github.com/mrdoob/three.js",
+      "bytes": 607784,
+      "sha256": "f34446bf875b5fb0dcd93819ffe1d9e182d46634ee855f5d904c6c4ac7cdbc95"
+    },
+    {
+      "file": "three-orbit-controls.js",
+      "package": "three",
+      "version": "0.147.0",
+      "license": "MIT",
+      "origin": "https://github.com/mrdoob/three.js",
+      "bytes": 26660,
+      "sha256": "b4c6e53f98538535b11fd6655627d47fb5877b3ad972568bff0a7026c4b6d5c4"
+    },
+    {
+      "file": "three-gltf-loader.js",
+      "package": "three",
+      "version": "0.147.0",
+      "license": "MIT",
+      "origin": "https://github.com/mrdoob/three.js",
+      "bytes": 103311,
+      "sha256": "b2edda923572c73e6b30b139756d182c87e2c34d022845c6e067a9a0a9544e01"
+    },
+    {
+      "file": "three-stl-loader.js",
+      "package": "three",
+      "version": "0.147.0",
+      "license": "MIT",
+      "origin": "https://github.com/mrdoob/three.js",
+      "bytes": 9815,
+      "sha256": "cb2e8a38636a690685d583544f2e3375c2f0545c68cd2ab3dfab51cd17f902a9"
+    },
+    {
+      "file": "three-obj-loader.js",
+      "package": "three",
+      "version": "0.147.0",
+      "license": "MIT",
+      "origin": "https://github.com/mrdoob/three.js",
+      "bytes": 21534,
+      "sha256": "20ea42cc973c95cd6e5f651c33fbf7b5472f632f07be6ccc29de21b774ac7674"
+    },
+    {
+      "file": "heic2any.min.js",
+      "package": "heic2any",
+      "version": "0.0.4",
+      "license": "MIT",
+      "origin": "https://github.com/alexcorvi/heic2any",
+      "bytes": 1351840,
+      "sha256": "0963cfa50e9e1e7e6af929a40a81e3e898a673f1270eafa6917dd137e4968164"
+    },
+    {
+      "file": "pako_inflate.min.js",
+      "package": "pako",
+      "version": "2.1.0",
+      "license": "MIT AND Zlib",
+      "origin": "https://github.com/nodeca/pako",
+      "bytes": 21479,
+      "sha256": "fa226c8e1e3556993260e6a5c1fe94e225da59b3418a06811fdc51d308f8bb43"
+    },
+    {
+      "file": "utif.js",
+      "package": "utif2",
+      "version": "4.1.0",
+      "license": "MIT",
+      "origin": "https://github.com/photopea/UTIF.js",
+      "bytes": 94089,
+      "sha256": "11ea9000e2f2ef68f8f477efa62db3a2dd786d91185aecd4b3e133a83a3d83be"
+    },
+    {
+      "file": "ag-psd.bundle.js",
+      "package": "ag-psd",
+      "version": "34.2.8",
+      "license": "MIT",
+      "origin": "https://github.com/Agamnentzar/ag-psd",
+      "bytes": 1011605,
+      "sha256": "c9faa0df30ee75fad48054bbf494db9ce495a965caa396429c0bcd88434abaac"
+    }
+  ]
 }
