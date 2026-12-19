@@ -164,18 +164,6 @@
               <aside class="detail-pane" id="suiso-detail-pane" aria-label="Detalles de la selección"></aside>
             </div>
 
-            <!-- Visor integrado de 21 formatos (se despliega al abrir archivo, papelera o diff) -->
-            <section id="ex-viewer-drawer" class="pane ex-viewer-drawer hidden" aria-label="Visor integrado">
-              <div class="pane-head">
-                <div>
-                  <strong id="ex-viewer-title">Visor integrado</strong>
-                  <div id="ex-viewer-sub" class="file-sub">Tocá cualquier archivo para abrirlo sin internet.</div>
-                </div>
-                <button id="ex-viewer-close" class="btn small" type="button">✕ Cerrar visor</button>
-              </div>
-              <div id="ex-viewer-body" class="ex-viewer-body"></div>
-            </section>
-
             <!-- Información del espacio desplegable en móvil -->
             <details class="mobile-space-info" id="suiso-mobile-space-info">
               <summary>
@@ -815,6 +803,27 @@
     </div>
   </div>
 
+  <!-- Pop-up Visor Pantalla Completa (separado del explorador y del resto de la app) -->
+  <div id="ex-viewer-drawer" class="ex-viewer-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="ex-viewer-title">
+    <section class="ex-viewer-modal">
+      <header class="ex-viewer-topbar">
+        <div class="ex-viewer-meta">
+          <img class="ex-viewer-logo" src="/icon-256.png" width="24" height="24" alt="">
+          <div class="ex-viewer-titles">
+            <strong id="ex-viewer-title">Visor</strong>
+            <div id="ex-viewer-sub" class="ex-viewer-sub">Sin internet · solo lectura</div>
+          </div>
+        </div>
+        <div class="ex-viewer-controls">
+          <button id="ex-viewer-go-explorer" class="btn small hidden" type="button" title="Ver la carpeta en Suiso">📁 Explorador</button>
+          <button id="ex-viewer-fullscreen" class="btn small" type="button" title="Alternar pantalla completa del monitor">⛶ Pantalla completa</button>
+          <button id="ex-viewer-close" class="btn small ex-viewer-close-btn" type="button" title="Cerrar visor (Esc)">✕ Cerrar</button>
+        </div>
+      </header>
+      <div id="ex-viewer-body" class="ex-viewer-body"></div>
+    </section>
+  </div>
+
   <!-- Barra persistente de Modo Música -->
   <div id="fg-music-bar" class="fg-music-bar hidden" role="region" aria-label="Reproductor de música">
     <img id="fg-music-cover" class="hidden" alt="" style="width:36px;height:36px;border-radius:6px;object-fit:cover;border:1px solid #9bc0dc">
@@ -834,6 +843,7 @@
   <script src="/explorer-core.js"></script>
   <script src="/file-adapter-contract.js"></script>
   <script src="/file-adapter.js"></script>
+  <script src="/vendor-loader.js"></script>
   <script src="/viewers.js"></script>
   <script src="/viewers-docs.js"></script>
   <script src="/explorer.js"></script>

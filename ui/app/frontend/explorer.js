@@ -325,16 +325,22 @@
       try { st.activeViewerHandle.cerrar(); } catch {}
       st.activeViewerHandle = null;
     }
+    if (document.fullscreenElement) {
+      try { document.exitFullscreen(); } catch {}
+    }
     const drawer = $('ex-viewer-drawer');
     if (drawer) drawer.classList.add('hidden');
+    const goBtn = $('ex-viewer-go-explorer');
+    if (goBtn) goBtn.classList.add('hidden');
   }
 
-  function showViewerDrawer() {
+  function showViewerDrawer(isStandalone) {
     const drawer = $('ex-viewer-drawer');
     if (drawer) {
       drawer.classList.remove('hidden');
-      drawer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
+    const goBtn = $('ex-viewer-go-explorer');
+    if (goBtn) goBtn.classList.toggle('hidden', !isStandalone);
   }
 
   function showThisPC(recordHistory) {
@@ -1286,6 +1292,29 @@
     if ($('suiso-forward-btn')) $('suiso-forward-btn').onclick = () => goHistory(1);
     if ($('suiso-up-btn')) $('suiso-up-btn').onclick = () => goUp();
     if ($('ex-viewer-close')) $('ex-viewer-close').onclick = hideViewerDrawer;
+    if ($('ex-viewer-go-explorer')) $('ex-viewer-go-explorer').onclick = () => {
+      hideViewerDrawer();
+      if (st.root) loadCurrentDir(false);
+    };
+    if ($('ex-viewer-fullscreen')) $('ex-viewer-fullscreen').onclick = () => {
+      const overlay = $('ex-viewer-drawer');
+      if (!overlay) return;
+      if (document.fullscreenElement) {
+        try { document.exitFullscreen(); } catch {}
+      } else if (overlay.requestFullscreen) {
+        overlay.requestFullscreen().catch(() => {});
+      }
+    };
+    document.addEventListener('keydown', (ev) => {
+      const overlay = $('ex-viewer-drawer');
+      if (!overlay || overlay.classList.contains('hidden')) return;
+      if (ev.key === 'Escape') {
+        const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toLowerCase() : '';
+        if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+        ev.preventDefault();
+        hideViewerDrawer();
+      }
+    });
 
     if ($('ex-btn-search')) $('ex-btn-search').onclick = runSearch;
     const syncSearchClear = () => {
@@ -1393,18 +1422,18 @@
       st.root = sess.containingDir || '';
       st.dir = '';
       if ($('ex-root-input') && st.root) $('ex-root-input').value = st.root;
-      if (st.root) await loadCurrentDir(false);
 
       const entry = {
         name: sess.fileName,
         relPath: sess.relPath,
         size: sess.size || 0,
         ext: sess.ext || '',
+        viewerId: sess.viewerId || '',
         category: sess.executable ? 'unsupported' : (sess.viewerId === 'unsupported' ? 'unsupported' : ''),
         editable: !sess.readOnly && !sess.executable
       };
 
-      showViewerDrawer();
+      showViewerDrawer(true);
       const title = $('ex-viewer-title');
       const sub = $('ex-viewer-sub');
       const body = $('ex-viewer-body');
@@ -1412,7 +1441,7 @@
 
       if (title) title.textContent = sess.fileName;
       if (sub) {
-        sub.textContent = (sess.readOnly ? 'Solo lectura (archivo suelto) · ' : 'Edición confirmada · ') +
+        sub.textContent = (sess.readOnly ? 'Solo lectura (Abrir con Suiso) · ' : 'Edición confirmada · ') +
           fmtSize(sess.size || 0) + ' · Visor: ' + mod.nombre;
       }
       if (!body) return;
@@ -1421,10 +1450,10 @@
       const banner = document.createElement('div');
       banner.className = 'info-note';
       if (sess.executable) {
-        banner.textContent = 'FG-104 · Archivo ejecutable (' + (sess.ext || 'bin') + '): solo se muestran metadatos. Suisō nunca ejecuta programas externos.';
+        banner.textContent = 'FG-104 · Archivo ejecutable (' + (sess.ext || 'bin') + '): solo se muestran metadatos. Suiso nunca ejecuta programas externos.';
       } else if (sess.readOnly) {
         const msg = document.createElement('span');
-        msg.textContent = 'Archivo suelto en modo solo lectura (acceso limitado a su carpeta contenedora). ';
+        msg.textContent = 'Archivo abierto con Suiso en modo solo lectura. ';
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'btn small';
@@ -1446,6 +1475,7 @@
         banner.textContent = 'Edición habilitada tras confirmación explícita (cárcel de rutas en la carpeta contenedora).';
       }
       const host = document.createElement('div');
+      host.style.cssText = 'flex:1;min-height:0;display:flex;flex-direction:column;gap:8px';
       body.append(banner, host);
 
       const fileURL = '/api/standalone/file?id=' + encodeURIComponent(sess.id) + '&path=' + encodeURIComponent(sess.relPath);
@@ -1460,6 +1490,7 @@
         informarPosicion: () => {}
       };
       st.activeViewerHandle = await mod.abrir(host, archivo, contexto);
+      if (st.root) loadCurrentDir(false, true);
     } catch (err) {
       toast('Error abriendo archivo suelto: ' + err.message);
     }

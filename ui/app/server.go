@@ -58,6 +58,8 @@ type Server struct {
 	editorMu       sync.Mutex
 	editorSessions map[string]editorSession
 	standalone     *standaloneStore
+	openSubMu      sync.Mutex
+	openSubs       map[chan string]struct{}
 }
 
 type publishJobStep struct {
@@ -221,6 +223,9 @@ func (s *Server) Handler() http.Handler {
 			s.TouchActivity()
 		}()
 
+		openCh := s.subscribeStandaloneOpen()
+		defer s.unsubscribeStandaloneOpen(openCh)
+
 		_, _ = io.WriteString(w, ": connected\n\n")
 		flusher.Flush()
 
@@ -230,6 +235,12 @@ func (s *Server) Handler() http.Handler {
 			select {
 			case <-r.Context().Done():
 				return
+			case sessID := <-openCh:
+				s.TouchActivity()
+				if _, err := fmt.Fprintf(w, "event: open\ndata: %s\n\n", sessID); err != nil {
+					return
+				}
+				flusher.Flush()
 			case <-ticker.C:
 				s.TouchActivity()
 				if _, err := io.WriteString(w, ": ping\n\n"); err != nil {

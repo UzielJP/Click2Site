@@ -50,15 +50,23 @@ func main() {
 		uiInfoPath = filepath.Join(stDir, "ui.json")
 		windowProfileDir = filepath.Join(stDir, "window-profile")
 		if existing, ok := aliveUIInstance(uiInfoPath); ok {
+			openTarget := existing.URL
+			alreadyVisible := false
 			if len(openFiles) > 0 && existing.Token != "" {
-				if err := app.ForwardStandaloneToInstance(existing.URL, existing.Token, openFiles); err != nil {
-					fmt.Fprintf(os.Stderr, "click2site-ui: no se pudieron reenviar los archivos: %v\n", err)
+				sessID, activeWins, fwdErr := app.ForwardStandaloneToInstanceDetail(existing.URL, existing.Token, openFiles)
+				if fwdErr != nil {
+					fmt.Fprintf(os.Stderr, "click2site-ui: no se pudieron reenviar los archivos: %v\n", fwdErr)
+				} else {
+					if sessID != "" {
+						openTarget = existing.URL + "/?open=" + sessID
+					}
+					alreadyVisible = activeWins > 0
 				}
 			}
 			fmt.Fprintf(os.Stdout, "Suiso ya está corriendo en %s\n", existing.URL)
-			if !noOpen {
+			if !noOpen && !alreadyVisible {
 				_, _ = app.OpenDesktopWindow(app.DesktopWindowOptions{
-					URL:        existing.URL,
+					URL:        openTarget,
 					ProfileDir: windowProfileDir,
 					Width:      1360,
 					Height:     860,

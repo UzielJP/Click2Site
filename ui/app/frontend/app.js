@@ -70,6 +70,13 @@
       const connectStream = () => {
         try {
           es = new EventSource('/window-stream?t=' + encodeURIComponent(token));
+          es.addEventListener('open', (ev) => {
+            const sid = (ev && ev.data || '').trim();
+            if (sid && window.FischglasExplorer && typeof window.FischglasExplorer.openStandaloneSession === 'function') {
+              showScreen('explorer');
+              window.FischglasExplorer.openStandaloneSession(sid);
+            }
+          });
           es.onerror = () => {
             // EventSource reintenta automáticamente; reforzamos con un ping.
             ping();
@@ -2847,6 +2854,12 @@
     bindEvents();
     showScreen('explorer');
 
+    const openSessionId = new URLSearchParams(window.location.search).get('open');
+    if (openSessionId && window.FischglasExplorer && typeof window.FischglasExplorer.openStandaloneSession === 'function') {
+      // Abrir el pop-up visor en pantalla completa de inmediato, sin esperar diagnósticos de fondo.
+      window.FischglasExplorer.openStandaloneSession(openSessionId);
+    }
+
     const [tRes] = await Promise.all([api('GET', '/api/templates'), loadBootstrap()]);
     templates = (tRes.data && tRes.data.templates) || [];
     renderTemplates();
@@ -2856,13 +2869,7 @@
     loadDaemonStatus();
     loadProvidersAndCapabilities();
 
-    const openSessionId = new URLSearchParams(window.location.search).get('open');
-    if (openSessionId) {
-      showScreen('explorer');
-      if (window.FischglasExplorer && typeof window.FischglasExplorer.openStandaloneSession === 'function') {
-        window.FischglasExplorer.openStandaloneSession(openSessionId);
-      }
-    } else if (new URLSearchParams(window.location.search).get('guide') === '1') {
+    if (!openSessionId && new URLSearchParams(window.location.search).get('guide') === '1') {
       openModal({
         title: 'Guía rápida en 3 pasos',
         html:

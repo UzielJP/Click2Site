@@ -239,7 +239,12 @@ func (s *Server) handleStandaloneOpen(w http.ResponseWriter, r *http.Request) {
 		}
 		opened = append(opened, sess)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sessions": opened, "session": opened[0]})
+	s.notifyStandaloneOpen(opened[0].ID)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"sessions":      opened,
+		"session":       opened[0],
+		"activeWindows": s.ActiveWindows(),
+	})
 }
 
 func (s *Server) handleStandaloneList(w http.ResponseWriter, r *http.Request) {
@@ -331,25 +336,68 @@ func (s *Server) handleStandaloneConfirmEdit(w http.ResponseWriter, r *http.Requ
 // ForwardStandaloneToInstance reenvía archivos a una instancia activa de click2site-ui
 // en 127.0.0.1 autenticada por token para mantener instancia única (Paso 4B-A).
 func ForwardStandaloneToInstance(baseURL, token string, files []string) error {
+	_, _, err := ForwardStandaloneToInstanceDetail(baseURL, token, files)
+	return err
+}
+
+// ForwardStandaloneToInstanceDetail reenvía archivos a la instancia activa y devuelve
+// el ID de sesión recién abierto junto con la cantidad de ventanas ya conectadas.
+func ForwardStandaloneToInstanceDetail(baseURL, token string, files []string) (sessionID string, activeWindows int, err error) {
 	clean := ParseOpenArgs(files)
 	if len(clean) == 0 {
-		return nil
+		return "", 0, nil
 	}
 	body, _ := json.Marshal(map[string]any{"paths": clean})
 	req, err := http.NewRequest(http.MethodPost, strings.TrimRight(baseURL, "/")+"/api/standalone/open", bytes.NewReader(body))
 	if err != nil {
-		return err
+		return "", 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-UI-Token", token)
 	hc := &http.Client{Timeout: 3 * time.Second}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return err
+		return "", 0, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("instancia activa rechazó los archivos (HTTP %d)", resp.StatusCode)
+		return "", 0, fmt.Errorf("instancia activa rechazó los archivos (HTTP %d)", resp.StatusCode)
 	}
-	return nil
+	var out struct {
+		Session       StandaloneSession `json:"session"`
+		ActiveWindows int               `json:"activeWindows"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return out.Session.ID, out.ActiveWindows, nil
+}
+
+func (s *Server) subscribeStandaloneOpen() chan string {
+	ch := make(chan string, 8)
+	s.openSubMu.Lock()
+	if s.openSubs == nil {
+		s.openSubs = map[chan string]struct{}{}
+	}
+	s.openSubs[ch] = struct{}{}
+	s.openSubMu.Unlock()
+	return ch
+}
+
+func (s *Server) unsubscribeStandaloneOpen(ch chan string) {
+	s.openSubMu.Lock()
+	delete(s.openSubs, ch)
+	s.openSubMu.Unlock()
+}
+
+func (s *Server) notifyStandaloneOpen(sessionID string) {
+	if strings.TrimSpace(sessionID) == "" {
+		return
+	}
+	s.openSubMu.Lock()
+	for ch := range s.openSubs {
+		select {
+		case ch <- sessionID:
+		default:
+		}
+	}
+	s.openSubMu.Unlock()
 }

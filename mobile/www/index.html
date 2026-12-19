@@ -124,12 +124,6 @@
           <div><b>Privado</b><span>Nada se comparte sin confirmación</span></div>
         </div>
       </details>
-
-      <!-- Visor integrado de 21 formatos -->
-      <section id="m-viewer-view" class="m-pane" hidden>
-        <div id="m-viewer-head" class="m-viewer-head"></div>
-        <div id="m-viewer-body"></div>
-      </section>
     </main>
 
     <!-- Navegación inferior Suiso (5 accesos) -->
@@ -141,6 +135,19 @@
       <button type="button" data-mtab="more"><span class="mi">•••</span>Más</button>
     </nav>
   </div>
+
+  <!-- Pop-up Visor Pantalla Completa Móvil (cubre por completo barras y explorador) -->
+  <section id="m-viewer-view" class="m-viewer-overlay" role="dialog" aria-modal="true" aria-labelledby="m-viewer-title" hidden>
+    <header class="m-viewer-topbar">
+      <button id="m-viewer-close" class="m-circle m-viewer-back" type="button" aria-label="Cerrar visor" title="Volver">‹</button>
+      <div class="m-viewer-titles">
+        <strong id="m-viewer-title">Archivo</strong>
+        <div id="m-viewer-head" class="m-viewer-sub"></div>
+      </div>
+      <a id="m-viewer-dl" class="m-btn m-viewer-dl" hidden>↓</a>
+    </header>
+    <div id="m-viewer-body" class="m-viewer-body"></div>
+  </section>
 
   <!-- Hoja inferior (Opciones de carpeta / Más) -->
   <div id="m-sheet-backdrop" class="m-sheet-backdrop" role="presentation">
@@ -162,6 +169,7 @@
   <script src="./shared/explorer-core.js"></script>
   <script src="./shared/file-adapter-contract.js"></script>
   <script src="./shared/file-adapter.js"></script>
+  <script src="./shared/vendor-loader.js"></script>
   <script src="./shared/viewers.js"></script>
   <script src="./shared/viewers-docs.js"></script>
   <script>
@@ -575,42 +583,63 @@
       if (!isStandalone) {
         state.recent = [e].concat(state.recent.filter((x) => x.relPath !== e.relPath)).slice(0, 15);
       }
-      syncTabs();
+      $('m-perm-explainer').hidden = true;
       $('m-viewer-view').hidden = false;
-      $('m-back').disabled = false;
-      $('m-crumbs').textContent = e.name;
-      $('m-viewer-head').textContent = (isStandalone ? 'Solo lectura (Abrir con Suiso) · ' : '') +
-        e.relPath + ' · ' + (core ? core.fmtSize(e.size || 0) : ((e.size || 0) + ' B'));
+      $('m-viewer-title').textContent = e.name || 'Archivo';
+      const mod = window.FischglasViewers.findForEntry(e);
+      $('m-viewer-head').textContent = (isStandalone ? 'Solo lectura · ' : '') +
+        (core ? core.fmtSize(e.size || 0) : ((e.size || 0) + ' B')) + ' · ' + mod.nombre;
+
+      const rootToUse = e._standaloneRoot || state.root;
+      const dlLink = $('m-viewer-dl');
+      if (dlLink) {
+        dlLink.href = ad.fileURL(rootToUse, e.relPath, true);
+        dlLink.setAttribute('download', e.name || 'archivo');
+        dlLink.hidden = false;
+      }
 
       const body = $('m-viewer-body');
       body.textContent = '';
-      const mod = window.FischglasViewers.findForEntry(e);
       if (e.category === 'audio') updateMediaSession(e.name, 'Suiso');
-      const rootToUse = e._standaloneRoot || state.root;
-      state.activeHandle = await mod.abrir(
-        body,
-        Object.assign({}, e, { url: ad.fileURL(rootToUse, e.relPath, false) }),
-        {
-          root: rootToUse,
-          adapter: ad,
-          puedeGuardar: !isStandalone && !!e.editable,
-          notificar: toast,
-          onRefresh: () => renderList(false),
-          onPlayAudio: (a) => updateMediaSession(a && a.name, 'Suiso')
-        }
-      );
+      try {
+        state.activeHandle = await mod.abrir(
+          body,
+          Object.assign({}, e, { url: ad.fileURL(rootToUse, e.relPath, false) }),
+          {
+            root: rootToUse,
+            adapter: ad,
+            puedeGuardar: !isStandalone && !!e.editable,
+            notificar: toast,
+            onRefresh: () => renderList(false),
+            onPlayAudio: (a) => updateMediaSession(a && a.name, 'Suiso')
+          }
+        );
+      } catch (err) {
+        body.textContent = 'No se pudo abrir el archivo: ' + (err && err.message ? err.message : String(err));
+      }
     }
 
-    // Invocado por MainActivity.kt al recibir content:// vía ACTION_VIEW / ACTION_SEND (solo lectura en caché privada).
+    function closeViewerOverlay() {
+      if (state.activeHandle && typeof state.activeHandle.cerrar === 'function') {
+        try { state.activeHandle.cerrar(); } catch {}
+        state.activeHandle = null;
+      }
+      state.viewing = false;
+      state.standalone = false;
+      $('m-viewer-view').hidden = true;
+      $('m-viewer-body').textContent = '';
+    }
+
+    // Invocado por MainActivity.kt si recibe un intent directamente.
     window.__FG_OPEN_STANDALONE__ = function (cacheDir, fileName, sizeBytes) {
       const ext = fileName.includes('.') ? fileName.slice(fileName.lastIndexOf('.')).toLowerCase() : '';
       const viewerId = core ? core.classifyViewerExtension(fileName) : 'unsupported';
-      showBanner('Archivo abierto con Suiso en modo solo lectura (sin acceso al resto del teléfono).');
       openEntry({
         name: fileName,
         relPath: fileName,
         size: Number(sizeBytes || 0),
         ext,
+        viewerId,
         category: viewerId,
         editable: false,
         _standaloneRoot: cacheDir
@@ -621,7 +650,7 @@
     function goBack() {
       if ($('m-sheet-backdrop').classList.contains('open')) { closeSheet(); return true; }
       if (!$('m-perm-explainer').hidden) { $('m-perm-explainer').hidden = true; return true; }
-      if (state.viewing) { renderList(false); return true; }
+      if (state.viewing) { closeViewerOverlay(); return true; }
       if (state.tab !== 'files') { state.tab = 'files'; renderList(false); return true; }
       if (state.dir) {
         const parts = state.dir.split('/');
@@ -661,6 +690,7 @@
     };
 
     $('m-back').onclick = goBack;
+    if ($('m-viewer-close')) $('m-viewer-close').onclick = closeViewerOverlay;
     $('m-up').onclick = () => { if (state.dir) goBack(); };
     $('m-search').oninput = () => {
       clearTimeout(searchTimer);
