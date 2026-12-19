@@ -131,17 +131,51 @@ SHA-256 in ui/app/frontend/vendor/MANIFEST.json; core Go motor remains
 
 ---------------------------------------------------------------------------
 
-Optional External Third-Party Packs (PL-13 / Step 9 — NOT bundled in the
-core Go binary, zero CDN, verified locally via SHA-256 when installed by
-the user in <stateDir>/packs/<id>@<version>/):
+Optional External Third-Party Packs (PL-13 / Step 9 & Stage 3 — NOT bundled
+in the core Go binary, zero CDN, installed strictly on explicit user
+confirmation or verified offline .zip import, authenticated locally via
+Ed25519 signature + SHA-256 in <stateDir>/packs/<id>@<version>/):
 
-1. Tesseract.js (pinned version 5.1.1)
+1. ocr-studio — Tesseract.js (pinned version 5.1.1, spa + eng traineddata)
    License: Apache License 2.0
    Attribution: Copyright Tesseract.js & Tesseract OCR contributors
    https://github.com/naptha/tesseract.js
 
-2. ffmpeg.wasm (pinned version 0.12.10)
-   License: MIT (JS wrapper) / LGPL-2.1 (FFmpeg WebAssembly core, strictly
+2. media-studio — @ffmpeg/ffmpeg (pinned version 0.12.10) + @ffmpeg/core (0.12.6)
+   License: MIT (JS wrapper) AND LGPL-2.1 (FFmpeg WebAssembly core, strictly
    external optional pack — never linked into the Apache-2.0 binary)
    Attribution: Copyright ffmpeg.wasm & FFmpeg contributors
    https://github.com/ffmpegwasm/ffmpeg.wasm
+
+3. audio-studio — wavesurfer.js (pinned version 7.8.11)
+   License: BSD-3-Clause
+   Attribution: Copyright katspaugh and wavesurfer.js contributors
+   https://github.com/katspaugh/wavesurfer.js
+
+4. code-studio — CodeMirror 6 (pinned version 6.0.1)
+   License: MIT License
+   Attribution: Copyright Marijn Haverbeke and CodeMirror contributors
+   https://github.com/codemirror/dev
+
+5. web-studio — GrapesJS (pinned version 0.22.5)
+   License: BSD-3-Clause
+   Attribution: Copyright Artur Arseniev and GrapesJS contributors
+   https://github.com/GrapesJS/grapesjs
+
+6. diagram-studio — Mermaid (11.4.1) + Fabric.js (6.5.4) + Excalidraw (0.17.6)
+   License: MIT License
+   Attribution: Copyright Mermaid, Fabric.js and Excalidraw contributors
+   https://github.com/mermaid-js/mermaid
+   https://github.com/fabricjs/fabric.js
+   https://github.com/excalidraw/excalidraw
+
+7. collab-yjs — Yjs (pinned version 13.6.20)
+   License: MIT License
+   Attribution: Copyright Kevin Jahns and Yjs contributors
+   https://github.com/yjs/yjs
+
+8. office-wasm — zetajs / LibreOffice WebAssembly (pinned version 1.1.0)
+   License: Mozilla Public License 2.0 (MPL-2.0, strictly external optional
+   pack — never linked into the Apache-2.0 binary)
+   Attribution: Copyright allotropia & The Document Foundation contributors
+   https://github.com/allotropia/zetajs

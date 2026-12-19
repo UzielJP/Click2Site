@@ -103,6 +103,7 @@ func (d *Daemon) api() http.Handler {
 	d.registerLibreOfficeRoutes(mux)
 	d.registerShareLiveRoutes(mux)
 	d.registerToolsBatchRoutes(mux)
+	d.registerPacksManageRoutes(mux)
 	return d.auth(mux)
 }
 
