@@ -22,13 +22,19 @@ func CreateShortcuts(targetDir string, opts Options) error {
 	_ = os.MkdirAll(macOSDir, 0o755)
 	_ = os.MkdirAll(resDir, 0o755)
 
-	for _, name := range []string{"click2site", "click2site-ui", "click2site-uninstall"} {
+	for _, name := range []string{"suiso", "fischglas", "click2site", "click2site-ui", "click2site-uninstall"} {
 		flat := filepath.Join(targetDir, name)
 		dest := filepath.Join(macOSDir, name)
 		if _, err := os.Stat(flat); err == nil {
 			_ = os.Rename(flat, dest)
 		}
 		_ = os.Chmod(dest, 0o755)
+	}
+	flatPacks := filepath.Join(targetDir, "packs")
+	if fi, err := os.Stat(flatPacks); err == nil && fi.IsDir() {
+		destPacks := filepath.Join(macOSDir, "packs")
+		_ = os.RemoveAll(destPacks)
+		_ = os.Rename(flatPacks, destPacks)
 	}
 	if _, err := os.Stat(filepath.Join(targetDir, "icon-256.png")); err == nil {
 		_ = os.Rename(filepath.Join(targetDir, "icon-256.png"), filepath.Join(resDir, "icon-256.png"))

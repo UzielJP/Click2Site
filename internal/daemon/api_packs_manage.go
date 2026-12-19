@@ -21,6 +21,7 @@ import (
 // Todas las rutas quedan protegidas por d.auth(mux) (Host/Origin loopback + token).
 func (d *Daemon) registerPacksManageRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/packs/catalog", d.handlePacksCatalog)
+	mux.HandleFunc("/packs/toggle", d.handlePacksToggle)
 	mux.HandleFunc("/packs/import-zip", d.handlePacksImportZip)
 	mux.HandleFunc("/packs/install", d.handlePacksInstall)
 	mux.HandleFunc("/packs/rollback", d.handlePacksRollback)
@@ -36,9 +37,14 @@ func (d *Daemon) packsManager() *packs.Manager {
 	if d.packsMgr != nil {
 		return d.packsMgr
 	}
-	pub := d.loadTrustedPacksPublicKeyLocked()
+	bundledDir := strings.TrimSpace(d.opts.PacksBundledDir)
+	if bundledDir == "" {
+		bundledDir = packs.ResolveBundledPacksDir("")
+	}
+	pub := d.loadTrustedPacksPublicKeyLocked(bundledDir)
 	d.packsMgr = packs.NewManager(packs.ManagerOptions{
 		StateDir:      d.stateDir,
+		BundledDir:    bundledDir,
 		PublicKey:     pub,
 		EngineVersion: Version,
 	})
@@ -46,22 +52,26 @@ func (d *Daemon) packsManager() *packs.Manager {
 }
 
 // loadTrustedPacksPublicKeyLocked resuelve la clave pública Ed25519 de confianza:
-// 1) opts.PacksPublicKey, 2) <stateDir>/packs/trusted-pubkey.txt, 3) SUISO_PACKS_PUBKEY.
+// 1) opts.PacksPublicKey, 2) <stateDir>/packs/trusted-pubkey.txt, 3) SUISO_PACKS_PUBKEY,
+// 4) <bundledDir>/factory-pubkey.txt (para packs firmados incluidos de fábrica).
 // Si no hay ninguna configurada devuelve nil (el gestor falla cerrado: fail-closed).
-func (d *Daemon) loadTrustedPacksPublicKeyLocked() ed25519.PublicKey {
+func (d *Daemon) loadTrustedPacksPublicKeyLocked(bundledDir string) ed25519.PublicKey {
 	if len(d.opts.PacksPublicKey) == ed25519.PublicKeySize {
 		return append(ed25519.PublicKey(nil), d.opts.PacksPublicKey...)
 	}
 	if d.stateDir != "" {
 		keyPath := filepath.Join(d.stateDir, "packs", "trusted-pubkey.txt")
-		if raw, err := os.ReadFile(keyPath); err == nil {
-			if pub, perr := packs.ParsePublicKey(string(raw)); perr == nil {
-				return pub
-			}
+		if pub, err := packs.LoadPublicKeyFile(keyPath); err == nil {
+			return pub
 		}
 	}
 	if envKey := strings.TrimSpace(os.Getenv("SUISO_PACKS_PUBKEY")); envKey != "" {
 		if pub, err := packs.ParsePublicKey(envKey); err == nil {
+			return pub
+		}
+	}
+	if bundledDir != "" {
+		if pub, err := packs.LoadFactoryPublicKey(bundledDir); err == nil {
 			return pub
 		}
 	}
@@ -72,6 +82,8 @@ func writePackManageError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, packs.ErrConfirmRequired):
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error(), "code": "confirm_required"})
+	case errors.Is(err, packs.ErrPackDisabled):
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "code": "pack_disabled"})
 	case errors.Is(err, packs.ErrMissingPublicKey):
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "code": "missing_public_key"})
 	case errors.Is(err, packs.ErrInvalidSignature):
@@ -108,6 +120,32 @@ func (d *Daemon) handlePacksCatalog(w http.ResponseWriter, r *http.Request) {
 		"ffmpeg":        packs.DetectNativeFFmpeg(r.Context()),
 		"engineVersion": mgr.EngineVersion(),
 		"hasPublicKey":  len(mgr.PublicKey()) == ed25519.PublicKeySize,
+	})
+}
+
+func (d *Daemon) handlePacksToggle(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		ID      string `json:"id"`
+		Enabled bool   `json:"enabled"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "JSON inválido"})
+		return
+	}
+	mgr := d.packsManager()
+	packSt, err := mgr.SetEnabled(req.ID, req.Enabled)
+	if err != nil {
+		writePackManageError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":    true,
+		"pack":  packSt,
+		"packs": mgr.List(),
 	})
 }
 

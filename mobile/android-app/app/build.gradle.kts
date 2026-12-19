@@ -33,8 +33,8 @@ android {
 
     sourceSets {
         getByName("main") {
-            // Reutiliza directamente mobile/www (sincronizado desde ui/app/frontend) como assets web offline.
-            assets.srcDirs("../../www")
+            // Reutiliza mobile/www (assets web offline) + packs/ sincronizados en build/ (una única fuente en repo).
+            assets.srcDirs("../../www", layout.buildDirectory.dir("generated/suisoPacksAssets"))
         }
     }
 
@@ -47,6 +47,20 @@ android {
             keepDebugSymbols += "**/libfischglas.so"
         }
     }
+}
+
+val syncBundledPacksAssets by tasks.registering(Sync::class) {
+    val repoPacksDir = rootProject.file("../../packs")
+    into(layout.buildDirectory.dir("generated/suisoPacksAssets/packs"))
+    if (repoPacksDir.isDirectory) {
+        from(repoPacksDir) {
+            exclude("**/node_modules/**", "**/.git/**", "**/.*", "**/*.key")
+        }
+    }
+}
+
+tasks.named("preBuild") {
+    dependsOn(syncBundledPacksAssets)
 }
 
 kotlin {

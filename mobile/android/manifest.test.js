@@ -179,3 +179,18 @@ test('Suiso Brand Kit: íconos multiplataforma (Windows/Linux/macOS/Android) y e
   const dHtml = fs.readFileSync(path.join(root, 'ui/app/frontend/index.html'), 'utf8');
   assert.ok(dHtml.includes('Suiso') && dHtml.includes('suiso.css') && dHtml.includes('suiso-shell.js'), 'ui/app/frontend/index.html debe cargar Suiso AERO 2007');
 });
+
+test('Factory-Bundled Packs Android: build.gradle.kts, FischglasEngineService y LoopbackWebViewClient cableados', () => {
+  const gradleKts = fs.readFileSync(path.join(__dirname, '../android-app/app/build.gradle.kts'), 'utf8');
+  assert.match(gradleKts, /syncBundledPacksAssets/);
+  assert.ok(gradleKts.includes('../../packs'), 'build.gradle.kts debe sincronizar ../../packs en assets del APK');
+  assert.ok(gradleKts.includes('**/*.key'), 'build.gradle.kts debe excluir claves privadas .key del APK');
+
+  const engineKt = fs.readFileSync(path.join(__dirname, '../android-app/app/src/main/java/app/fischglas/android/FischglasEngineService.kt'), 'utf8');
+  assert.ok(engineKt.includes('SUISO_BUNDLED_PACKS_DIR'), 'FischglasEngineService debe pasar SUISO_BUNDLED_PACKS_DIR al motor Go');
+  assert.ok(engineKt.includes('bundled-packs'), 'FischglasEngineService debe sincronizar assets/packs hacia filesDir/bundled-packs');
+
+  const clientKt = fs.readFileSync(path.join(__dirname, '../android-app/app/src/main/java/app/fischglas/android/LoopbackWebViewClient.kt'), 'utf8');
+  assert.ok(clientKt.includes('/packs/serve/'), 'LoopbackWebViewClient debe manejar /packs/serve/');
+  assert.ok(clientKt.includes('Cross-Origin-Embedder-Policy'), 'LoopbackWebViewClient debe preservar COEP');
+});

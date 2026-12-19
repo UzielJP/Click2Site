@@ -133,6 +133,7 @@ var allExplorerShareEndpoints = []struct {
 	{http.MethodPost, "/share/sites/users/totp/verify"},
 	{http.MethodGet, "/share/sites/users/audit"},
 	{http.MethodGet, "/packs/catalog"},
+	{http.MethodPost, "/packs/toggle"},
 	{http.MethodPost, "/packs/import-zip"},
 	{http.MethodPost, "/packs/install"},
 	{http.MethodPost, "/packs/rollback"},
@@ -144,8 +145,8 @@ var allExplorerShareEndpoints = []struct {
 }
 
 func TestDaemonAll56ExplorerShareEndpointsRejectWithoutToken(t *testing.T) {
-	if len(allExplorerShareEndpoints) != 114 {
-		t.Fatalf("esperaba 114 endpoints en la tabla, hay %d", len(allExplorerShareEndpoints))
+	if len(allExplorerShareEndpoints) != 115 {
+		t.Fatalf("esperaba 115 endpoints en la tabla, hay %d", len(allExplorerShareEndpoints))
 	}
 	d := &Daemon{token: "secreto-valido-12345"}
 	h := d.api()
@@ -194,6 +195,7 @@ func TestDaemonBlocksForeignOriginAndHostOnWrites(t *testing.T) {
 		"/yjs/update",
 		"/sites/users/add",
 		"/sites/users/totp/enable",
+		"/packs/toggle",
 		"/packs/install",
 		"/packs/import-zip",
 		"/packs/rollback",
