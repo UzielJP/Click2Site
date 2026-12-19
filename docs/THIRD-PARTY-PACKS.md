@@ -10,8 +10,8 @@ Esta política regula la inclusión de librerías JavaScript o módulos WebAssem
 2. **Motor Go 100 % stdlib:** El motor (`cmd/suiso`, `internal/*`) y el servidor UI (`ui/*`) siguen sin dependencias externas en `go.mod`.
 3. **Librerías frontend vendoreadas bajo aprobación explícita (`ui/app/frontend/vendor/` + `mobile/www/shared/vendor/`):**
    - Versiones fijas con licencia permisiva (Apache-2.0 / MIT), carga perezosa (`vendor-loader.js`) solo al abrir el formato correspondiente y hashes SHA-256 registrados en `ui/app/frontend/vendor/MANIFEST.json`.
-4. **Paquetes pesados opcionales (`internal/packs`):**
-   - Los paquetes pesados (`Tesseract.js` OCR y `ffmpeg.wasm`) siguen viviendo fuera del binario en `<stateDir>/packs/<id>@<version>/` con verificación criptográfica SHA-256 (`packs.VerifyPackDir()`) antes de servirse en `GET /explorer/packs/file`.
+4. **Paquetes pesados opcionales incluidos de fábrica (`packs/` + `internal/packs`):**
+   - Los 8 paquetes pesados vienen preempaquetados fuera del binario Go en `packs/<id>@<version>/` (y admiten actualizaciones/overrides en `<stateDir>/packs/<id>@<version>/`), **desactivados por defecto (`enabled: false`, 0 MB de RAM al iniciar)** y autenticados criptográficamente con **Ed25519** (`packs/factory-pubkey.txt`) + **SHA-256** de cada archivo antes de habilitarse o servirse (`403 pack_disabled` si están desactivados).
 5. **Licencias y atribución:** Todas las atribuciones constan en [NOTICE](../NOTICE).
 
 ---
@@ -40,19 +40,21 @@ Esta política regula la inclusión de librerías JavaScript o módulos WebAssem
 
 ---
 
-## 3. Paquetes Opcionales Pesados (PL-13 / Etapa 3, firmados Ed25519 bajo demanda en `<stateDir>/packs/`)
+## 3. Paquetes Opcionales Pesados Incluidos de Fábrica (`packs/`, desactivados por defecto, firmados Ed25519)
 
-Todos los paquetes pesados viven **fuera del binario principal**, se instalan únicamente con confirmación explícita del usuario (`confirm: true`) o mediante importación offline de un `.zip` firmado, verifican firma **Ed25519** (`packs-index.json` + `manifest.json`), compatibilidad `minEngine`, lista de revocación `revokedVersions` y checksum **SHA-256** de cada archivo antes de activar la versión side-by-side (`<stateDir>/packs/<id>@<version>/`) con rollback instantáneo y aislamiento HTTP (`X-Content-Type-Options: nosniff`, `Content-Security-Policy` sin orígenes externos y `COOP`/`COEP` cuando `needsCrossOriginIsolation: true`).
+Todos los paquetes pesados viven **fuera del binario principal Go** en `packs/<id>@<version>/` (instalador de PC y APK Android comparten la misma carpeta, nunca `go:embed`), arrancan **desactivados por defecto (`enabled: false`, 0 MB de RAM al iniciar)** y se activan/desactivan desde el *Centro de Packs* sin descargas externas ni CDN. Cada paquete incluye `manifest.json` firmado con **Ed25519** (`packs/factory-pubkey.txt`), compatibilidad `minEngine: "1.0.0"`, lista de revocación `revokedVersions` y checksum **SHA-256** exacto de cada archivo, con aislamiento HTTP (`X-Content-Type-Options: nosniff`, `Content-Security-Policy` sin orígenes externos y `COOP`/`COEP` cuando `needsCrossOriginIsolation: true`). Siguen soportándose actualizaciones firmadas e importación de `.zip` offline con rollback en `<stateDir>/packs/`.
 
-| ID (`internal/packs`) | Librería(s) | Versión fija | Licencia | Función | Tamaño est. | RAM Android est. | COOP/COEP |
+| ID (`packs/`) | Librería(s) y versiones fijas | Versión pack | Licencia | Archivos | Tamaño real en disco | RAM Android est. | COOP/COEP |
 |---|---|---:|---|---|---:|---:|---|
-| `ocr-studio` | **Tesseract.js** (`spa` + `eng`) | `5.1.1` | `Apache-2.0` | OCR local sobre imágenes y PDFs sin IA ni nube | `~14 MB` | `~120 MB` | No |
-| `media-studio` | **@ffmpeg/ffmpeg** + **@ffmpeg/core** + puente PC `ffmpeg` | `0.12.10` | `MIT AND LGPL-2.1` *(externo)* | Recorte, audio, GIF, compresión y conversión local (híbrido WASM/nativo PC) | `~31 MB` | `~256 MB` | Sí |
-| `audio-studio` | **wavesurfer.js** | `7.8.11` | `BSD-3-Clause` | Forma de onda y recorte de regiones de audio | `~1 MB` | `~64 MB` | No |
-| `code-studio` | **CodeMirror 6** | `6.0.1` | `MIT` | Resaltado de sintaxis, búsqueda y vista previa aislada | `~2 MB` | `~55 MB` | No |
-| `web-studio` | **GrapesJS** | `0.22.5` | `BSD-3-Clause` | Editor visual drag & drop sobre sitios Suiso respetando `custom.css` e historial | `~4 MB` | `~110 MB` | No |
-| `diagram-studio` | **Mermaid** + **Fabric.js** + **Excalidraw** | `11.4.1` / `6.5.4` / `0.17.6` | `MIT` | Diagramas técnicos, lienzo vectorial y bocetos offline | `~12 MB` | `~150 MB` | No |
-| `collab-yjs` | **Yjs** | `13.6.20` | `MIT` | Markdown, Kanban y Pizarra simultáneos vía relé Yjs en Go stdlib | `~1 MB` | `~48 MB` | No |
-| `office-wasm` | **zetajs** (LibreOffice WASM) | `1.1.0` | `MPL-2.0` *(externo)* | Apertura completa de `.pub`/`.doc`/`.ppt`/`.odp` sin LibreOffice local *(advierte ~70 MB y alta RAM en teléfonos)* | `~70 MB` | `~384 MB` | Sí |
+| `ocr-studio` | **tesseract.js** `5.1.1` + **tesseract.js-core** `5.1.1` + **@tesseract.js-data/spa** & **eng** `1.0.0` (`4.0.0_best_int`; sin fallback `jsdelivr`) | `5.1.1` | `Apache-2.0` | `tesseract.min.js`, `worker.min.js`, `tesseract-core-simd-lstm.wasm.js`, `tesseract-core-lstm.wasm.js`, `lang-data/spa.traineddata.gz`, `lang-data/eng.traineddata.gz` | `12,51 MiB` (`13,12 MB`) | `~120 MB` | No |
+| `media-studio` | **@ffmpeg/ffmpeg** `0.12.10` + **@ffmpeg/util** `0.12.1` + **@ffmpeg/core** `0.12.6` monohilo (sin fallback `unpkg`) + puente PC `ffmpeg` | `0.12.10` | `MIT AND LGPL-2.1` *(externo)* | `ffmpeg.min.js`, `ffmpeg-worker.js`, `ffmpeg-core.js`, `ffmpeg-core.wasm` | `30,76 MiB` (`32,25 MB`) | `~256 MB` | Sí |
+| `audio-studio` | **wavesurfer.js** `7.8.11` (core + plugin Regions) | `7.8.11` | `BSD-3-Clause` | `wavesurfer.min.js`, `regions.min.js` | `40 KiB` (`0,04 MiB`) | `~64 MB` | No |
+| `code-studio` | **CodeMirror 6** (`codemirror@6.0.1` + 11 modos de lenguaje incl. JS/TS/HTML/CSS/JSON/MD/Python/SQL/XML/C++/Go + `theme-one-dark`) | `6.0.1` | `MIT` | `codemirror.bundle.js` | `831 KiB` (`0,81 MiB`) | `~55 MB` | No |
+| `web-studio` | **GrapesJS** `0.22.5` (sin fallback `cdnjs` Font Awesome) | `0.22.5` | `BSD-3-Clause` | `grapes.min.js`, `grapes.min.css` | `1,06 MiB` (`1,12 MB`) | `~110 MB` | No |
+| `diagram-studio` | **Mermaid** `11.4.1` + **Fabric.js** `6.5.4` + **Rough.js** `4.6.6` *(bocetos estilo Excalidraw con import/export `.excalidraw` JSON sin React 18)* | `11.4.1` | `MIT` | `mermaid.min.js`, `fabric.min.js`, `rough.min.js` | `2,78 MiB` (`2,91 MB`) | `~150 MB` | No |
+| `collab-yjs` | **Yjs** `13.6.20` | `13.6.20` | `MIT` | `yjs.bundle.js` | `83 KiB` (`0,08 MiB`) | `~48 MB` | No |
+| `office-wasm` | **zetajs** `1.1.0` (`MIT`) + **LibreOffice WebAssembly / ZetaOffice** (`soffice.wasm.br` `34,60 MiB` + `soffice.data.br` `15,15 MiB` precomprimidos Brotli) | `1.1.0` | `MPL-2.0` *(externo)* | `host.html`, `host.js`, `office_thread.js`, `zeta.js`, `soffice.js`, `soffice.data.js.metadata`, `soffice.wasm.br`, `soffice.data.br` | `50,83 MiB` (`53,30 MB`) | `~384 MB` | Sí |
 
-Herramienta offline de empaquetado y firma Ed25519: `scripts/build-pack.go` (`go run scripts/build-pack.go -mode keygen|build|verify`).
+**Total combinado de los 8 packs de fábrica en `packs/`:** `98,87 MiB` en disco (`~72,8 MB` comprimidos en el instalador/APK; **0 MB de RAM al iniciar** porque todos vienen desactivados por defecto).
+
+Clave pública Ed25519 de fábrica: `packs/factory-pubkey.txt`. Herramienta offline de empaquetado y firma Ed25519: `scripts/build-pack.go` (`go run scripts/build-pack.go -mode keygen|build|verify`).
