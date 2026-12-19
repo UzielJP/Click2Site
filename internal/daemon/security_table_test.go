@@ -66,6 +66,10 @@ var allExplorerShareEndpoints = []struct {
 	{http.MethodGet, "/explorer/ebook/epub"},
 	{http.MethodGet, "/explorer/ebook/cbz"},
 	{http.MethodGet, "/explorer/ebook/cbz/page"},
+	{http.MethodGet, "/explorer/docs/odt"},
+	{http.MethodGet, "/explorer/docs/odp"},
+	{http.MethodGet, "/explorer/docs/rtf"},
+	{http.MethodGet, "/explorer/docs/legacy"},
 	{http.MethodGet, "/explorer/builder/list"},
 	{http.MethodPost, "/explorer/builder/save"},
 	{http.MethodPost, "/explorer/builder/export-html"},
@@ -85,8 +89,8 @@ var allExplorerShareEndpoints = []struct {
 }
 
 func TestDaemonAll56ExplorerShareEndpointsRejectWithoutToken(t *testing.T) {
-	if len(allExplorerShareEndpoints) != 56 {
-		t.Fatalf("esperaba 56 endpoints en la tabla, hay %d", len(allExplorerShareEndpoints))
+	if len(allExplorerShareEndpoints) != 60 {
+		t.Fatalf("esperaba 60 endpoints en la tabla, hay %d", len(allExplorerShareEndpoints))
 	}
 	d := &Daemon{token: "secreto-valido-12345"}
 	h := d.api()

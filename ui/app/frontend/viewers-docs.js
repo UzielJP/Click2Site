@@ -69,38 +69,67 @@
   register({ id: 'archive', nombre: 'ZIP / TAR / GZ', extensiones: ['.zip', '.tar', '.gz', '.tgz'], puedeEditar: false, abrir: openArchiveOrAPK });
   register({ id: 'apk', nombre: 'Inspector APK', extensiones: ['.apk'], puedeEditar: false, abrir: openArchiveOrAPK });
 
-  // 6b. LECTOR EPUB Y CÓMICS CBZ CON MEMORIA DE PÁGINA (H9-05)
+  // 6b. LECTOR EPUB ENRIQUECIDO Y CÓMICS CBZ/CBR PANTALLA COMPLETA (H9-05)
   register({
     id: 'epub',
     nombre: 'Libro EPUB',
     extensiones: ['.epub'],
     puedeEditar: false,
     async abrir(contenedor, archivo, ctx) {
-      contenedor.textContent = 'Abriendo libro EPUB...';
+      contenedor.textContent = 'Abriendo libro EPUB…';
       const book = await ctx.adapter.readEPUB(ctx.root, archivo.relPath);
       contenedor.textContent = '';
       const memKey = 'fg_epub_' + archivo.relPath;
       let chIdx = Math.max(0, Math.min((book.chapters || []).length - 1, Number(localStorage.getItem(memKey) || '0')));
-      let fontPx = 15;
+      let fontPx = 16;
+      let theme = 'light'; // 'light' | 'sepia' | 'dark'
 
       const bar = el('div', { className: 'v-toolbar' });
       const bPrev = el('button', { className: 'pill-btn silver sm', type: 'button' }, '‹ Anterior');
-      const sel = el('select', { className: 'aero-select sm' });
+      const sel = el('select', { className: 'aero-select sm', style: { maxWidth: '240px' } });
       (book.chapters || []).forEach((ch, i) => sel.appendChild(el('option', { value: String(i) }, (i + 1) + '. ' + ch.title)));
       const bNext = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Siguiente ›');
-      const bDec = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'A−');
-      const bInc = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'A+');
-      bar.append(el('strong', {}, book.title + (book.author ? ' — ' + book.author : '')), bPrev, sel, bNext, bDec, bInc);
+      const bDec = el('button', { className: 'pill-btn silver sm', type: 'button', title: 'Reducir letra' }, 'A−');
+      const bInc = el('button', { className: 'pill-btn silver sm', type: 'button', title: 'Agrandar letra' }, 'A+');
+      const bTheme = el('button', { className: 'pill-btn silver sm', type: 'button', title: 'Cambiar fondo de lectura' }, '☀ Claro');
+      bar.append(el('strong', {}, book.title + (book.author ? ' — ' + book.author : '')), bPrev, sel, bNext, bDec, bInc, bTheme);
 
-      const reader = el('div', { className: 'v-text-pane v-subpanel', style: { lineHeight: '1.65', fontSize: fontPx + 'px' } });
+      const reader = el('div', { className: 'v-epub-reader', style: { fontSize: fontPx + 'px' } });
+      function applyTheme() {
+        reader.className = 'v-epub-reader' + (theme === 'sepia' ? ' theme-sepia' : (theme === 'dark' ? ' theme-dark' : ''));
+        bTheme.textContent = theme === 'light' ? '☀ Claro' : (theme === 'sepia' ? '📜 Sepia' : '🌙 Oscuro');
+      }
       function showChapter(i) {
         if (!book.chapters || !book.chapters.length) { reader.textContent = 'Libro sin capítulos legibles.'; return; }
         chIdx = Math.max(0, Math.min(book.chapters.length - 1, i));
         sel.value = String(chIdx);
+        bPrev.disabled = chIdx <= 0;
+        bNext.disabled = chIdx >= book.chapters.length - 1;
         try { localStorage.setItem(memKey, String(chIdx)); } catch {}
         reader.textContent = '';
-        reader.appendChild(el('h3', {}, book.chapters[chIdx].title));
-        (book.chapters[chIdx].text || '').split('\n\n').forEach((para) => reader.appendChild(el('p', {}, para)));
+
+        if (chIdx === 0 && book.coverDataUri) {
+          reader.appendChild(el('img', { src: book.coverDataUri, alt: 'Portada de ' + book.title, style: { maxHeight: '340px', marginBottom: '18px' } }));
+        }
+        const ch = book.chapters[chIdx];
+        reader.appendChild(el('h2', { style: { marginTop: '0' } }, ch.title));
+        if (Array.isArray(ch.blocks) && ch.blocks.length) {
+          ch.blocks.forEach((b) => {
+            if (b.kind === 'img' && b.dataUri) {
+              reader.appendChild(el('img', { src: b.dataUri, alt: b.alt || '' }));
+            } else if (b.kind === 'h1' || b.kind === 'h2' || b.kind === 'h3') {
+              reader.appendChild(el(b.kind, {}, b.text));
+            } else if (b.kind === 'quote') {
+              reader.appendChild(el('blockquote', { className: 'v-quote' }, b.text));
+            } else if (b.kind === 'li') {
+              reader.appendChild(el('div', { className: 'v-md-li' }, '• ' + b.text));
+            } else if (b.text) {
+              reader.appendChild(el('p', {}, b.text));
+            }
+          });
+        } else {
+          (ch.text || '').split('\n\n').forEach((para) => reader.appendChild(el('p', {}, para)));
+        }
         reader.scrollTop = 0;
         if (ctx.informarPosicion) ctx.informarPosicion('chapter=' + chIdx);
       }
@@ -108,59 +137,174 @@
       bNext.onclick = () => showChapter(chIdx + 1);
       sel.onchange = () => showChapter(Number(sel.value));
       bDec.onclick = () => { fontPx = Math.max(12, fontPx - 2); reader.style.fontSize = fontPx + 'px'; };
-      bInc.onclick = () => { fontPx = Math.min(26, fontPx + 2); reader.style.fontSize = fontPx + 'px'; };
+      bInc.onclick = () => { fontPx = Math.min(28, fontPx + 2); reader.style.fontSize = fontPx + 'px'; };
+      bTheme.onclick = () => {
+        theme = theme === 'light' ? 'sepia' : (theme === 'sepia' ? 'dark' : 'light');
+        applyTheme();
+      };
+
+      const unbindSwipe = V.attachSwipe ? V.attachSwipe(reader, () => showChapter(chIdx + 1), () => showChapter(chIdx - 1)) : null;
+      const keyHandler = (ev) => {
+        const tag = (ev.target && ev.target.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+        if (ev.key === 'ArrowRight') { ev.preventDefault(); showChapter(chIdx + 1); }
+        else if (ev.key === 'ArrowLeft') { ev.preventDefault(); showChapter(chIdx - 1); }
+      };
+      document.addEventListener('keydown', keyHandler);
       contenedor.append(bar, reader);
+      applyTheme();
       showChapter(chIdx);
       return {
         irA(pos) { if (String(pos).startsWith('chapter=')) showChapter(Number(String(pos).slice(8)) || 0); },
-        cerrar() {}
+        cerrar() {
+          if (unbindSwipe) unbindSwipe();
+          document.removeEventListener('keydown', keyHandler);
+        }
       };
     }
   });
 
   register({
     id: 'cbz',
-    nombre: 'Cómic CBZ',
-    extensiones: ['.cbz'],
+    nombre: 'Cómic CBZ / CBR',
+    extensiones: ['.cbz', '.cbr'],
     puedeEditar: false,
     async abrir(contenedor, archivo, ctx) {
-      contenedor.textContent = 'Abriendo cómic...';
+      contenedor.textContent = 'Abriendo cómic…';
       const cb = await ctx.adapter.listCBZ(ctx.root, archivo.relPath);
       contenedor.textContent = '';
       const memKey = 'fg_cbz_' + archivo.relPath;
       let page = Math.max(0, Math.min(Math.max(0, cb.pageCount - 1), Number(localStorage.getItem(memKey) || '0')));
       let cascade = false;
+      let zoomPct = 0; // 0 = ajustar
 
       const bar = el('div', { className: 'v-toolbar' });
       const bPrev = el('button', { className: 'pill-btn silver sm', type: 'button' }, '‹ Anterior');
       const lbl = el('strong');
       const bNext = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Siguiente ›');
+      const slider = el('input', { type: 'range', min: '1', max: String(Math.max(1, cb.pageCount)), value: String(page + 1), style: { width: '110px' }, 'aria-label': 'Ir a página' });
+      const bZoomOut = el('button', { className: 'pill-btn silver sm', type: 'button', title: 'Alejar' }, '−');
+      const zoomLbl = el('span', { className: 'muted-note' }, 'Ajustar');
+      const bZoomIn = el('button', { className: 'pill-btn silver sm', type: 'button', title: 'Acercar' }, '+');
       const bMode = el('button', { className: 'pill-btn silver sm', type: 'button' }, 'Modo cascada');
-      bar.append(bPrev, lbl, bNext, bMode);
+      bar.append(bPrev, lbl, bNext, slider, bZoomOut, zoomLbl, bZoomIn, bMode);
 
-      const stage = el('div', { className: 'v-image-stage' });
+      const stage = el('div', { className: 'v-comic-stage' });
+      let observer = null;
+
+      function applyImgSize(img) {
+        if (zoomPct <= 0) {
+          img.style.width = '';
+          img.style.maxWidth = '100%';
+          img.style.maxHeight = cascade ? 'none' : 'calc(100vh - 140px)';
+        } else {
+          img.style.maxWidth = 'none';
+          img.style.maxHeight = 'none';
+          img.style.width = zoomPct + '%';
+        }
+      }
+
       function draw() {
+        if (observer) { observer.disconnect(); observer = null; }
         stage.textContent = '';
-        if (!cb.pageCount) { stage.textContent = 'No se encontraron páginas de imagen en el CBZ.'; return; }
-        lbl.textContent = 'Página ' + (page + 1) + ' / ' + cb.pageCount;
+        zoomLbl.textContent = zoomPct <= 0 ? 'Ajustar' : (zoomPct + ' %');
+        if (!cb.pageCount) { stage.textContent = 'No se encontraron páginas de imagen en el cómic.'; return; }
+        lbl.textContent = 'Pág. ' + (page + 1) + ' / ' + cb.pageCount;
+        slider.value = String(page + 1);
+        bPrev.disabled = !cascade && page <= 0;
+        bNext.disabled = !cascade && page >= cb.pageCount - 1;
         try { localStorage.setItem(memKey, String(page)); } catch {}
+
         if (cascade) {
-          for (let i = 0; i < Math.min(cb.pageCount, 80); i++) {
-            stage.appendChild(el('img', { src: ctx.adapter.cbzPageURL(ctx.root, archivo.relPath, i), alt: 'Página ' + (i + 1), className: 'v-image-preview', loading: 'lazy', style: { display: 'block', margin: '0 auto 10px' } }));
+          const imgs = [];
+          for (let i = 0; i < cb.pageCount; i++) {
+            const img = el('img', {
+              alt: 'Página ' + (i + 1),
+              className: 'v-comic-img',
+              loading: 'lazy',
+              'data-pg': String(i),
+              'data-src': ctx.adapter.cbzPageURL(ctx.root, archivo.relPath, i),
+              style: { minHeight: '280px' }
+            });
+            applyImgSize(img);
+            stage.appendChild(img);
+            imgs.push(img);
+          }
+          if (typeof IntersectionObserver !== 'undefined') {
+            observer = new IntersectionObserver((entries) => {
+              entries.forEach((en) => {
+                if (en.isIntersecting) {
+                  const im = en.target;
+                  if (!im.getAttribute('src')) {
+                    im.setAttribute('src', im.getAttribute('data-src'));
+                    im.style.minHeight = '';
+                  }
+                  const p = Number(im.getAttribute('data-pg') || '0');
+                  page = p;
+                  lbl.textContent = 'Pág. ' + (p + 1) + ' / ' + cb.pageCount;
+                  slider.value = String(p + 1);
+                  try { localStorage.setItem(memKey, String(p)); } catch {}
+                }
+              });
+            }, { root: stage, rootMargin: '600px 0px' });
+            imgs.forEach((im) => observer.observe(im));
+          } else {
+            imgs.forEach((im) => im.setAttribute('src', im.getAttribute('data-src')));
+          }
+          if (imgs[page]) {
+            imgs[page].setAttribute('src', imgs[page].getAttribute('data-src'));
+            if (page > 0) imgs[page].scrollIntoView({ block: 'start' });
           }
         } else {
-          stage.appendChild(el('img', { src: ctx.adapter.cbzPageURL(ctx.root, archivo.relPath, page), alt: 'Página ' + (page + 1), className: 'v-image-preview' }));
+          const img = el('img', {
+            src: ctx.adapter.cbzPageURL(ctx.root, archivo.relPath, page),
+            alt: 'Página ' + (page + 1),
+            className: 'v-comic-img',
+            style: { cursor: 'pointer' }
+          });
+          applyImgSize(img);
+          img.onclick = (ev) => {
+            const rect = img.getBoundingClientRect();
+            const relX = (ev.clientX - rect.left) / Math.max(1, rect.width);
+            if (relX < 0.3) { if (page > 0) { page--; draw(); } }
+            else { if (page < cb.pageCount - 1) { page++; draw(); } }
+          };
+          stage.appendChild(img);
+          stage.scrollTop = 0;
+          // Precargar página siguiente en caché del navegador para paso instantáneo.
+          if (page + 1 < cb.pageCount) {
+            const pre = new Image();
+            pre.src = ctx.adapter.cbzPageURL(ctx.root, archivo.relPath, page + 1);
+          }
         }
         if (ctx.informarPosicion) ctx.informarPosicion('page=' + page);
       }
+
       bPrev.onclick = () => { if (page > 0) { page--; draw(); } };
       bNext.onclick = () => { if (page < cb.pageCount - 1) { page++; draw(); } };
+      slider.onchange = () => { page = Math.max(0, Math.min(cb.pageCount - 1, Number(slider.value) - 1)); draw(); };
+      bZoomIn.onclick = () => { zoomPct = zoomPct <= 0 ? 120 : Math.min(240, zoomPct + 20); draw(); };
+      bZoomOut.onclick = () => { zoomPct = zoomPct <= 60 ? 0 : Math.max(0, zoomPct - 20); draw(); };
       bMode.onclick = () => { cascade = !cascade; bMode.textContent = cascade ? 'Modo página' : 'Modo cascada'; draw(); };
+
+      const unbindSwipe = V.attachSwipe ? V.attachSwipe(stage, () => { if (!cascade && page < cb.pageCount - 1) { page++; draw(); } }, () => { if (!cascade && page > 0) { page--; draw(); } }) : null;
+      const keyHandler = (ev) => {
+        if (cascade) return;
+        const tag = (ev.target && ev.target.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'textarea') return;
+        if (ev.key === 'ArrowRight' || ev.key === 'PageDown' || ev.key === ' ') { ev.preventDefault(); if (page < cb.pageCount - 1) { page++; draw(); } }
+        else if (ev.key === 'ArrowLeft' || ev.key === 'PageUp') { ev.preventDefault(); if (page > 0) { page--; draw(); } }
+      };
+      document.addEventListener('keydown', keyHandler);
       contenedor.append(bar, stage);
       draw();
       return {
         irA(pos) { if (String(pos).startsWith('page=')) { page = Math.max(0, Math.min(cb.pageCount - 1, Number(String(pos).slice(5)) || 0)); draw(); } },
-        cerrar() {}
+        cerrar() {
+          if (observer) { observer.disconnect(); observer = null; }
+          if (unbindSwipe) unbindSwipe();
+          document.removeEventListener('keydown', keyHandler);
+        }
       };
     }
   });

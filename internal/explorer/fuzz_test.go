@@ -137,8 +137,11 @@ func FuzzEPUBAndCBZParsers(f *testing.F) {
 		if len(data) > 64*1024 {
 			return
 		}
-		_, _, _ = parseEPUBOpf(data, "OEBPS")
+		_, _, _, _ = parseEPUBOpf(data, "OEBPS")
 		_ = stripHTMLToReadableText(string(data))
+		_ = parseRTFToPlainText(string(data))
+		_, _ = parseODTContentXML(data)
+		_ = extractReadableOLEText(data, 20)
 
 		if zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data))); err == nil {
 			files := indexZipFiles(zr.File)

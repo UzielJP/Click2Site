@@ -13,6 +13,7 @@ const SHARED_FILES = [
   'vendor-loader.js',
   'viewers.js',
   'viewers-docs.js',
+  'viewers-extra.js',
   'icons.js'
 ];
 

@@ -73,6 +73,10 @@ func (d *Daemon) registerExplorerAndShareRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/explorer/ebook/epub", d.handleExplorerReadEPUB)
 	mux.HandleFunc("/explorer/ebook/cbz", d.handleExplorerListCBZ)
 	mux.HandleFunc("/explorer/ebook/cbz/page", d.handleExplorerCBZPage)
+	mux.HandleFunc("/explorer/docs/odt", d.handleExplorerReadODT)
+	mux.HandleFunc("/explorer/docs/odp", d.handleExplorerReadODP)
+	mux.HandleFunc("/explorer/docs/rtf", d.handleExplorerReadRTF)
+	mux.HandleFunc("/explorer/docs/legacy", d.handleExplorerReadLegacyDoc)
 	mux.HandleFunc("/explorer/builder/list", d.handleExplorerBuilderList)
 	mux.HandleFunc("/explorer/builder/save", d.handleExplorerBuilderSave)
 	mux.HandleFunc("/explorer/builder/export-html", d.handleExplorerBuilderExportHTML)
@@ -1318,6 +1322,62 @@ func (d *Daemon) handleExplorerReadEPUB(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, book)
+}
+
+func (d *Daemon) handleExplorerReadODT(w http.ResponseWriter, r *http.Request) {
+	st, err := d.openExplorer(r.URL.Query().Get("root"))
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	doc, err := st.ReadODT(r.URL.Query().Get("path"))
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, doc)
+}
+
+func (d *Daemon) handleExplorerReadODP(w http.ResponseWriter, r *http.Request) {
+	st, err := d.openExplorer(r.URL.Query().Get("root"))
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	pres, err := st.ReadODP(r.URL.Query().Get("path"))
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, pres)
+}
+
+func (d *Daemon) handleExplorerReadRTF(w http.ResponseWriter, r *http.Request) {
+	st, err := d.openExplorer(r.URL.Query().Get("root"))
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	doc, err := st.ReadRTF(r.URL.Query().Get("path"))
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, doc)
+}
+
+func (d *Daemon) handleExplorerReadLegacyDoc(w http.ResponseWriter, r *http.Request) {
+	st, err := d.openExplorer(r.URL.Query().Get("root"))
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	doc, err := st.ReadLegacyOLE2(r.URL.Query().Get("path"))
+	if err != nil {
+		writeExplorerStatus(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, doc)
 }
 
 func (d *Daemon) handleExplorerListCBZ(w http.ResponseWriter, r *http.Request) {

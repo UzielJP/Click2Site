@@ -287,8 +287,14 @@
         }
         viewPane.appendChild(pre);
       } else {
-        const pre = el('pre', { className: 'v-pre' }, raw);
-        viewPane.appendChild(pre);
+        const ext = String(archivo.ext || '').toLowerCase();
+        const isCode = CODE_HL_EXTS.has(ext) && raw.length <= 250000;
+        if (isCode) {
+          viewPane.appendChild(renderHighlightedCode(raw));
+        } else {
+          const pre = el('pre', { className: 'v-pre' }, raw);
+          viewPane.appendChild(pre);
+        }
       }
     }
 
@@ -439,7 +445,47 @@
     container.append(filter, wrap);
   }
 
-  register({ id: 'text', nombre: 'Texto y código', extensiones: ['.txt', '.log', '.js', '.go', '.py', '.css', '.xml', '.yml', '.yaml', '.ini', '.sql', '.sh', '.ps1'], puedeEditar: true, abrir: (c, a, ctx) => openTextBased(c, a, ctx, 'text') });
+  const CODE_HL_EXTS = new Set([
+    '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.go', '.py', '.css', '.scss', '.less',
+    '.c', '.h', '.cpp', '.hpp', '.cc', '.cs', '.java', '.kt', '.kts', '.rs', '.rb', '.php',
+    '.swift', '.dart', '.lua', '.sql', '.sh', '.ps1', '.vue', '.svelte', '.gradle', '.graphql', '.proto'
+  ]);
+  const CODE_TOKEN_RE = /(\/\/[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b(?:function|return|const|let|var|if|else|for|while|switch|case|break|continue|class|import|export|from|default|async|await|try|catch|finally|throw|new|package|func|type|struct|interface|defer|go|select|chan|map|range|def|elif|pass|with|as|lambda|yield|pub|fn|impl|match|enum|val|fun|object|override|private|public|protected|static|final|void|int|string|bool|boolean|float|double|true|false|null|nil|None|SELECT|FROM|WHERE|JOIN|INSERT|UPDATE|DELETE|CREATE|TABLE|ORDER|GROUP|BY|LIMIT)\b|\b\d+(?:\.\d+)?\b)/g;
+
+  function renderHighlightedCode(raw) {
+    const pre = el('pre', { className: 'v-pre v-code-hl' });
+    const src = String(raw || '');
+    let last = 0;
+    let m;
+    CODE_TOKEN_RE.lastIndex = 0;
+    while ((m = CODE_TOKEN_RE.exec(src)) !== null) {
+      if (m.index > last) pre.appendChild(document.createTextNode(src.slice(last, m.index)));
+      const tok = m[0];
+      let cls = 'tok-kw';
+      if (tok.startsWith('//') || tok.startsWith('#') || tok.startsWith('/*')) cls = 'tok-com';
+      else if (tok[0] === '"' || tok[0] === '\'' || tok[0] === '`') cls = 'tok-str';
+      else if (/^\d/.test(tok)) cls = 'tok-num';
+      pre.appendChild(el('span', { className: cls }, tok));
+      last = m.index + tok.length;
+    }
+    if (last < src.length) pre.appendChild(document.createTextNode(src.slice(last)));
+    return pre;
+  }
+
+  register({
+    id: 'text',
+    nombre: 'Texto y código',
+    extensiones: [
+      '.txt', '.log', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.go', '.py',
+      '.css', '.scss', '.less', '.xml', '.yml', '.yaml', '.ini', '.cfg', '.conf',
+      '.toml', '.env', '.sql', '.sh', '.ps1', '.bat', '.cmd', '.c', '.h', '.cpp',
+      '.hpp', '.cc', '.cs', '.java', '.kt', '.kts', '.rs', '.rb', '.php', '.swift',
+      '.dart', '.lua', '.vue', '.svelte', '.gradle', '.properties', '.graphql',
+      '.proto', '.srt', '.vtt', '.m3u', '.m3u8'
+    ],
+    puedeEditar: true,
+    abrir: (c, a, ctx) => openTextBased(c, a, ctx, 'text')
+  });
   register({ id: 'markdown', nombre: 'Markdown', extensiones: ['.md', '.markdown'], puedeEditar: true, abrir: (c, a, ctx) => openTextBased(c, a, ctx, 'markdown') });
   register({ id: 'json', nombre: 'JSON', extensiones: ['.json', '.jsonl'], puedeEditar: true, abrir: (c, a, ctx) => openTextBased(c, a, ctx, 'json') });
   register({ id: 'csv', nombre: 'CSV / TSV', extensiones: ['.csv', '.tsv'], puedeEditar: true, abrir: (c, a, ctx) => openTextBased(c, a, ctx, 'csv') });

@@ -379,6 +379,22 @@
       return apiFetch('/api/explorer/ebook/epub?' + qs({ root, path: relPath }));
     },
 
+    readODT(root, relPath) {
+      return apiFetch('/api/explorer/docs/odt?' + qs({ root, path: relPath }));
+    },
+
+    readODP(root, relPath) {
+      return apiFetch('/api/explorer/docs/odp?' + qs({ root, path: relPath }));
+    },
+
+    readRTF(root, relPath) {
+      return apiFetch('/api/explorer/docs/rtf?' + qs({ root, path: relPath }));
+    },
+
+    readLegacyDoc(root, relPath) {
+      return apiFetch('/api/explorer/docs/legacy?' + qs({ root, path: relPath }));
+    },
+
     listCBZ(root, relPath) {
       return apiFetch('/api/explorer/ebook/cbz?' + qs({ root, path: relPath }));
     },

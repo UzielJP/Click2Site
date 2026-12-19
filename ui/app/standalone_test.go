@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -120,5 +121,25 @@ func TestStandaloneSingleInstancePathJailReadOnlyAndExecutableSafety(t *testing.
 	respConf.Body.Close()
 	if respConf.StatusCode != http.StatusOK || confirmed.ReadOnly || !confirmed.EditConfirmed {
 		t.Fatalf("confirm:true falló: status=%d sess=%+v", respConf.StatusCode, confirmed)
+	}
+
+	// 5. /standalone-file exige token (?t= o X-UI-Token) y sirve el archivo para <img>/<video>/<object>.
+	encPath := url.QueryEscape(noteSess.RelPath)
+	respNoTok, err := http.Get(ts.URL + "/standalone-file?id=" + noteSess.ID + "&path=" + encPath)
+	if err != nil {
+		t.Fatalf("GET /standalone-file sin token: %v", err)
+	}
+	respNoTok.Body.Close()
+	if respNoTok.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("esperaba 401 sin token en /standalone-file, got %d", respNoTok.StatusCode)
+	}
+
+	respQueryTok, err := http.Get(ts.URL + "/standalone-file?id=" + noteSess.ID + "&path=" + encPath + "&t=" + srv.Token())
+	if err != nil {
+		t.Fatalf("GET /standalone-file con ?t=: %v", err)
+	}
+	respQueryTok.Body.Close()
+	if respQueryTok.StatusCode != http.StatusOK {
+		t.Fatalf("esperaba 200 con ?t= en /standalone-file, got %d", respQueryTok.StatusCode)
 	}
 }

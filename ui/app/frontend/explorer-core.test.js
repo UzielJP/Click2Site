@@ -107,4 +107,27 @@ test('classifyViewerExtension mapea los 20 formatos + unsupported (21 visores)',
     seen.add(got);
   }
   assert.equal(seen.size, 21);
+
+  // Formatos adicionales incorporados (CBR, XLS/ODS, ODT/ODP, RTF, PUB/DOC/PPT, 3D, SQLite, Jupyter, Diff, código).
+  const extra = {
+    'tomo1.cbr': 'cbz',
+    'planilla.xls': 'xlsx',
+    'calc.ods': 'xlsx',
+    'escrito.odt': 'odt',
+    'charla.odp': 'odp',
+    'memo.rtf': 'rtf',
+    'folleto.pub': 'legacy-office',
+    'viejo.doc': 'legacy-office',
+    'viejo.ppt': 'legacy-office',
+    'pieza.glb': 'model3d',
+    'impresion.stl': 'model3d',
+    'datos.sqlite': 'sqlite',
+    'analisis.ipynb': 'notebook',
+    'cambio.diff': 'diff',
+    'App.kt': 'text',
+    'main.rs': 'text'
+  };
+  for (const [file, want] of Object.entries(extra)) {
+    assert.equal(core.classifyViewerExtension(file), want, file);
+  }
 });

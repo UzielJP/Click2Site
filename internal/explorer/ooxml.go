@@ -966,7 +966,7 @@ func parsePPTXSlideRichXML(raw []byte, slideW, slideH float64, rels map[string]s
 	spPrRe := regexp.MustCompile(`(?s)<p:spPr\b[^>]*>.*?</p:spPr>`)
 	txBodyRe := regexp.MustCompile(`(?s)<p:txBody\b[^>]*>.*?</p:txBody>`)
 	paraRe := regexp.MustCompile(`(?s)<a:p\b[^>]*>.*?</a:p>`)
-	tRe := regexp.MustCompile(`(?s)<a:t[^>]*>(.*?)</a:t>`)
+	tRe := regexp.MustCompile(`(?s)<a:t\b[^>]*>(.*?)</a:t>`)
 	offRe := regexp.MustCompile(`<a:off\b[^>]*x="(-?\d+)"[^>]*y="(-?\d+)"`)
 	extRe := regexp.MustCompile(`<a:ext\b[^>]*cx="(\d+)"[^>]*cy="(\d+)"`)
 	szRe := regexp.MustCompile(`<a:rPr\b[^>]*sz="(\d+)"`)
@@ -1119,7 +1119,7 @@ func parsePPTXSlideRichXML(raw []byte, slideW, slideH float64, rels map[string]s
 
 func patchPPTXSlideXML(raw []byte, boxEdits map[int]string) ([]byte, error) {
 	spRe := regexp.MustCompile(`(?s)<p:sp\b[^>]*>.*?</p:sp>`)
-	tRe := regexp.MustCompile(`(?s)<a:t[^>]*>.*?</a:t>`)
+	tRe := regexp.MustCompile(`(?s)<a:t\b[^>]*>.*?</a:t>`)
 	boxIdx := 0
 	patched := spRe.ReplaceAllStringFunc(string(raw), func(sh string) string {
 		if !tRe.MatchString(sh) {

@@ -395,10 +395,16 @@ func classifyFile(ext, name string) (cat, viewerID string, viewable, editable, i
 		return "data", "json", true, true, false, "application/json; charset=utf-8"
 	case ".csv", ".tsv":
 		return "data", "csv", true, true, false, "text/csv; charset=utf-8"
+	case ".diff", ".patch":
+		return "text", "diff", true, true, false, "text/plain; charset=utf-8"
+	case ".ipynb":
+		return "data", "notebook", true, false, false, "application/x-ipynb+json"
 	case ".txt", ".log", ".ini", ".cfg", ".conf", ".env", ".toml", ".yaml", ".yml",
-		".xml", ".css", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".go", ".py",
-		".rs", ".java", ".c", ".h", ".cpp", ".hpp", ".cs", ".rb", ".php", ".sh", ".ps1",
-		".bat", ".sql", ".srt", ".vtt", ".diff", ".patch", ".m3u", ".m3u8":
+		".xml", ".css", ".scss", ".less", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx",
+		".vue", ".svelte", ".go", ".py", ".rs", ".java", ".kt", ".kts", ".gradle",
+		".c", ".h", ".cpp", ".hpp", ".cc", ".cs", ".rb", ".php", ".swift", ".dart", ".lua",
+		".sh", ".ps1", ".bat", ".cmd", ".sql", ".srt", ".vtt", ".m3u", ".m3u8",
+		".graphql", ".proto", ".properties":
 		if mimeType == "" {
 			mimeType = "text/plain; charset=utf-8"
 		}
@@ -420,16 +426,32 @@ func classifyFile(ext, name string) (cat, viewerID string, viewable, editable, i
 		return "archive", "archive", true, false, false, mimeType
 	case ".cbz":
 		return "ebook", "cbz", true, false, false, "application/vnd.comicbook+zip"
+	case ".cbr":
+		return "ebook", "cbz", true, false, false, "application/vnd.comicbook-rar"
 	case ".epub":
 		return "ebook", "epub", true, false, false, "application/epub+zip"
 	case ".apk":
 		return "extra", "apk", true, false, false, "application/vnd.android.package-archive"
 	case ".xlsx":
 		return "office", "xlsx", true, true, false, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+	case ".xls", ".xlsm", ".xlsb", ".ods", ".fods":
+		return "office", "xlsx", true, false, false, "application/vnd.ms-excel"
 	case ".docx":
 		return "office", "docx", true, true, false, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 	case ".pptx":
 		return "office", "pptx", true, true, false, "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+	case ".odt":
+		return "office", "odt", true, false, false, "application/vnd.oasis.opendocument.text"
+	case ".odp":
+		return "office", "odp", true, false, false, "application/vnd.oasis.opendocument.presentation"
+	case ".rtf":
+		return "office", "rtf", true, false, false, "application/rtf"
+	case ".pub", ".doc", ".ppt":
+		return "office", "legacy-office", true, false, false, "application/octet-stream"
+	case ".glb", ".gltf", ".stl", ".obj":
+		return "extra", "model3d", true, false, false, "model/gltf-binary"
+	case ".sqlite", ".sqlite3", ".db":
+		return "data", "sqlite", true, false, false, "application/vnd.sqlite3"
 	case ".vcf", ".ics":
 		return "extra", "contact-cal", true, false, false, "text/plain; charset=utf-8"
 	case ".eml":

@@ -91,12 +91,16 @@ test('Paso 7: mobile/android-app AndroidManifest.xml, build.gradle.kts y network
 
   const viewBlockMatch = xml.match(/<intent-filter>[\s\S]*?action\.VIEW[\s\S]*?<\/intent-filter>/);
   assert.ok(viewBlockMatch, 'falta ACTION_VIEW en android-app AndroidManifest.xml');
+  assert.match(xml, /android:name="\.ViewerActivity"[\s\S]*?android:documentLaunchMode="intoExisting"/, 'Opción B requiere ViewerActivity dedicada con documentLaunchMode=intoExisting');
+  const viewerHtml = fs.readFileSync(path.join(__dirname, '../www/viewer.html'), 'utf8');
+  assert.ok(viewerHtml.includes('./shared/vendor-loader.js') && viewerHtml.includes('./shared/viewers-extra.js'), 'viewer.html debe cargar vendor-loader.js y viewers-extra.js');
   const mimes = [];
   const re = /android:mimeType="([^"]+)"/g;
   let m;
   while ((m = re.exec(viewBlockMatch[0])) !== null) mimes.push(m[1]);
   assert.equal(new Set(mimes).size, mimes.length, 'mimeTypes duplicados en android-app AndroidManifest.xml');
   assert.ok(mimes.includes('application/pdf') && mimes.includes('application/vnd.android.package-archive') && mimes.includes('application/gpx+xml'));
+  assert.ok(mimes.includes('application/vnd.comicbook-rar') && mimes.includes('application/x-mspublisher') && mimes.includes('application/vnd.oasis.opendocument.text'));
 
   const netSec = fs.readFileSync(path.join(__dirname, '../android-app/app/src/main/res/xml/network_security_config.xml'), 'utf8');
   assert.match(netSec, /<base-config\s+cleartextTrafficPermitted="false"\s*\/>/);
