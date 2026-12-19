@@ -166,6 +166,21 @@ test('createPacksClient exige confirm:true en installPack y valida rutas seguras
   assert.throws(() => client.packFileUrl('media-studio', '../manifest.json'), /inválida/);
   assert.throws(() => client.packFileUrl('media-studio', 'https://cdn.evil/x.js'), /inválida/);
   assert.throws(() => client.packFileUrl('../evil', 'a.js'), /ID de paquete inválido/);
+
+  // En modo escritorio (baseURL vacío), enruta por el proxy local /api/packs/* con X-UI-Token.
+  const pcCalls = [];
+  const pcClient = packsUI.createPacksClient({
+    baseURL: '',
+    token: 'ui-tok-pc',
+    fetch: async (url, init) => {
+      pcCalls.push({ url, init });
+      return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => ({ packs: [] }) };
+    }
+  });
+  await pcClient.fetchCatalog();
+  assert.equal(pcCalls[0].url, '/api/packs/catalog');
+  assert.equal(pcCalls[0].init.headers['X-UI-Token'], 'ui-tok-pc');
+  assert.equal(pcClient.packFileUrl('ocr-studio', 'tesseract.min.js'), '/api/packs/serve/ocr-studio/tesseract.min.js');
 });
 
 test('buildFFmpegRunPayload valida las 5 operaciones y bloquea sobrescritura o traversal', () => {

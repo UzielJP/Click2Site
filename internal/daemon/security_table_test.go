@@ -20,8 +20,9 @@ import (
 	"click2site/internal/packs"
 )
 
-// allExplorerShareEndpoints lista los 56 endpoints del bloque explorador/compartir/QR
-// registrados en registerExplorerAndShareRoutes (internal/daemon/explorer_share_api.go).
+// allExplorerShareEndpoints lista los endpoints protegidos del bloque explorador,
+// compartir en vivo, puente LibreOffice, herramientas batch/etiquetas, Yjs relay,
+// multiusuario/TOTP y gestor de packs firmados Ed25519 (todos bajo d.auth(mux)).
 var allExplorerShareEndpoints = []struct {
 	method string
 	path   string
@@ -58,6 +59,11 @@ var allExplorerShareEndpoints = []struct {
 	{http.MethodGet, "/explorer/tools/image-meta"},
 	{http.MethodPost, "/explorer/tools/strip-meta"},
 	{http.MethodPost, "/explorer/tools/diff"},
+	{http.MethodPost, "/explorer/tools/batch-rename/preview"},
+	{http.MethodPost, "/explorer/tools/batch-rename/apply"},
+	{http.MethodPost, "/explorer/tools/batch-rename/undo"},
+	{http.MethodGet, "/explorer/tools/duplicates"},
+	{http.MethodGet, "/explorer/tags"},
 	{http.MethodGet, "/explorer/pdf/inspect"},
 	{http.MethodPost, "/explorer/pdf/rotate"},
 	{http.MethodPost, "/explorer/pdf/split"},
@@ -70,6 +76,8 @@ var allExplorerShareEndpoints = []struct {
 	{http.MethodGet, "/explorer/docs/odp"},
 	{http.MethodGet, "/explorer/docs/rtf"},
 	{http.MethodGet, "/explorer/docs/legacy"},
+	{http.MethodGet, "/explorer/docs/office-capabilities"},
+	{http.MethodGet, "/explorer/docs/office-pdf"},
 	{http.MethodGet, "/explorer/builder/list"},
 	{http.MethodPost, "/explorer/builder/save"},
 	{http.MethodPost, "/explorer/builder/export-html"},
@@ -85,12 +93,59 @@ var allExplorerShareEndpoints = []struct {
 	{http.MethodPost, "/share/tunnel/start"},
 	{http.MethodPost, "/share/tunnel/stop"},
 	{http.MethodGet, "/share/tunnel/status"},
+	{http.MethodGet, "/share/live/state"},
+	{http.MethodGet, "/share/live/poll"},
+	{http.MethodPost, "/share/laser"},
+	{http.MethodPost, "/share/remote/token"},
+	{http.MethodGet, "/share/remote/qr"},
+	{http.MethodPost, "/share/remote/revoke"},
+	{http.MethodPost, "/share/watchparty"},
+	{http.MethodGet, "/share/inbox/list"},
+	{http.MethodPost, "/share/inbox/approve"},
+	{http.MethodPost, "/share/inbox/reject"},
+	{http.MethodGet, "/share/polls"},
+	{http.MethodPost, "/share/polls/create"},
+	{http.MethodPost, "/share/polls/close"},
+	{http.MethodPost, "/yjs/update"},
+	{http.MethodGet, "/yjs/updates"},
+	{http.MethodGet, "/yjs/docs"},
+	{http.MethodPost, "/share/yjs/update"},
+	{http.MethodGet, "/share/yjs/updates"},
+	{http.MethodGet, "/share/yjs/docs"},
+	{http.MethodGet, "/sites/users"},
+	{http.MethodPost, "/sites/users/add"},
+	{http.MethodPost, "/sites/users/role"},
+	{http.MethodPost, "/sites/users/password"},
+	{http.MethodPost, "/sites/users/revoke"},
+	{http.MethodPost, "/sites/users/delete"},
+	{http.MethodPost, "/sites/users/totp/enable"},
+	{http.MethodPost, "/sites/users/totp/disable"},
+	{http.MethodPost, "/sites/users/totp/verify"},
+	{http.MethodGet, "/sites/users/audit"},
+	{http.MethodGet, "/share/sites/users"},
+	{http.MethodPost, "/share/sites/users/add"},
+	{http.MethodPost, "/share/sites/users/role"},
+	{http.MethodPost, "/share/sites/users/password"},
+	{http.MethodPost, "/share/sites/users/revoke"},
+	{http.MethodPost, "/share/sites/users/delete"},
+	{http.MethodPost, "/share/sites/users/totp/enable"},
+	{http.MethodPost, "/share/sites/users/totp/disable"},
+	{http.MethodPost, "/share/sites/users/totp/verify"},
+	{http.MethodGet, "/share/sites/users/audit"},
+	{http.MethodGet, "/packs/catalog"},
+	{http.MethodPost, "/packs/import-zip"},
+	{http.MethodPost, "/packs/install"},
+	{http.MethodPost, "/packs/rollback"},
+	{http.MethodPost, "/packs/uninstall"},
+	{http.MethodGet, "/packs/serve/ocr-studio/tesseract.min.js"},
+	{http.MethodGet, "/packs/ffmpeg/status"},
+	{http.MethodPost, "/packs/ffmpeg/run"},
 	{http.MethodGet, "/qr"},
 }
 
 func TestDaemonAll56ExplorerShareEndpointsRejectWithoutToken(t *testing.T) {
-	if len(allExplorerShareEndpoints) != 60 {
-		t.Fatalf("esperaba 60 endpoints en la tabla, hay %d", len(allExplorerShareEndpoints))
+	if len(allExplorerShareEndpoints) != 114 {
+		t.Fatalf("esperaba 114 endpoints en la tabla, hay %d", len(allExplorerShareEndpoints))
 	}
 	d := &Daemon{token: "secreto-valido-12345"}
 	h := d.api()
@@ -125,8 +180,25 @@ func TestDaemonBlocksForeignOriginAndHostOnWrites(t *testing.T) {
 		"/explorer/mkdir",
 		"/explorer/trash",
 		"/explorer/rename",
+		"/explorer/tools/batch-rename/preview",
+		"/explorer/tools/batch-rename/apply",
+		"/explorer/tools/batch-rename/undo",
+		"/explorer/tags",
 		"/share/create",
 		"/share/tunnel/start",
+		"/share/laser",
+		"/share/remote/token",
+		"/share/watchparty",
+		"/share/inbox/approve",
+		"/share/polls/create",
+		"/yjs/update",
+		"/sites/users/add",
+		"/sites/users/totp/enable",
+		"/packs/install",
+		"/packs/import-zip",
+		"/packs/rollback",
+		"/packs/uninstall",
+		"/packs/ffmpeg/run",
 		"/publish",
 	}
 	badOrigins := []string{

@@ -330,6 +330,8 @@
       designs: 'view-designs',
       builder: 'view-builder',
       editor: 'view-visual-editor',
+      tools: 'view-tools',
+      packs: 'view-packs',
       activity: 'view-activity',
       settings: 'view-settings'
     };
@@ -1813,6 +1815,27 @@
 
       const openBtn = row.querySelector('.act-open');
       if (openBtn) openBtn.onclick = () => s.publicUrl && api('POST', '/api/open-url', { url: s.publicUrl }, 10000);
+      const actionsRow = row.querySelector('.row-actions');
+      if (actionsRow && !isExtProv && window.SuisoShareLive && typeof window.SuisoShareLive.renderSiteUsersPanel === 'function') {
+        const usersBtn = document.createElement('button');
+        usersBtn.type = 'button';
+        usersBtn.className = 'pill-btn silver sm act-users';
+        usersBtn.textContent = 'Usuarios 2FA';
+        usersBtn.title = 'Gestionar cuentas multiusuario, TOTP 2FA y auditoría de accesos';
+        usersBtn.onclick = () => {
+          openModal({
+            title: 'Seguridad y Usuarios 2FA · ' + s.name,
+            wide: true,
+            hideConfirm: true,
+            cancelLabel: 'Cerrar',
+            onOpen: (bodyEl) => {
+              const client = window.SuisoShareLive.createOwnerClient();
+              window.SuisoShareLive.renderSiteUsersPanel(bodyEl, s.name, client);
+            }
+          });
+        };
+        actionsRow.appendChild(usersBtn);
+      }
       const copyBtn = row.querySelector('.act-copy');
       if (copyBtn) copyBtn.onclick = () => s.publicUrl && navigator.clipboard.writeText(s.publicUrl).then(() => showToast(t('common.copied')));
       const qrBtn = row.querySelector('.act-qr');

@@ -359,7 +359,7 @@
     function endpoint(path) {
       const cfg = resolveConfig();
       if (cfg.baseURL) return cfg.baseURL + path;
-      return path;
+      return '/api' + path;
     }
 
     async function requestJSON(path, reqOpts) {
@@ -503,10 +503,16 @@
   class YjsRelayClient {
     constructor(options) {
       const opts = options || {};
-      this.baseURL = String(opts.baseURL || '').replace(/\/+$/, '');
+      const eng = global.__FG_ENGINE__ || null;
+      const resolvedBase = opts.baseURL !== undefined
+        ? String(opts.baseURL || '')
+        : (eng && eng.baseURL ? String(eng.baseURL) : (global.__P2S_UI_TOKEN__ ? '/api' : ''));
+      this.baseURL = resolvedBase.replace(/\/+$/, '');
       this.docId = String(opts.docId || 'default').trim();
-      this.token = opts.token ? String(opts.token) : '';
-      this.tokenHeader = opts.tokenHeader || 'X-Suiso-Token';
+      this.token = opts.token !== undefined
+        ? String(opts.token || '')
+        : String((eng && eng.token) || global.__P2S_UI_TOKEN__ || '');
+      this.tokenHeader = opts.tokenHeader || (eng && eng.tokenHeader) || (!eng && global.__P2S_UI_TOKEN__ ? 'X-UI-Token' : 'X-Suiso-Token');
       this.fetchImpl = opts.fetch || (typeof global.fetch === 'function' ? global.fetch.bind(global) : null);
       this.onUpdate = typeof opts.onUpdate === 'function' ? opts.onUpdate : () => {};
       this.onStatus = typeof opts.onStatus === 'function' ? opts.onStatus : () => {};
@@ -1265,10 +1271,10 @@
     const kanbanState = { todo: ['Revisar archivos'], doing: [], done: [] };
 
     const relay = new YjsRelayClient({
-      baseURL: opts.yjsBaseURL || opts.baseURL || '',
+      baseURL: opts.yjsBaseURL !== undefined ? opts.yjsBaseURL : opts.baseURL,
       docId: docId,
-      token: opts.token || '',
-      tokenHeader: opts.tokenHeader || 'X-Suiso-Token',
+      token: opts.token,
+      tokenHeader: opts.tokenHeader,
       fetch: opts.fetch,
       onUpdate: (bytes, seq) => {
         statusPill.textContent = 'Sincronizado · seq ' + seq;

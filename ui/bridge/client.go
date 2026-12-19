@@ -352,6 +352,7 @@ func (c *Client) callDaemonOnce(ctx context.Context, method, path string, reqBod
 	if err != nil {
 		return 0, err
 	}
+	req.Header.Set("X-Suiso-Token", info.Token)
 	req.Header.Set("X-Fischglas-Token", info.Token)
 	req.Header.Set("X-Click2Site-Token", info.Token)
 	req.Header.Set("X-Prompt2site-Token", info.Token)
@@ -441,6 +442,7 @@ func (c *Client) ProxyDaemon(ctx context.Context, w http.ResponseWriter, r *http
 		if reqErr != nil {
 			return nil, reqErr
 		}
+		req.Header.Set("X-Suiso-Token", di.Token)
 		req.Header.Set("X-Fischglas-Token", di.Token)
 		req.Header.Set("X-Click2Site-Token", di.Token)
 		req.Header.Set("X-Prompt2site-Token", di.Token)
@@ -477,6 +479,8 @@ func (c *Client) ProxyDaemon(ctx context.Context, w http.ResponseWriter, r *http
 		"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges",
 		"Content-Disposition", "Content-Security-Policy", "Cache-Control",
 		"X-Content-Type-Options", "Referrer-Policy", "ETag", "Last-Modified",
+		"Cross-Origin-Opener-Policy", "Cross-Origin-Embedder-Policy",
+		"Cross-Origin-Resource-Policy", "X-Suiso-Office-Cache",
 	} {
 		if v := res.Header.Get(h); v != "" {
 			w.Header().Set(h, v)

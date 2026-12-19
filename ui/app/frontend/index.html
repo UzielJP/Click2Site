@@ -67,6 +67,8 @@
         <button class="nav-item" type="button" data-nav="builder"><span class="nav-tile" data-tile="P:cube"></span><span class="nav-label">Constructor modular</span></button>
         <button class="nav-item" type="button" data-nav="editor"><span class="nav-tile" data-tile="O:pencil"></span><span class="nav-label">Editor visual</span></button>
         <button class="nav-item" type="button" data-nav="share"><span class="nav-tile" data-tile="B:link"></span><span class="nav-label">Salas y QR</span></button>
+        <button class="nav-item" type="button" data-nav="tools"><span class="nav-tile" data-tile="O:wrench"></span><span class="nav-label">Herramientas</span></button>
+        <button class="nav-item" type="button" data-nav="packs"><span class="nav-tile" data-tile="G:box"></span><span class="nav-label">Centro de Packs</span></button>
         <button class="nav-item" type="button" data-nav="activity"><span class="nav-tile" data-tile="S:clock"></span><span class="nav-label">Actividad</span></button>
 
         <div class="side-heading">Preferencias</div>
@@ -189,6 +191,12 @@
 
           <!-- ============ VISTA: ACTIVIDAD ============ -->
           <section id="view-activity" class="screen hidden" aria-label="Actividad de la sesión"></section>
+
+          <!-- ============ VISTA: HERRAMIENTAS LOCALES ============ -->
+          <section id="view-tools" class="screen hidden" aria-label="Herramientas locales"></section>
+
+          <!-- ============ VISTA: CENTRO DE PACKS OPCIONALES ============ -->
+          <section id="view-packs" class="screen hidden" aria-label="Centro de Packs"></section>
 
           <!-- ============ VISTA: AJUSTES Y CONEXIONES ============ -->
           <section id="view-settings" class="screen hidden" aria-label="Ajustes de Suiso">
@@ -815,6 +823,7 @@
           </div>
         </div>
         <div class="ex-viewer-controls">
+          <button id="ex-viewer-sendto" class="btn small hidden" type="button" title="Enviar este archivo a otra herramienta local sin descargarlo">↗ Enviar a…</button>
           <button id="ex-viewer-go-explorer" class="btn small hidden" type="button" title="Ver la carpeta en Suiso">📁 Explorador</button>
           <button id="ex-viewer-fullscreen" class="btn small" type="button" title="Alternar pantalla completa del monitor">⛶ Pantalla completa</button>
           <button id="ex-viewer-close" class="btn small ex-viewer-close-btn" type="button" title="Cerrar visor (Esc)">✕ Cerrar</button>
@@ -847,6 +856,9 @@
   <script src="/viewers.js"></script>
   <script src="/viewers-docs.js"></script>
   <script src="/viewers-extra.js"></script>
+  <script src="/share-live.js"></script>
+  <script src="/tools-suite.js"></script>
+  <script src="/packs-ui.js"></script>
   <script src="/explorer.js"></script>
   <script src="/explorer-modes.js"></script>
   <script src="/editor.js"></script>

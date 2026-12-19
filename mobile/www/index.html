@@ -80,6 +80,8 @@
           <button class="m-btn" type="button" data-mtool="pdf">📚 Lectura</button>
           <button class="m-btn" type="button" data-mtool="video">🎬 Video</button>
           <button class="m-btn" type="button" data-mtool="trash">🗑️ Papelera</button>
+          <button class="m-btn" type="button" data-mtool="suite">🧰 Utilidades</button>
+          <button class="m-btn" type="button" data-mtool="packs">📦 Packs</button>
         </div>
         <div id="m-tools-results" style="margin-top:12px"></div>
       </section>
@@ -144,6 +146,7 @@
         <strong id="m-viewer-title">Archivo</strong>
         <div id="m-viewer-head" class="m-viewer-sub"></div>
       </div>
+      <button id="m-viewer-sendto" class="m-btn" type="button" hidden title="Enviar a otra herramienta local">↗</button>
       <a id="m-viewer-dl" class="m-btn m-viewer-dl" hidden>↓</a>
     </header>
     <div id="m-viewer-body" class="m-viewer-body"></div>
@@ -173,6 +176,9 @@
   <script src="./shared/viewers.js"></script>
   <script src="./shared/viewers-docs.js"></script>
   <script src="./shared/viewers-extra.js"></script>
+  <script src="./shared/share-live.js"></script>
+  <script src="./shared/tools-suite.js"></script>
+  <script src="./shared/packs-ui.js"></script>
   <script>
   (function () {
     const STATE_KEY = 'fg_mobile_ui_state_v3';
@@ -598,6 +604,22 @@
         dlLink.setAttribute('download', e.name || 'archivo');
         dlLink.hidden = false;
       }
+      const sendBtn = $('m-viewer-sendto');
+      if (sendBtn) {
+        if (window.SuisoSendTo && typeof window.SuisoSendTo.openMenu === 'function' && rootToUse) {
+          sendBtn.hidden = false;
+          sendBtn.onclick = () => window.SuisoSendTo.openMenu({
+            root: rootToUse,
+            relPath: e.relPath,
+            name: e.name,
+            mime: e.mime || '',
+            source: 'mobile-viewer'
+          });
+        } else {
+          sendBtn.hidden = true;
+          sendBtn.onclick = null;
+        }
+      }
 
       const body = $('m-viewer-body');
       body.textContent = '';
@@ -748,11 +770,32 @@
       window.location.href = raw;
     };
 
-    // Herramientas locales (Música, Fotos, Lectura, Video, Papelera)
+    // Herramientas locales (Música, Fotos, Lectura, Video, Papelera, Utilidades, Packs)
     document.querySelectorAll('[data-mtool]').forEach((btn) => {
       btn.onclick = async () => {
         const kind = btn.getAttribute('data-mtool');
         const out = $('m-tools-results');
+        if (kind === 'packs') {
+          out.textContent = '';
+          if (window.SuisoPacksUI && typeof window.SuisoPacksUI.renderPackCenter === 'function') {
+            await window.SuisoPacksUI.renderPackCenter(out, {
+              root: state.root,
+              toast,
+              confirm: (msg) => confirmSheet('Confirmar paquete opcional', msg, 'Confirmar')
+            });
+          } else {
+            out.textContent = 'Centro de Packs no disponible.';
+          }
+          return;
+        }
+        if (kind === 'suite') {
+          if (window.SuisoToolsSuite && typeof window.SuisoToolsSuite.openHub === 'function') {
+            window.SuisoToolsSuite.openHub({ root: state.root, dir: state.dir });
+          } else {
+            out.textContent = 'Utilidades locales no disponibles.';
+          }
+          return;
+        }
         if (!state.root) { out.innerHTML = '<p class="m-empty">Concedé acceso a carpetas primero.</p>'; return; }
         out.textContent = 'Cargando…';
         try {

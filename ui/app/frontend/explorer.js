@@ -332,9 +332,29 @@
     if (drawer) drawer.classList.add('hidden');
     const goBtn = $('ex-viewer-go-explorer');
     if (goBtn) goBtn.classList.add('hidden');
+    const sendBtn = $('ex-viewer-sendto');
+    if (sendBtn) {
+      sendBtn.classList.add('hidden');
+      sendBtn.onclick = null;
+    }
+  }
+
+  function wireViewerSendTo(payload) {
+    const sendBtn = $('ex-viewer-sendto');
+    if (!sendBtn) return;
+    if (payload && global.SuisoSendTo && typeof global.SuisoSendTo.openMenu === 'function') {
+      sendBtn.classList.remove('hidden');
+      sendBtn.onclick = () => {
+        global.SuisoSendTo.openMenu(payload);
+      };
+    } else {
+      sendBtn.classList.add('hidden');
+      sendBtn.onclick = null;
+    }
   }
 
   function showViewerDrawer(isStandalone) {
+    wireViewerSendTo(null);
     const drawer = $('ex-viewer-drawer');
     if (drawer) {
       drawer.classList.remove('hidden');
@@ -956,6 +976,21 @@
         if (global.__SUISO_APP__) global.__SUISO_APP__.showScreen('designs');
       };
       actions.append(btnDesigns);
+    } else if (global.SuisoSendTo && typeof global.SuisoSendTo.openMenu === 'function' && (target._root || st.root)) {
+      const btnSendTo = document.createElement('button');
+      btnSendTo.type = 'button';
+      btnSendTo.className = 'btn';
+      btnSendTo.textContent = '↗ Enviar a…';
+      btnSendTo.onclick = () => {
+        global.SuisoSendTo.openMenu({
+          root: target._root || st.root,
+          relPath: target.relPath,
+          name: target.name,
+          mime: target.mime || '',
+          source: 'explorer'
+        });
+      };
+      actions.appendChild(btnSendTo);
     }
 
     const tip = document.createElement('div');
@@ -998,6 +1033,13 @@
 
     const archivo = Object.assign({}, entry, {
       url: adapter().fileURL(useRoot, entry.relPath, false)
+    });
+    wireViewerSendTo({
+      root: useRoot,
+      relPath: entry.relPath,
+      name: entry.name,
+      mime: entry.mime || '',
+      source: 'viewer'
     });
     const contexto = {
       root: useRoot,
@@ -1256,6 +1298,18 @@
     if (st.mode === 'share') { renderSharePanel(); return; }
     if (st.mode === 'board') { renderWhiteboard(); return; }
     if (st.mode === 'builder') { renderModularBuilder(); return; }
+    if (st.mode === 'tools' && global.__SUISO_APP__) {
+      st.mode = 'files';
+      panel.classList.add('hidden');
+      global.__SUISO_APP__.showScreen('tools');
+      return;
+    }
+    if (st.mode === 'packs' && global.__SUISO_APP__) {
+      st.mode = 'files';
+      panel.classList.add('hidden');
+      global.__SUISO_APP__.showScreen('packs');
+      return;
+    }
     if (!st.root) {
       panel.innerHTML = '<div class="info-note"><span>ℹ️</span><span>Abrí una carpeta de tu computadora para usar este modo.</span></div>';
       return;
@@ -1488,6 +1542,17 @@
 
       const fileURL = '/standalone-file?id=' + encodeURIComponent(sess.id) + '&path=' + encodeURIComponent(sess.relPath) + '&t=' + encodeURIComponent(token);
       const archivo = Object.assign({}, entry, { url: fileURL });
+      if (!sess.executable) {
+        wireViewerSendTo({
+          root: sess.containingDir,
+          relPath: sess.relPath,
+          name: sess.fileName,
+          mime: '',
+          source: 'standalone-viewer'
+        });
+      } else {
+        wireViewerSendTo(null);
+      }
       const contexto = {
         root: sess.containingDir,
         adapter: adapter(),

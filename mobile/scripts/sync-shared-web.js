@@ -14,6 +14,9 @@ const SHARED_FILES = [
   'viewers.js',
   'viewers-docs.js',
   'viewers-extra.js',
+  'share-live.js',
+  'tools-suite.js',
+  'packs-ui.js',
   'icons.js'
 ];
 

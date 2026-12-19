@@ -202,6 +202,35 @@
         head.append(info, bSync, bTun, bClose);
         card.appendChild(head);
 
+        if (global.SuisoShareLive && typeof global.SuisoShareLive.renderOwnerDashboard === 'function') {
+          const liveHost = document.createElement('div');
+          liveHost.className = 'suiso-room-live-host';
+          liveHost.style.marginTop = '8px';
+          const isExpanded = !getSt().activeRoomId || getSt().activeRoomId === rm.id;
+          let mounted = false;
+          const bLive = document.createElement('button');
+          bLive.type = 'button';
+          bLive.className = 'pill-btn blue sm';
+          bLive.textContent = isExpanded ? '▾ Ocultar controles en vivo' : '▸ Ventana compartida en vivo';
+          const mountLive = () => {
+            if (mounted) return;
+            mounted = true;
+            global.SuisoShareLive.renderOwnerDashboard(liveHost, { roomId: rm.id });
+          };
+          bLive.onclick = () => {
+            const hidden = liveHost.classList.toggle('hidden');
+            bLive.textContent = hidden ? '▸ Ventana compartida en vivo' : '▾ Ocultar controles en vivo';
+            if (!hidden) mountLive();
+          };
+          head.insertBefore(bLive, bTun);
+          if (isExpanded) {
+            mountLive();
+          } else {
+            liveHost.classList.add('hidden');
+          }
+          card.appendChild(liveHost);
+        }
+
         (rm.guests || []).forEach((g) => {
           const grow = document.createElement('div');
           grow.className = 'v-hist-row';

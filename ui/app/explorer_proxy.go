@@ -8,21 +8,21 @@ import (
 )
 
 // registerExplorerAndShareProxy monta los endpoints /api/explorer/*, /api/share/*,
-// /api/qr y /explorer-file reenviándolos al demonio en 127.0.0.1 vía ui/bridge
-// (respetando estrictamente BA-3: ui/ no importa internal/).
+// /api/packs/*, /api/yjs/*, /api/sites/users*, /api/qr, /explorer-file y /packs-serve/*
+// reenviándolos al demonio en 127.0.0.1 vía ui/bridge (respetando BA-3: ui/ no importa internal/).
 func (s *Server) registerExplorerAndShareProxy(mux, apiMux *http.ServeMux) {
-	apiMux.HandleFunc("/api/explorer/", func(w http.ResponseWriter, r *http.Request) {
+	proxyStripAPI := func(w http.ResponseWriter, r *http.Request) {
 		sub := strings.TrimPrefix(r.URL.Path, "/api")
 		if err := s.Client.ProxyDaemon(r.Context(), w, r, sub); err != nil {
 			writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
 		}
-	})
-	apiMux.HandleFunc("/api/share/", func(w http.ResponseWriter, r *http.Request) {
-		sub := strings.TrimPrefix(r.URL.Path, "/api")
-		if err := s.Client.ProxyDaemon(r.Context(), w, r, sub); err != nil {
-			writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
-		}
-	})
+	}
+	apiMux.HandleFunc("/api/explorer/", proxyStripAPI)
+	apiMux.HandleFunc("/api/share/", proxyStripAPI)
+	apiMux.HandleFunc("/api/packs/", proxyStripAPI)
+	apiMux.HandleFunc("/api/yjs/", proxyStripAPI)
+	apiMux.HandleFunc("/api/sites/users", proxyStripAPI)
+	apiMux.HandleFunc("/api/sites/users/", proxyStripAPI)
 	apiMux.HandleFunc("/api/qr", func(w http.ResponseWriter, r *http.Request) {
 		if err := s.Client.ProxyDaemon(r.Context(), w, r, "/qr"); err != nil {
 			writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
@@ -114,6 +114,29 @@ func (s *Server) registerExplorerAndShareProxy(mux, apiMux *http.ServeMux) {
 		u.RawQuery = q.Encode()
 		clone.URL = &u
 		if err := s.Client.ProxyDaemon(r.Context(), w, clone, "/explorer/docs/office-pdf"); err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+		}
+	})
+
+	// /packs-serve/<id>/<file> sirve archivos de packs opcionales verificados con token UI
+	// preservando CSP cero-CDN, nosniff y COOP/COEP para módulos cargados en <iframe>/<script>.
+	mux.HandleFunc("/packs-serve/", func(w http.ResponseWriter, r *http.Request) {
+		tok := r.Header.Get("X-UI-Token")
+		if tok == "" {
+			tok = r.URL.Query().Get("t")
+		}
+		if subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) != 1 {
+			http.Error(w, "token inválido", http.StatusUnauthorized)
+			return
+		}
+		q := r.URL.Query()
+		q.Del("t")
+		clone := r.Clone(r.Context())
+		u := *r.URL
+		u.RawQuery = q.Encode()
+		clone.URL = &u
+		daemonPath := "/packs/serve/" + strings.TrimPrefix(r.URL.Path, "/packs-serve/")
+		if err := s.Client.ProxyDaemon(r.Context(), w, clone, daemonPath); err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 		}
 	})

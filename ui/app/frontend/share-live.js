@@ -632,6 +632,10 @@
     async function refresh() {
       usersHost.textContent = '';
       auditHost.textContent = '';
+      if (!String(siteName || '').trim()) {
+        usersHost.appendChild(el(doc, 'p', 'muted-note', 'Elegí un sitio publicado en «Mis sitios» para gestionar cuentas multiusuario y TOTP 2FA.'));
+        return;
+      }
       try {
         const data = await client.listSiteUsers(siteName);
         const users = data.users || [];
@@ -728,9 +732,11 @@
       { id: 'remote', label: 'Control QR', render: () => renderRemoteQRPanel(stage, o.roomId || '', client, doc) },
       { id: 'laser-cinema', label: 'Láser y Cine', render: () => renderLaserCinemaPanel(stage, o.roomId || '', client, doc) },
       { id: 'inbox', label: 'Buzón', render: () => renderInboxPanel(stage, o.roomId || '', client, doc) },
-      { id: 'polls', label: 'Encuestas', render: () => renderPollsPanel(stage, o.roomId || '', client, doc) },
-      { id: 'users', label: 'Usuarios 2FA', render: () => renderSiteUsersPanel(stage, o.siteName || '', client, doc) }
+      { id: 'polls', label: 'Encuestas', render: () => renderPollsPanel(stage, o.roomId || '', client, doc) }
     ];
+    if (o.siteName || o.includeUsersTab) {
+      panels.push({ id: 'users', label: 'Usuarios 2FA', render: () => renderSiteUsersPanel(stage, o.siteName || '', client, doc) });
+    }
 
     panels.forEach((p) => {
       const btn = el(doc, 'button', 'pill-btn silver sm', p.label);

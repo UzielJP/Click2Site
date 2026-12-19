@@ -90,7 +90,7 @@
   }
 
   function logActivity(text, area) {
-    const icons = { Editor: '✎', Diseños: '✧', Constructor: '🧩', Sitios: '◉', Salas: '🔗' };
+    const icons = { Editor: '✎', Diseños: '✧', Constructor: '🧩', Sitios: '◉', Salas: '🔗', Herramientas: '🧰', Packs: '📦' };
     state.activity.unshift({
       text,
       area: area || 'Archivos',
@@ -122,7 +122,9 @@
     plus:    'M14 22h12l4 5h20v22H14zM32 33v10M27 38h10',
     zip:     '<rect x="16" y="14" width="32" height="36" rx="4"/><path d="M32 14v36M28 22h8M28 30h8M28 38h8"/>',
     trash:   'M18 22h28M24 22v-4h16v4M22 22l2 28h16l2-28M29 30v12M35 30v12',
-    diff:    'M18 22h12v20H18zM34 22h12v20H34z'
+    diff:    'M18 22h12v20H18zM34 22h12v20H34z',
+    wrench:  'M42 16a11 11 0 0 0-12 15L16 45a4 4 0 0 0 6 6l14-14a11 11 0 0 0 14-13l-6 6-6-6 6-6z',
+    box:     'M14 23l18-9 18 9v18l-18 9-18-9zM14 23l18 9 18-9M32 32v18'
   };
 
   function ensureTileDefs() {
@@ -250,6 +252,8 @@
       item('open-path', 'B', 'home', 'Abrir ruta manual…') +
       item('publish', 'G', 'play', 'Publicar esta carpeta', false, !inFolder && !(exSt.focusedEntry && exSt.focusedEntry.isDir)) +
       item('editor', 'O', 'pencil', 'Abrir Editor visual') +
+      item('tools', 'O', 'wrench', 'Herramientas locales') +
+      item('packs', 'G', 'box', 'Centro de Packs') +
       '<hr><div class="lb">Operaciones de archivo</div>' +
       item('new-folder', 'G', 'plus', 'Nueva carpeta', false, !inFolder) +
       item('copy', 'B', 'doc', 'Copiar selección', false, !inFolder || !hasSel) +
@@ -297,6 +301,8 @@
           if (val && val.trim() && ex && ex.openFolder) ex.openFolder(val.trim());
         } else if (act === 'publish' && ex && ex.actions) ex.actions.publish();
         else if (act === 'editor' && global.__SUISO_APP__) global.__SUISO_APP__.showScreen('editor');
+        else if (act === 'tools' && global.__SUISO_APP__) global.__SUISO_APP__.showScreen('tools');
+        else if (act === 'packs' && global.__SUISO_APP__) global.__SUISO_APP__.showScreen('packs');
         else if (act === 'new-folder' && ex && ex.actions) ex.actions.newFolder();
         else if (act === 'copy' && ex && ex.actions) ex.actions.copy();
         else if (act === 'move' && ex && ex.actions) ex.actions.move();
@@ -606,7 +612,155 @@
     logActivity('Abriste el Editor visual', 'Editor');
   }
 
+  let activeToolCleanup = null;
+  let activeToolSection = 'batch';
+
+  function cleanupToolsView() {
+    if (typeof activeToolCleanup === 'function') {
+      try { activeToolCleanup(); } catch {}
+      activeToolCleanup = null;
+    }
+  }
+
+  function renderToolsView(initialSection) {
+    const host = $('view-tools');
+    if (!host) return;
+    cleanupToolsView();
+    host.textContent = '';
+
+    const suite = global.SuisoToolsSuite;
+    const ex = global.FischglasExplorer;
+    const currentRoot = (ex && ex._ctx && ex._ctx.st && ex._ctx.st.root) || '';
+    const currentDir = (ex && ex._ctx && ex._ctx.st && ex._ctx.st.dir) || '';
+    const displayFolder = (ex && ex.getCurrentRoot && ex.getCurrentRoot()) || '';
+
+    const intro = document.createElement('div');
+    intro.className = 'section-intro';
+    const introLeft = document.createElement('div');
+    const h1 = document.createElement('h1');
+    h1.textContent = 'Herramientas locales';
+    const p = document.createElement('p');
+    p.textContent = 'Renombrado en lote, duplicados, cifrado AES-256-GCM, redacción de imágenes, subtítulos, grabador, etiquetas y utilidades Dev 100 % offline.';
+    introLeft.append(h1, p);
+    const introRight = document.createElement('div');
+    introRight.style.display = 'flex';
+    introRight.style.gap = '8px';
+    introRight.style.alignItems = 'center';
+    introRight.style.flexWrap = 'wrap';
+    const folderChip = document.createElement('span');
+    folderChip.className = 'status-pill' + (displayFolder ? ' ok' : '');
+    folderChip.textContent = displayFolder ? ('📁 ' + displayFolder) : 'Sin carpeta abierta (algunas herramientas piden abrir una)';
+    introRight.appendChild(folderChip);
+    if (!displayFolder) {
+      const btnPick = document.createElement('button');
+      btnPick.type = 'button';
+      btnPick.className = 'btn small primary';
+      btnPick.textContent = 'Elegir carpeta';
+      btnPick.onclick = async () => {
+        if (global.FischglasAdapter && global.FischglasAdapter.pickFolder) {
+          try {
+            const res = await global.FischglasAdapter.pickFolder();
+            if (res && res.folder && ex && ex.openFolder) {
+              await ex.openFolder(res.folder);
+              renderToolsView(activeToolSection);
+            }
+          } catch (err) { toast(err.message); }
+        }
+      };
+      introRight.appendChild(btnPick);
+    }
+    intro.append(introLeft, introRight);
+    host.appendChild(intro);
+
+    if (!suite) {
+      const note = document.createElement('div');
+      note.className = 'info-note';
+      note.textContent = 'El módulo SuisoToolsSuite no está cargado en esta vista.';
+      host.appendChild(note);
+      return;
+    }
+
+    const sections = [
+      ['batch', '✏ Renombrado masivo', suite.renderBatchRenamePanel],
+      ['dups', '🔍 Duplicados', suite.renderDuplicatesPanel],
+      ['crypto', '🔒 Cifrado AES-GCM', suite.renderEncryptorPanel],
+      ['redact', '🖍️ Tapar datos', suite.renderRedactorPanel],
+      ['subs', '💬 Subtítulos', suite.renderSubtitlePanel],
+      ['rec', '🎙 Grabador', suite.renderRecorderPanel],
+      ['tags', '★ Etiquetas', suite.renderTagsBar],
+      ['dev', '🧰 Dev Tools', suite.renderDevToolsPanel]
+    ];
+    if (initialSection && sections.some((s) => s[0] === initialSection)) {
+      activeToolSection = initialSection;
+    }
+
+    const chips = document.createElement('div');
+    chips.className = 'filter-chips';
+    const stage = document.createElement('div');
+    stage.className = 'ex-mode-card';
+    host.append(chips, stage);
+
+    const mountSection = (sid) => {
+      cleanupToolsView();
+      activeToolSection = sid;
+      chips.textContent = '';
+      sections.forEach(([id, lbl]) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'filter-chip' + (id === activeToolSection ? ' active' : '');
+        b.setAttribute('data-tool-tab', id);
+        b.textContent = lbl;
+        b.onclick = () => mountSection(id);
+        chips.appendChild(b);
+      });
+      const found = sections.find((s) => s[0] === activeToolSection) || sections[0];
+      stage.textContent = '';
+      const maybeCleanup = found[2](stage, { root: currentRoot, dir: currentDir });
+      if (typeof maybeCleanup === 'function') activeToolCleanup = maybeCleanup;
+    };
+
+    mountSection(activeToolSection);
+  }
+
+  async function renderPacksView() {
+    const host = $('view-packs');
+    if (!host) return;
+    host.textContent = '';
+
+    const intro = document.createElement('div');
+    intro.className = 'section-intro';
+    const introLeft = document.createElement('div');
+    const h1 = document.createElement('h1');
+    h1.textContent = 'Centro de Packs';
+    const p = document.createElement('p');
+    p.textContent = 'Suites pesadas 100 % opcionales, verificadas localmente con firma Ed25519 y SHA-256. Nunca descargan nada sin tu confirmación.';
+    introLeft.append(h1, p);
+    intro.appendChild(introLeft);
+    host.appendChild(intro);
+
+    const mount = document.createElement('div');
+    host.appendChild(mount);
+
+    if (!global.SuisoPacksUI || typeof global.SuisoPacksUI.renderPackCenter !== 'function') {
+      const note = document.createElement('div');
+      note.className = 'info-note';
+      note.textContent = 'El módulo SuisoPacksUI no está cargado en esta vista.';
+      mount.appendChild(note);
+      return;
+    }
+
+    const currentRoot = (global.FischglasExplorer && global.FischglasExplorer.getCurrentRoot && global.FischglasExplorer.getCurrentRoot()) || '';
+    await global.SuisoPacksUI.renderPackCenter(mount, {
+      root: currentRoot,
+      toast,
+      confirm: (msg) => confirmDialog('Confirmar paquete opcional', msg, 'Confirmar', false)
+    });
+  }
+
   function onScreenChanged(name) {
+    if (state.currentScreen === 'tools' && name !== 'tools') {
+      cleanupToolsView();
+    }
     state.currentScreen = name;
     const explorerMode = name === 'explorer';
     if ($('mainToolbar')) $('mainToolbar').style.display = explorerMode ? '' : 'none';
@@ -618,14 +772,26 @@
       designs: '20 diseños',
       builder: 'Constructor modular',
       editor: 'Editor visual',
+      tools: 'Herramientas',
+      packs: 'Centro de Packs',
       activity: 'Actividad',
       settings: 'Ajustes',
       help: 'Ayuda',
       wizard: 'Preparar publicación',
       home: 'Inicio'
     };
-    if (!explorerMode && $('titleCaption')) {
-      $('titleCaption').textContent = '— ' + (names[name] || 'Suiso');
+    if ($('titleCaption')) {
+      if (!explorerMode) {
+        $('titleCaption').textContent = '— ' + (names[name] || 'Suiso');
+      } else {
+        const exSt = global.FischglasExplorer && global.FischglasExplorer._ctx && global.FischglasExplorer._ctx.st;
+        if (exSt && exSt.mode === 'share') {
+          $('titleCaption').textContent = '— Salas y QR';
+        } else {
+          const curLbl = ($('suiso-page-title') && $('suiso-page-title').textContent) || 'Esta PC';
+          $('titleCaption').textContent = '— Archivos · ' + curLbl;
+        }
+      }
     }
     $$('[data-nav]').forEach((b) => {
       const k = b.getAttribute('data-nav');
@@ -644,6 +810,8 @@
     if (name === 'designs') renderDesignsView();
     if (name === 'builder') renderBuilderView();
     if (name === 'editor' && global.SuisoVisualEditor) global.SuisoVisualEditor.render();
+    if (name === 'tools') renderToolsView();
+    if (name === 'packs') renderPacksView();
     if (name === 'activity') renderActivity();
   }
 
@@ -737,6 +905,7 @@
         if (target === 'share') {
           if (global.__SUISO_APP__) global.__SUISO_APP__.showScreen('explorer');
           if (global.FischglasExplorer) global.FischglasExplorer.setMode('share');
+          if ($('titleCaption')) $('titleCaption').textContent = '— Salas y QR';
           return;
         }
         if (global.__SUISO_APP__) global.__SUISO_APP__.showScreen(target);
@@ -765,7 +934,9 @@
         openDialog(
           'Más opciones',
           '<div class="choice-grid">' +
-            '<button class="choice" type="button" data-more="tools"><b>⚙ Herramientas y modos</b><small>Copiar, mover, ZIP, papelera, música, fotos y pizarra.</small></button>' +
+            '<button class="choice" type="button" data-more="tools"><b>⚙ Acciones y modos</b><small>Copiar, mover, ZIP, papelera, música, fotos y pizarra.</small></button>' +
+            '<button class="choice" type="button" data-more="tools-suite"><b>🧰 Herramientas locales</b><small>Renombrado en lote, duplicados, AES-GCM, subtítulos y Dev Tools.</small></button>' +
+            '<button class="choice" type="button" data-more="packs"><b>📦 Centro de Packs</b><small>Suites opcionales firmadas con Ed25519 (OCR, FFmpeg, CodeMirror, Yjs).</small></button>' +
             '<button class="choice" type="button" data-more="builder"><b>🧩 Constructor modular</b><small>Combinar módulos y exportar HTML.</small></button>' +
             '<button class="choice" type="button" data-more="editor"><b>✎ Editor visual</b><small>Personalizar aspecto y secciones.</small></button>' +
             '<button class="choice" type="button" data-more="share"><b>🔗 Salas y QR</b><small>Compartir carpetas con Ver / Editar.</small></button>' +
@@ -783,6 +954,8 @@
             if (dest === 'tools') {
               if (global.__SUISO_APP__) global.__SUISO_APP__.showScreen('explorer');
               openPopoverMenu($('suiso-menu-btn'));
+            } else if (dest === 'tools-suite') {
+              if (global.__SUISO_APP__) global.__SUISO_APP__.showScreen('tools');
             } else if (dest === 'editor') openVisualEditorFromNav();
             else if (dest === 'share') {
               if (global.__SUISO_APP__) global.__SUISO_APP__.showScreen('explorer');
@@ -884,11 +1057,14 @@
 
   global.SuisoShell = {
     settings: state.settings,
+    toast,
     getLocations: () => state.locations,
     getDrives: () => state.drives,
     getUserRoots: () => state.userRoots,
     getPrimaryHome: () => state.primaryHome || state.home,
     logActivity,
+    renderToolsView,
+    renderPacksView,
     openFolderActions,
     openDialog,
     closeDialog,
